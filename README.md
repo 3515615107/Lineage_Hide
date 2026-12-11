@@ -43,7 +43,12 @@ fingerprints from applications.  Every third-party app is covered.
 - **This module modifies `/system`**: it installs the `pm`/`service` wrappers
   under `/system/bin` and rewrites `userdebug` in `/system/build.prop` (also
   `/product/etc`, `/system_ext/etc` and `/system/system_dlkm/etc`).  When using
-  the MetaModule, select **VFS** as its mount mode;
+  Hybrid Mount (`meta-hybrid_mount`), select **VFS** as its mount mode; the
+  installer uses Hybrid Mount's `runtime unload/load` when available and falls
+  back to unmounting the old wrapper, so Magisk and meta-overlayfs installs
+  keep working;
+- A device-specific property/build.prop example is in
+  [docs/attribute_fixed.md](docs/attribute_fixed.md);
 - If the `/system/bin/service` or `/system/bin/pm` mount point is still
   exposed after installing the module, install the MetaModule:
   <https://kernelsu.org/guide/metamodule.html>;
@@ -60,7 +65,7 @@ fingerprints from applications.  Every third-party app is covered.
 Demo video of the hiding effect of this project: <https://b23.tv/437BHCi>
 
 <p align="center">
-  <img src="images/native-detector.png" width="280" alt="Native Detector — environment normal, no modifications detected">
+  <img src="images/native-detector.png" width="280" alt="Native Detector — environment normal">
   <img src="images/duck-detector.png" width="280" alt="Duck Detector — no urgent findings">
 </p>
 <p align="center">
@@ -84,13 +89,13 @@ it:
 
 - `service.sh` runs on every boot and uses the system-provided `ksu_susfs` command
   to enable `hide_sus_mnts_for_non_su_procs` and `enable_avc_log_spoofing`,
-  register ROM-named files with `add_sus_path`, their mappings and idmaps with
+  register ROM-named files with `add_sus_path_loop`, their mappings and idmaps with
   `add_sus_map`, and to delete or scrub lineage system properties with
   `resetprop`;
 - it also hides the module's own `zygisk/arm64-v8a.so` and the Zygisk library
   from application `/proc/self/maps`;
 - `/proc/<pid>/fd/*` readlink targets inherited from zygote need the kernel
-  patch from `scripts/patch-kernel.sh`; SUSFS alone does not rewrite them.
+  patch from `scripts/patch/add_sus_lineage_hide.sh`; SUSFS alone does not rewrite them.
 
 Without SUSFS the module still hides the five in-process channels below, but
 native file and property scanners can still fingerprint the ROM.
@@ -144,11 +149,13 @@ To exclude an app, freeze it from the module by adding its package to
 
 ## Boot integration (`service.sh`)
 
-After the boot animation starts, the module:
+At the late-start service stage (after the boot animation is no longer running;
+if it is not running, the wait returns immediately), the module:
 
 1. overrides `pm`: the module ships `system/bin/pm`, which forwards calls to
    `cmd package` and, for application processes (uid >= 10000), rewrites
-   `lineage` → `lineagx` and `Lineage` → `Lineagx` in the output;
+   `lineage` → `unknown`, `Lineage` → `Unknown` and `LINEAGE` → `UNKNOWN`
+   in the output;
 2. overrides `service`: the module ships `system/bin/service`.  On a OnePlus 8T
    (`ro.product.model=KB2000`) an application's `service list` call receives a
    fixed 392-entry list; other calls delegate to the original service binary
@@ -157,12 +164,16 @@ After the boot animation starts, the module:
    module files, so the system partition is never remounted for them; the
    installer copies the permission bits, ownership and SELinux context from the
    matching `/system/bin` files and snapshots the original `service` binary as
-   `service_` next to the wrapper;
+   `service.orig` next to the wrapper.  It verifies that the backup is the real
+   ELF service and never overwrites it with the wrapper itself; if the old
+   mount cannot be removed, it keeps an existing valid backup;
 3. rewrites `userdebug` to `user` in the `build.prop` files of `/system`,
    `/product/etc`, `/system_ext/etc` and `/system/system_dlkm/etc`, so the
-   device no longer advertises debug build information.  **This requires the
-   system partition to be unlocked (writable); on a locked or read-only system
-   partition the rewrite has no effect**;
+   device no longer advertises debug build information.  It also writes a
+   `system.prop` fallback and applies it immediately, so a locked or read-only
+   system partition still gets the corrected build properties at runtime and
+   on the next boot.  The normal path still requires the system partition to
+   be unlocked (writable) for the direct file edit;
 4. spoofs bootloader and verified-boot properties: `ro.boot.flash.locked=1`,
    `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`,
    `ro.boot.vbmeta.avb_version`, `ro.boot.vbmeta.hash_alg`,
@@ -170,40 +181,43 @@ After the boot animation starts, the module:
    `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`,
    `ro.build.tags=release-keys`, a recovery `ro.bootmode` and
    `init.svc.adb_root`, and sets `ro.config.ringtone` to `unknown`;
-5. deletes system properties whose name contains `lineage` and rewrites values
-   that contain `lineage`;
+5. deletes system properties whose name contains `lineage` or `Lineage`
+   and rewrites values that contain either spelling;
 6. disables `org.lineageos.jelly` and records the system package list used by
    the injection scope above;
 7. enables the SUSFS `hide_sus_mnts_for_non_su_procs` and
    `enable_avc_log_spoofing` switches, then walks `/data/resource-cache`,
    `/system`, `/vendor`, `/system_ext` and `/product` for `*lineage*` and
-   `*gapps*` entries and registers them with `ksu_susfs add_sus_path`
-   (`add_sus_map` for regular files);
+   `*gapps*` entries and registers them with `ksu_susfs add_sus_path_loop`
+   (`add_sus_map` for regular files; older SUSFS builds fall back to
+   `add_sus_path`);
 8. registers additional paths and maps: `addon.d`, the LineageOS update
-   directory, SELinux policy files, the platform resource RRO and its idmaps,
-   the module's own native library and the Zygisk library.
+   directory, SELinux policy files, `libstagefright.so`, `sqlite3`,
+   `/data/storage_area`, `/data/ssh`, the module's own native library and the
+   Zygisk library.
 
 When SUSFS is provided as a kernel module (LKM), path/map registration uses
-`/proc/susfs_path` and `/proc/susfs_map` instead.
+`/proc/susfs_path` and `/proc/susfs_map` instead; the LKM path is expanded
+recursively by the module helper.
 
-> **Note:** Step 3 requires an unlocked (writable) system partition.  If the
-> partition stays locked or read-only, the `build.prop` debug-information
-> removal does not take effect, although the runtime property spoofing in
-> step 4 still applies.
+> **Note:** Step 3 normally requires an unlocked (writable) system partition for
+> the direct `build.prop` edit.  If the partition stays locked or read-only, the
+> `system.prop` fallback still applies the corrected `userdebug`-free values at
+> runtime and on the next boot.
 
 The `pm` and service wrappers only rewrite output for application processes
 (uid >= 10000); root/shell still sees the original output.  They are installed
 as module `system/bin` files, so the wrappers themselves never require a system
 partition remount.  Step 3 remounts each affected filesystem read-write and
-restores it read-only; where the filesystem cannot be remounted, the file edit
-has no effect, but the property spoofing in step 4 still covers the runtime
-values applications read.  Every step is idempotent and safe to repeat on the
-next boot.  Unlike the in-process hooks, the property rewrites and SUSFS
-registrations are global.
+restores it read-only; where the filesystem cannot be remounted, the direct
+file edit has no effect, but the generated `system.prop` and the runtime
+property spoofing cover the values applications read.  The boot steps are
+written to be repeatable; the installer is also safe to run again.  Unlike the
+in-process hooks, the property rewrites and SUSFS registrations are global.
 
 ## Kernel-side path hiding
 
-`scripts/patch-kernel.sh` applies the procfs complement to a kernel source
+`scripts/patch/add_sus_lineage_hide.sh` applies the procfs complement to a kernel source
 tree: for application UIDs (>= 10000) the path strings printed by
 `/proc/<pid>/fd/*`, `/proc/<pid>/map_files/*`, `/proc/<pid>/maps`, `smaps` and
 `numa_maps` are rewritten so they never contain the ROM keywords.  The patcher
@@ -211,21 +225,23 @@ is semantic (it locates functions, not line numbers) and idempotent, so trees
 with vendor or SUSFS modifications work as well:
 
 ```bash
-scripts/patch-kernel.sh /path/to/kernel          # apply
-scripts/patch-kernel.sh --check /path/to/kernel  # status only
-scripts/patch-kernel.sh --revert /path/to/kernel # remove
+scripts/patch/add_sus_lineage_hide.sh /path/to/kernel          # apply
+scripts/patch/add_sus_lineage_hide.sh --check /path/to/kernel  # status only
+scripts/patch/add_sus_lineage_hide.sh --revert /path/to/kernel # remove
 ```
 
 It writes `include/linux/lineage_hide.h`, edits `do_proc_readlink()` in
 `fs/proc/base.c` and `seq_file_path()` in `fs/seq_file.c`, and backs up edited
-files as `*.lineage_hide.bak`.  It also comments out the `-dirty` suffix in
+files as `*.lineage_hide.bak`.  `lineage`/`Lineage` become
+`unknown`/`Unknown`; the other ROM identifiers keep their length by replacing
+the last character with `x`.  It also neutralizes the `-dirty` suffix in
 `scripts/setlocalversion`, so a locally modified tree does not advertise that
 state through `uname -r`.  Rebuild and flash the kernel afterwards; only the
 displayed string changes, file access and resource loading are untouched.
 
 ## KernelSU selinux_hide hardening
 
-`scripts/selinux_hide_patch.sh` hardens KernelSU's `selinux_hide` feature, the
+`scripts/patch/aosp_selinux_hide.sh` hardens KernelSU's `selinux_hide` feature, the
 code that answers application selinuxfs queries from the policy copy captured
 at boot instead of the running (KernelSU-modified) policy.  With the feature
 enabled, the patcher adds three guards to
@@ -248,9 +264,9 @@ free of the `-dirty` suffix, and is idempotent: applying it twice reports
 “already applied”, and `--check`/`--revert` are available for automation:
 
 ```bash
-scripts/selinux_hide_patch.sh /path/to/kernel          # apply
-scripts/selinux_hide_patch.sh --check /path/to/kernel  # status only
-scripts/selinux_hide_patch.sh --revert /path/to/kernel # remove
+scripts/patch/aosp_selinux_hide.sh /path/to/kernel          # apply
+scripts/patch/aosp_selinux_hide.sh --check /path/to/kernel  # status only
+scripts/patch/aosp_selinux_hide.sh --revert /path/to/kernel # remove
 ```
 
 `<tree>` is the kernel source root (KernelSU cloned at `KernelSU/` and
@@ -283,12 +299,14 @@ Quick checks; the detailed checklist is in
 - In a system app (Settings, SystemUI, `org.lineageos.*`) all of the above must
   still be visible, since those processes are never injected.
 - `pm list packages` in a third-party app shows no `lineage` entries (they
-  appear as `lineagx`), while root/shell still sees the original output;
+  appear as `unknown`), while root/shell still sees the original output;
 - `service list` contains no ROM-named services (on KB2000 it returns the
   static 392-entry list), and root/shell still sees the original output.
   `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is
   `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.build.type` is
   `user`, `ro.debuggable` is `0` and `ro.config.ringtone` is `unknown`.
+  `getprop ro.build.fingerprint` must still contain `:user/` (not the bare
+  value `user`), and `ro.build.flavor` must not be truncated to `user`;
 - Douyin launches normally and passes its environment checks.
 - `logcat -s LineageHide` shows the hook installation lines; `service.sh`
   output appears in the kernel/manager log.
@@ -313,6 +331,11 @@ Quick checks; the detailed checklist is in
   channels remain.
 - **The OnePlus 8T service list is a fixed snapshot.** When a ROM update
   changes the service set, the wrapper must be regenerated to match.
+- **`service.orig` is a compatibility tradeoff.** The wrapper runs as the
+  application uid, so it must execute the original binary with that uid; the
+  backup cannot be hidden from the same uid. A detector that knows the path can
+  invoke it directly. The static `service list` path and the output scrubber
+  cover the normal probes; treat the raw path as residual, not as a secret.
 - **Without SUSFS and the kernel patch**, native scanners can still observe ROM
   files, mappings and properties from application processes.
 
@@ -337,9 +360,11 @@ module/                      Magisk/KernelSU module
     log.{h,cpp}              logging
 scripts/
   package.sh                 package Lineage_Hide.zip
-  patch-kernel.sh            kernel procfs path and dirty-suffix scrubbing patch
-  selinux_hide_patch.sh      KernelSU selinux_hide privileged-context probe guards
+  patch/
+    add_sus_lineage_hide.sh  kernel procfs path and dirty-suffix scrubbing patch
+    aosp_selinux_hide.sh     KernelSU selinux_hide privileged-context probe guards
   verify_stealth.sh          ELF symbol and /proc maps helper checks (development)
+docs/                        attribute-fixing example (docs/attribute_fixed.md)
 images/                      README screenshots (demo, settings)
 ```
 

@@ -1,9 +1,15 @@
 #!/system/bin/sh
 set -o "pipefail"
-[ $(exec "/system/bin/id" -u) -lt 10000 ] && exec "/data/system/service_" "$@"
-[ "$(getprop "ro.product.model")" != "KB2000" ] && exec "/data/system/service_" "$@" | exec "/system/bin/sed" "s/lineage/lineagx/g; s/Lineage/Lineagx/g"
-[ "$1" != "list" ] && exec "/data/system/service_" "$@" | exec "/system/bin/sed" "s/lineage/lineagx/g; s/Lineage/Lineagx/g"
-exec "/system/bin/cat" << "EOF"
+
+ORIG=/system/bin/service.orig
+[ -x "$ORIG" ] || ORIG=/data/system/service_
+[ -x "$ORIG" ] || { echo "service: original binary missing" >&2; exit 127; }
+
+[ $("/system/bin/id" -u) -lt 10000 ] && exec "$ORIG" "$@"
+
+# You can customize the model to display in the "list" parameter.
+if [ "$(/system/bin/getprop "ro.product.model")" = "KB2000" ] && [ "$1" = "list" ]; then
+    exec "/system/bin/cat" << "EOF"
 Found 392 services:
 0	AtlasService: [android.atlas.service]
 1	DockObserver: []
@@ -398,3 +404,6 @@ Found 392 services:
 390	wifiscanner: [android.net.wifi.IWifiScanner]
 391	window: [android.view.IWindowManager]
 EOF
+fi
+
+exec "$ORIG" "$@" | "/system/bin/sed" "s/lineage/unknown/g; s/Lineage/Unknown/g; s/LINEAGE/UNKNOWN/g"

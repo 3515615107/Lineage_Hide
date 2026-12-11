@@ -1,5 +1,29 @@
 # 更新日志 / Changelog
 
+## 2.5
+
+### 中文
+
+- 安装器改为先尝试 Hybrid Mount 的 `runtime unload/load`，未安装时回退到普通 `umount`，不再硬依赖 Hybrid Mount；备份原始 `service` 前校验其为 ELF，避免把 wrapper 自己复制成 `service.orig`
+- 修复 `pm`/`service` wrapper 将 uid 10000 误判为高权限进程的问题；应用输出中的 `lineage`/`Lineage`/`LINEAGE` 统一等长改写为 `unknown`/`Unknown`/`UNKNOWN`
+- `service` wrapper 使用绝对路径和 `/system/bin/getprop`，并在 `service.orig` 缺失时回退到 `/data/system/service_`
+- `service.sh` 修复 `userdebug` 属性被整值改成 `user` 的缺陷，改为只替换值中的子串；新增 `system.prop` 回退，原子写入并立即应用；`build.prop` 修改后恢复 2009 时间戳与 SELinux 上下文
+- 系统包清单改为临时文件原子替换，并等待 `pm` 可用；属性检查函数补全引号，属性清洗支持 `Lineage` 大小写
+- SUSFS 注册改用 `add_sus_path_loop`，旧版 SUSFS 自动回退到 `add_sus_path`；LKM 模式补齐递归展开；新增 `sqlite3`、`/data/storage_area`、`/data/ssh` 等路径，移除范围过大的 `/system_ext/etc/permissions` 整目录隐藏
+- 内核补丁移动到 `scripts/patch/`；`add_sus_lineage_hide.sh` 恢复 `crdroid`、`aospa` 等 ROM 关键词的等长隐藏；`aosp_selinux_hide.sh` 使用 `strnstr` 避免越界读
+- 同步 README、版本号、截图与 `docs/attribute_fixed.md`
+
+### English
+
+- The installer now prefers Hybrid Mount `runtime unload/load` and falls back to a plain `umount`, so Hybrid Mount is no longer a hard dependency; the original `service` backup is validated as an ELF before use, preventing the wrapper from being copied into `service.orig`
+- Fixed the `pm`/`service` wrappers treating uid 10000 as privileged; `lineage`/`Lineage`/`LINEAGE` are rewritten to equal-length `unknown`/`Unknown`/`UNKNOWN`
+- The `service` wrapper uses an absolute path and `/system/bin/getprop`, and falls back to `/data/system/service_` when `service.orig` is missing
+- Fixed `service.sh` replacing entire `userdebug` property values with `user`; only the substring is rewritten now. Added an atomic, immediately-applied `system.prop` fallback; restored the 2009 timestamp and SELinux context after editing `build.prop`
+- The system package list is written atomically and waits for `pm`; property checks are quoted and the lineage scrub handles `Lineage` case-insensitively
+- SUSFS registration uses `add_sus_path_loop` with an `add_sus_path` fallback for older versions; LKM mode expands paths recursively; added `sqlite3`, `/data/storage_area`, `/data/ssh`, and removed the over-broad `/system_ext/etc/permissions` directory hide
+- Kernel patchers moved under `scripts/patch/`; `add_sus_lineage_hide.sh` restores equal-length hiding for `crdroid`, `aospa`, etc.; `aosp_selinux_hide.sh` uses `strnstr` to avoid out-of-bounds reads
+- README, version, screenshots and `docs/attribute_fixed.md` updated
+
 ## 2.4
 
 ### 中文

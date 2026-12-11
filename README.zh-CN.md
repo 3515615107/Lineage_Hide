@@ -41,8 +41,12 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 - 测试通过：OnePlus 8T，LineageOS 24（Android 17）；
 - **本模块会修改 `/system`**：会在 `/system/bin` 下安装 `pm`/`service`
   wrapper，并改写 `/system/build.prop`（以及 `/product/etc`、`/system_ext/etc`、
-  `/system/system_dlkm/etc`）中的 `userdebug`；使用元模块（MetaModule）时，
-  挂载模式建议选择 **VFS**；
+  `/system/system_dlkm/etc`）中的 `userdebug`；使用 Hybrid Mount
+  （`meta-hybrid_mount`）时，挂载模式建议选择 **VFS**。安装器在检测到 Hybrid
+  Mount 时会调用其 `runtime unload/load`，否则回退到卸载旧 wrapper，因此
+  Magisk 与 meta-overlayfs 环境仍可安装；
+- 设备相关的属性 / `build.prop` 示例见
+  [docs/attribute_fixed.md](docs/attribute_fixed.md)；
 - 安装模块后如果暴露 `/system/bin/service` 或 `/system/bin/pm` 挂载点，需要
   安装元模块（MetaModule）：
   <https://kernelsu.org/guide/metamodule.html>；
@@ -58,7 +62,7 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 本项目隐藏效果演示视频：<https://b23.tv/437BHCi>
 
 <p align="center">
-  <img src="images/native-detector.png" width="280" alt="Native Detector：环境正常，未检测到修改">
+  <img src="images/native-detector.png" width="280" alt="Native Detector：环境正常">
   <img src="images/duck-detector.png" width="280" alt="Duck Detector：无高危项">
 </p>
 <p align="center">
@@ -80,12 +84,12 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 
 - `service.sh` 每次开机调用系统提供的 `ksu_susfs`：
   - 开启 `hide_sus_mnts_for_non_su_procs` 与 `enable_avc_log_spoofing`；
-  - 把带 ROM 关键词的文件注册为 `add_sus_path`，使目录列表与路径查询对应用不可见；
+  - 把带 ROM 关键词的文件注册为 `add_sus_path_loop`，使目录列表与路径查询对应用不可见；
   - 把文件映射与 idmap 注册为 `add_sus_map`，使其从应用 `/proc/self/maps` 中消失；
   - 用 `resetprop` 删除或清洗含 `lineage` 的系统属性；
   - 隐藏模块自身的 `zygisk/arm64-v8a.so` 与 Zygisk 库；
 - 从 zygote 继承的 fd 的 readlink 目标（`/proc/<pid>/fd/*`）需要
-  `scripts/patch-kernel.sh` 打的内核补丁；SUSFS 单独不会改写它。
+  `scripts/patch/add_sus_lineage_hide.sh` 打的内核补丁；SUSFS 单独不会改写它。
 
 没有 SUSFS 时，模块仍能隐藏下面五类进程内信号，但 native 文件/属性扫描仍可能
 识别出 ROM。
@@ -136,71 +140,79 @@ SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.
 
 ## 启动集成（service.sh）
 
-开机动画启动后，模块会：
+在 late_start service 阶段（开机动画结束后；若动画未运行则等待立即返回），模块会：
 
 1. 覆盖 `pm`：模块内置 `system/bin/pm`，把调用转给 `cmd package`；对应用
-   进程（uid ≥ 10000）的输出做等长 `lineage` → `lineagx`、
-   `Lineage` → `Lineagx` 改写；
+   进程（uid ≥ 10000）的输出做等长 `lineage` → `unknown`、
+   `Lineage` → `Unknown`、`LINEAGE` → `UNKNOWN` 改写；
 2. 覆盖 `service`：模块内置 `system/bin/service`。OnePlus 8T
    （`ro.product.model=KB2000`）上，应用调用 `service list` 会得到固定的
    392 项列表；其他调用转给原始 service 二进制并做同样的等长改写。其余机型
    上所有应用调用都会经过代理和改写。wrapper 作为普通模块文件安装，因此不再
    为它们重挂系统分区；安装器会复制对应 `/system/bin` 文件的权限位、属主和
-   SELinux 上下文，并把原始 `service` 备份为同目录下的 `service_`；
+   SELinux 上下文，并把原始 `service` 备份为同目录下的 `service.orig`。安装器
+   会校验备份确实是原始 ELF，而不会把 wrapper 自己复制成备份；旧挂载无法卸载
+   时则保留已有的有效备份；
 3. 把 `/system`、`/product/etc`、`/system_ext/etc`、
    `/system/system_dlkm/etc` 的 `build.prop` 中 `userdebug` 改写为 `user`，
-   不再暴露调试构建信息。**此步骤要求 system 分区已解锁（可读写）；如果
-   system 分区仍处于锁定或只读状态，修改不会生效**；
+   不再暴露调试构建信息。同时生成 `system.prop` 回退并立即应用，因此即使
+   system 分区锁定或只读，运行时和下次开机仍能拿到去除 `userdebug` 的属性；
+   直接改文件仍然需要 system 分区可写；
 4. 伪装 bootloader / verified boot 状态：`ro.boot.flash.locked=1`、
    `ro.boot.verifiedbootstate=green`、`ro.boot.vbmeta.device_state=locked`、
    `ro.boot.vbmeta.*`，以及 `ro.debuggable=0`、`ro.force.debuggable=0`、
    `ro.secure=1`、`ro.adb.secure=1`、`ro.build.type=user`、
    `ro.build.tags=release-keys`、recovery 状态的 `ro.bootmode` 与
    `init.svc.adb_root`，并把 `ro.config.ringtone` 改写为 `unknown`；
-5. 删除名称含 `lineage` 的系统属性，改写值中含 `lineage` 的属性；
+5. 删除名称含 `lineage`/`Lineage` 的系统属性，改写值中含这两种拼写的属性；
 6. 禁用 `org.lineageos.jelly`，生成系统包清单（供注入范围判断使用）；
 7. 开启 SUSFS 的 `hide_sus_mnts_for_non_su_procs` 与
    `enable_avc_log_spoofing`，然后遍历 `/data/resource-cache`、`/system`、
    `/vendor`、`/system_ext`、`/product` 中带 `*lineage*` 和 `*gapps*`
-   的条目，交给 `ksu_susfs add_sus_path`（普通文件同时 `add_sus_map`）；
-8. 追加注册：`addon.d`、LineageOS 更新目录、SELinux 策略文件、平台资源包的
-   RRO 与 idmap、模块自身 native 库与 Zygisk 库。
+   的条目，交给 `ksu_susfs add_sus_path_loop`（普通文件同时 `add_sus_map`；
+   旧版 SUSFS 自动回退到 `add_sus_path`）；
+8. 追加注册：`addon.d`、LineageOS 更新目录、SELinux 策略文件、
+   `libstagefright.so`、`sqlite3`、`/data/storage_area`、`/data/ssh`、
+   模块自身 native 库与 Zygisk 库。
 
 SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/susfs_path`
-与 `/proc/susfs_map`。
+与 `/proc/susfs_map`；模块 helper 会对 LKM 路径做递归展开。
 
-> **注意：** 第 3 步要求 system 分区已解锁（可读写）。如果分区仍处于锁定或
-> 只读状态，`build.prop` 中的调试构建信息不会被去除，但第 4 步的运行时属性
-> 伪装仍然生效。
+> **注意：** 第 3 步直接改 `build.prop` 通常要求 system 分区已解锁（可读写）。
+> 如果分区仍处于锁定或只读状态，`system.prop` 回退会在运行时和下次开机
+> 继续应用去除 `userdebug` 后的属性。
 
 `pm` 与 service 的 wrapper 只对应用进程（uid ≥ 10000）去特征，root/shell 仍得到
 原始输出。wrapper 以模块 `system/bin` 文件安装，本身不再需要重挂系统分区。
-第 3 步会重挂对应分区并在完成后挂回只读，无法重挂时文件改写不生效，但第 4 步的
-属性伪装仍能覆盖应用运行时读到的值。所有步骤都是幂等的，重启重复执行没有副作用。
-与进程内钩子不同，属性改写和 SUSFS 注册是全局生效的。
+第 3 步会重挂对应分区并在完成后挂回只读，无法重挂时直接改文件不生效，但生成的
+`system.prop` 与第 4 步的运行时属性伪装仍能覆盖应用读到的值。开机步骤可重复
+执行，安装器也可安全地重复运行。与进程内钩子不同，属性改写和 SUSFS 注册是全局
+生效的。
 
 ## 内核侧路径隐藏
 
-`scripts/patch-kernel.sh` 会把 procfs 侧的补丁打到任意内核源码树：对应用进程
+`scripts/patch/add_sus_lineage_hide.sh` 会把 procfs 侧的补丁打到任意内核源码树：对应用进程
 （uid ≥ 10000），`/proc/<pid>/fd/*`、`map_files/*`、`maps`、`smaps`、
 `numa_maps` 输出的路径字符串不再包含 ROM 关键词。脚本按函数语义定位（不依赖
 行号）、幂等，兼容带 vendor/SUSFS 改动的树：
 
 ```bash
-scripts/patch-kernel.sh /path/to/kernel          # 应用
-scripts/patch-kernel.sh --check /path/to/kernel  # 仅报告状态
-scripts/patch-kernel.sh --revert /path/to/kernel # 撤销
+scripts/patch/add_sus_lineage_hide.sh /path/to/kernel          # 应用
+scripts/patch/add_sus_lineage_hide.sh --check /path/to/kernel  # 仅报告状态
+scripts/patch/add_sus_lineage_hide.sh --revert /path/to/kernel # 撤销
 ```
 
 脚本写入 `include/linux/lineage_hide.h`，修改 `fs/proc/base.c` 的
 `do_proc_readlink()` 与 `fs/seq_file.c` 的 `seq_file_path()`，修改过的文件备份
-为 `*.lineage_hide.bak`。它还会注释掉 `scripts/setlocalversion` 里的 `-dirty`
-后缀，避免本地修改状态通过 `uname -r` 暴露。应用后需重新编译并刷入内核；补丁
-只改显示字符串，不影响文件访问与资源加载。
+为 `*.lineage_hide.bak`。`lineage`/`Lineage` 会变为 `unknown`/`Unknown`，其余
+ROM 关键词通过替换最后一个字符为 `x` 保持长度。它还会把
+`scripts/setlocalversion` 里的 `-dirty` 后缀置空，避免本地修改状态通过
+`uname -r` 暴露。应用后需重新编译并刷入内核；补丁只改显示字符串，不影响
+文件访问与资源加载。
 
 ## KernelSU SELinux 状态加固
 
-`scripts/selinux_hide_patch.sh` 加固 KernelSU 的 `selinux_hide` 特性：该特性
+`scripts/patch/aosp_selinux_hide.sh` 加固 KernelSU 的 `selinux_hide` 特性：该特性
 代替当前（被 KernelSU 修改过的）策略，用开机时留存的策略副本来回答应用的
 selinuxfs 查询。在特性开启的前提下，脚本在
 `kernel/feature/selinux_hide/selinux_hide_auto.c` 中加三处守卫，使这些回退
@@ -220,9 +232,9 @@ selinuxfs 查询。在特性开启的前提下，脚本在
 使用：
 
 ```bash
-scripts/selinux_hide_patch.sh /path/to/kernel          # 应用
-scripts/selinux_hide_patch.sh --check /path/to/kernel  # 仅报告状态
-scripts/selinux_hide_patch.sh --revert /path/to/kernel # 撤销
+scripts/patch/aosp_selinux_hide.sh /path/to/kernel          # 应用
+scripts/patch/aosp_selinux_hide.sh --check /path/to/kernel  # 仅报告状态
+scripts/patch/aosp_selinux_hide.sh --revert /path/to/kernel # 撤销
 ```
 
 `<tree>` 为内核源码根目录（KernelSU 克隆在 `KernelSU/` 并软链为
@@ -264,15 +276,17 @@ bash scripts/package.sh
 7. **SUSFS 注册**：`ksu_susfs` 的注册结果可在管理器/SUSFS 状态中查看；
    应用 `/proc/self/maps` 不应出现模块 `.so` 与 lineage 路径；
 8. **内核补丁**：应用 `/proc/self/fd/*` 的 readlink 目标含关键词时显示为
-   等长改写（如 `lineagx`）；root 进程不受影响；
+   等长改写（如 `unknown`）；root 进程不受影响；
 9. **服务列表**：OnePlus 8T 上 `service list` 返回 392 项静态列表；其他机型
    不应出现含 `lineage` 的服务名；root/shell 仍为原始输出；
 10. **pm 命令**：应用内 `pm list packages` 输出不含 `lineage`（显示为
-    `lineagx`）；root/shell 中仍为原始输出；
+    `unknown`）；root/shell 中仍为原始输出；
 11. **Bootloader 属性**：`getprop ro.boot.flash.locked` 为 `1`，
     `ro.boot.verifiedbootstate` 为 `green`，`ro.boot.vbmeta.device_state`
     为 `locked`，`ro.build.type` 为 `user`，`ro.debuggable` 为 `0`，
-    `ro.config.ringtone` 为 `unknown`；
+    `ro.config.ringtone` 为 `unknown`；`getprop ro.build.fingerprint` 仍应
+    包含 `:user/`，不能变成裸 `user`；`ro.build.flavor` 不应被截断为
+    `user`；
 12. **KSU 特权探针**：开启 `selinux_hide` 后，应用内经
     `/sys/fs/selinux/context`、`/sys/fs/selinux/access` 或 setprocattr 探测
     `u:r:adbroot:s0`、`u:r:shell:s0`→`u:r:su:s0` 均返回 `EINVAL`；
@@ -296,6 +310,10 @@ bash scripts/package.sh
   list0/readlink 钩子，只保留确有作用的通道；
 - **OnePlus 8T 服务列表是静态快照。** ROM 更新改变服务集合后，需要重新生成
   wrapper 才能同步。
+- **`service.orig` 是兼容性取舍。** wrapper 以应用 uid 运行，因此必须以同一个
+  uid 执行原始二进制，无法对该 uid 隐藏这个备份；知道路径的检测器可以直接
+  调用它。静态 `service list` 路径与输出清洗覆盖常规探针，原始路径只应视为
+  残余暴露，而不是秘密。
 
 ## 目录结构
 
@@ -318,9 +336,11 @@ module/                      Magisk/KernelSU 模块
     log.{h,cpp}              日志
 scripts/
   package.sh                 打包 Lineage_Hide.zip
-  patch-kernel.sh            内核 procfs 路径与 -dirty 后缀清理补丁
-  selinux_hide_patch.sh      KernelSU selinux_hide 特权上下文探针防护
+  patch/
+    add_sus_lineage_hide.sh  内核 procfs 路径与 -dirty 后缀清理补丁
+    aosp_selinux_hide.sh     KernelSU selinux_hide 特权上下文探针防护
   verify_stealth.sh          ELF 符号与 /proc maps 辅助验证（开发用）
+docs/                        属性修复示例（docs/attribute_fixed.md）
 images/                      README 截图（演示、配置）
 ```
 

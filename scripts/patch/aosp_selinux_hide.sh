@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0
 #
-# selinux_hide_patch.sh - block privileged SELinux context probes from
+# aosp_selinux_hide.sh - block privileged SELinux context probes from
 # application UIDs in KernelSU's selinux_hide feature.
 #
 # The patch adds three guards that make the backup-policy fallback refuse
@@ -15,7 +15,7 @@
 # It also keeps the KSU commit SHA free of the "-dirty" suffix.
 #
 # Usage:
-#   scripts/selinux_hide_patch.sh [--check|--revert] <tree>
+#   scripts/patch/aosp_selinux_hide.sh [--check|--revert] <tree>
 #
 # <tree> is either the kernel source root (KernelSU is cloned at
 # <tree>/KernelSU and symlinked as drivers/kernelsu) or the KernelSU repo
@@ -24,7 +24,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: selinux_hide_patch.sh [--check|--revert] <tree>
+Usage: aosp_selinux_hide.sh [--check|--revert] <tree>
 
   (no option)  apply the SELinux context guards
   --check      report whether the guards are fully in place; no changes
@@ -34,9 +34,9 @@ Usage: selinux_hide_patch.sh [--check|--revert] <tree>
 root (contains kernel/Kbuild).
 
 Examples:
-  scripts/selinux_hide_patch.sh /path/to/kernel
-  scripts/selinux_hide_patch.sh --check /path/to/kernel/KernelSU
-  scripts/selinux_hide_patch.sh --revert /path/to/kernel
+  scripts/patch/aosp_selinux_hide.sh /path/to/kernel
+  scripts/patch/aosp_selinux_hide.sh --check /path/to/kernel/KernelSU
+  scripts/patch/aosp_selinux_hide.sh --revert /path/to/kernel
 
 Rebuild and flash the kernel after applying.  A backup of each edited file is
 written next to it as *.selinux_hide.bak.
@@ -123,7 +123,7 @@ index eb268b11..34ada1cf 100644
      if (likely(ksu_get_uid_t(current_uid()) < 10000)) {
          return orig_context_write(file, buf, size);
      }
-+    if (strstr(buf, "u:r:adbroot:s0")) {
++    if (strnstr(buf, "u:r:adbroot:s0", size)) {
 +        return -EINVAL;
 +    }
      char *canon = NULL;
@@ -133,8 +133,8 @@ index eb268b11..34ada1cf 100644
      struct av_decision avd;
      ssize_t length;
  
-+    if ((strstr(buf, "u:r:shell:s0") && strstr(buf, "u:r:su:s0")) || strstr(buf, "u:r:fsck_untrusted:s0") ||
-+        strstr(buf, "u:r:adbroot:s0")) {
++    if ((strnstr(buf, "u:r:shell:s0", size) && strnstr(buf, "u:r:su:s0", size)) ||
++        strnstr(buf, "u:r:fsck_untrusted:s0", size) || strnstr(buf, "u:r:adbroot:s0", size)) {
 +        length = -EINVAL;
 +        goto out;
 +    }
