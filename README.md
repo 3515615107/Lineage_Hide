@@ -65,20 +65,22 @@ fingerprints from applications.  Every third-party app is covered.
 Demo video of the hiding effect of this project: <https://b23.tv/437BHCi>
 
 <p align="center">
-  <img src="images/native-detector-v2.png" width="280" alt="Native Detector — environment normal">
-  <img src="images/duck-detector-v2.png" width="280" alt="Duck Detector — no urgent findings">
+  <img src="images/detector-native.png" width="280" alt="Native Detector — environment normal">
+  <img src="images/detector-duck.png" width="280" alt="Duck Detector — no urgent findings">
 </p>
 <p align="center">
-  <img src="images/play-integrity.png" width="280" alt="Play Integrity — BASIC, DEVICE and STRONG all pass">
-  <img src="images/system-update.png" width="280" alt="System update — the LineageOS 24 update screen stays visible in the system app">
+  <img src="images/detector-chunqiu.png" width="280" alt="春秋 Native Check — TEE probe result">
+  <img src="images/detector-maple.png" width="280" alt="Maple 检测 — 278 checks, 2 danger and 2 suspicious">
 </p>
-
-Douyin login succeeds on a OnePlus 8T:
-
 <p align="center">
-  <img src="images/douyin-login.jpg" width="280" alt="Douyin — login succeeds and the welcome page appears">
-  <img src="images/douyin-device-management.png" width="280" alt="Douyin — login device management lists this OnePlus 8T">
+  <img src="images/trebuchet-1.png" width="280" alt="Trebuchet split-screen — test 1">
+  <img src="images/trebuchet-2.png" width="280" alt="Trebuchet split-screen — test 2">
 </p>
+
+The screenshots above are the detector and split-screen results collected on the
+test OnePlus 8T. Some detectors still report TEE or root-related findings; those
+results are kept here as test evidence, not as a claim that every detector
+passes.
 
 ## Pairing with SUSFS (important)
 
@@ -102,11 +104,7 @@ native file and property scanners can still fingerprint the ROM.
 
 ## Important Zygisk Next settings (otherwise some apps crash)
 
-<p align="center">
-  <img src="images/zygisk-next-settings.png" width="320" alt="Zygisk Next settings: Denylist Policy set to Unmount Only, Use anonymous memory off, Use Zygisk Next linker on">
-</p>
-
-Configure Zygisk Next as shown above, or some apps — 360-hardened apps in
+Configure Zygisk Next as follows, or some apps — 360-hardened apps in
 particular — crash on launch:
 
 - **Denylist Policy**: `Unmount Only`, not `Enforce DenyList`;
@@ -365,7 +363,7 @@ scripts/
     aosp_selinux_hide.sh     KernelSU selinux_hide privileged-context probe guards
   verify_stealth.sh          ELF symbol and /proc maps helper checks (development)
 docs/                        attribute-fixing example (docs/attribute_fixed.md)
-images/                      README screenshots (demo, settings)
+images/                      README screenshots (demo and test results)
 ```
 
 ## License

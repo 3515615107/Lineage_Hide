@@ -62,20 +62,20 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 本项目隐藏效果演示视频：<https://b23.tv/437BHCi>
 
 <p align="center">
-  <img src="images/native-detector-v2.png" width="280" alt="Native Detector：环境正常">
-  <img src="images/duck-detector-v2.png" width="280" alt="Duck Detector：无高危项">
+  <img src="images/detector-native.png" width="280" alt="Native Detector：环境正常">
+  <img src="images/detector-duck.png" width="280" alt="Duck Detector：无高危项">
 </p>
 <p align="center">
-  <img src="images/play-integrity.png" width="280" alt="Play Integrity：BASIC、DEVICE、STRONG 全部通过">
-  <img src="images/system-update.png" width="280" alt="系统更新：LineageOS 24 更新界面在系统应用中正常显示">
+  <img src="images/detector-chunqiu.png" width="280" alt="春秋 Native Check：TEE 检测结果">
+  <img src="images/detector-maple.png" width="280" alt="Maple 检测：278 项检查，2 项危险、2 项可疑">
 </p>
-
-抖音登录成功示例（OnePlus 8T）：
-
 <p align="center">
-  <img src="images/douyin-login.jpg" width="280" alt="抖音：登录成功，进入欢迎页">
-  <img src="images/douyin-device-management.png" width="280" alt="抖音：登录设备管理显示 OnePlus 8T 本机">
+  <img src="images/trebuchet-1.png" width="280" alt="Trebuchet 分屏测试 1">
+  <img src="images/trebuchet-2.png" width="280" alt="Trebuchet 分屏测试 2">
 </p>
+
+以上为测试用 OnePlus 8T 上收集的检测器与分屏截图。部分检测器仍会报告 TEE 或
+root 相关异常，这些截图作为测试记录保留，并不表示所有检测器都通过。
 
 ## 与 SUSFS 搭配（重要）
 
@@ -96,11 +96,7 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 
 ## Zygisk Next 重要配置（否则部分应用会闪退）
 
-<p align="center">
-  <img src="images/zygisk-next-settings.png" width="320" alt="Zygisk Next 设置：Denylist Policy 为 Unmount Only、Use anonymous memory 关闭、Use Zygisk Next linker 开启">
-</p>
-
-Zygisk Next 管理器里请按上图设置，否则部分应用（尤其是 360 加壳应用）会在启动时闪退：
+Zygisk Next 管理器里请按以下项设置，否则部分应用（尤其是 360 加壳应用）会在启动时闪退：
 
 - **Denylist Policy** 选 `Unmount Only`，不要用 `Enforce DenyList`；
 - **Use anonymous memory** 关闭；
@@ -341,7 +337,7 @@ scripts/
     aosp_selinux_hide.sh     KernelSU selinux_hide 特权上下文探针防护
   verify_stealth.sh          ELF 符号与 /proc maps 辅助验证（开发用）
 docs/                        属性修复示例（docs/attribute_fixed.md）
-images/                      README 截图（演示、配置）
+images/                      README 截图（演示、测试结果）
 ```
 
 ## 许可证
