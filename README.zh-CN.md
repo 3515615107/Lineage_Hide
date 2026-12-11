@@ -62,8 +62,8 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 本项目隐藏效果演示视频：<https://b23.tv/437BHCi>
 
 <p align="center">
-  <img src="images/native-detector.png" width="280" alt="Native Detector：环境正常">
-  <img src="images/duck-detector.png" width="280" alt="Duck Detector：无高危项">
+  <img src="images/native-detector-v2.png" width="280" alt="Native Detector：环境正常">
+  <img src="images/duck-detector-v2.png" width="280" alt="Duck Detector：无高危项">
 </p>
 <p align="center">
   <img src="images/play-integrity.png" width="280" alt="Play Integrity：BASIC、DEVICE、STRONG 全部通过">

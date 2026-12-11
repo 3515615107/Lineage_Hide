@@ -65,8 +65,8 @@ fingerprints from applications.  Every third-party app is covered.
 Demo video of the hiding effect of this project: <https://b23.tv/437BHCi>
 
 <p align="center">
-  <img src="images/native-detector.png" width="280" alt="Native Detector — environment normal">
-  <img src="images/duck-detector.png" width="280" alt="Duck Detector — no urgent findings">
+  <img src="images/native-detector-v2.png" width="280" alt="Native Detector — environment normal">
+  <img src="images/duck-detector-v2.png" width="280" alt="Duck Detector — no urgent findings">
 </p>
 <p align="center">
   <img src="images/play-integrity.png" width="280" alt="Play Integrity — BASIC, DEVICE and STRONG all pass">
