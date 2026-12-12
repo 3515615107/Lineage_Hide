@@ -186,7 +186,9 @@ if [ "$SUSFS" = 1 ]; then
         "/system_ext/etc/selinux/system_ext_sepolicy.cil" \
         "/vendor/etc/selinux/vendor_sepolicy.cil" \
         "/vendor/etc/selinux/vendor_hwservice_contexts" \
-        "/system_ext/etc/init/init.lineage-system_ext.rc"
+        "/system_ext/etc/init/init.lineage-system_ext.rc" \
+        "/system_ext/etc/permissions/AudioFX.xml" \
+        "/system_ext/etc/permissions/Updater.xml"
     do
         sus_path "$path"
     done

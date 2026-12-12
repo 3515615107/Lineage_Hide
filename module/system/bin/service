@@ -2,7 +2,6 @@
 set -o "pipefail"
 
 ORIG=/system/bin/service.orig
-[ -x "$ORIG" ] || ORIG=/data/system/service_
 [ -x "$ORIG" ] || { echo "service: original binary missing" >&2; exit 127; }
 
 [ $("/system/bin/id" -u) -lt 10000 ] && exec "$ORIG" "$@"

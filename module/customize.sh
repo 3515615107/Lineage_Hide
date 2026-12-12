@@ -62,29 +62,14 @@ if is_elf "$SERVICE"; then
     chmod 0755 "$ORIG"
     chown "$(stat -c "%u:%g" "$SERVICE")" "$ORIG"
     chcon "$(stat -c "%C" "$SERVICE")" "$ORIG" 2>/dev/null || true
-elif ! is_elf "$ORIG"; then
-    # Migrate an original binary saved by an older release when the current
-    # /system/bin/service is still the wrapper and cannot be unmounted.
-    for old in "$MODPATH/system/bin/service_" /data/system/service_; do
-        if is_elf "$old"; then
-            cp -a "$old" "$ORIG" || abort "! Failed to migrate $old"
-            chmod 0755 "$ORIG"
-            chown "$(stat -c "%u:%g" "$SERVICE")" "$ORIG"
-            chcon "$(stat -c "%C" "$SERVICE")" "$ORIG" 2>/dev/null || true
-            break
-        fi
-    done
 fi
 
 if ! is_elf "$ORIG"; then
     abort "! Cannot obtain the original /system/bin/service; reboot and reinstall the module"
 fi
 
-# Remove stale backups from older layouts.  /data/system/service_ is kept:
-# the old wrapper may still be mounted until the next reboot, and the new
-# wrapper uses it as a fallback only if service.orig is unavailable.
-rm -f "$MODPATH/system/bin/service_" "$MODPATH/system/bin/pm_" \
-      "$MODPATH/system/bin/pm.orig"
+# Remove stale pm backups from older layouts.
+rm -f "$MODPATH/system/bin/pm_" "$MODPATH/system/bin/pm.orig"
 
 if [ "$HM_READY" = 1 ]; then
     "$HM" runtime load "$MODDIR" >/dev/null 2>&1 || true
