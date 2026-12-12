@@ -62,7 +62,13 @@ fingerprints from applications.  Every third-party app is covered.
 
 ## Demo
 
-Demo video of the hiding effect of this project: <https://b23.tv/437BHCi>
+<p align="center">
+  <a href="https://b23.tv/437BHCi">
+    <img src="images/demo-video-cover.jpg" width="420" alt="LineageOS demo video — click to play">
+  </a>
+  <br>
+  <sub>▶ Demo video — click to watch</sub>
+</p>
 
 <p align="center"><sub>Click any screenshot below to open the full-size image.</sub></p>
 
