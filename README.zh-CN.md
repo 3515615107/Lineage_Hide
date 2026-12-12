@@ -213,7 +213,7 @@ SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/sus
 
 `scripts/patch/add_sus_lineage_hide.sh` 会把 procfs 侧的补丁打到任意内核源码树：对应用进程
 （uid ≥ 10000），`/proc/<pid>/fd/*`、`map_files/*`、`maps`、`smaps`、
-`numa_maps` 输出的路径字符串不再包含 ROM 关键词。脚本按函数语义定位（不依赖
+`numa_maps` 输出的路径字符串不再包含 LineageOS 关键词。脚本按函数语义定位（不依赖
 行号）、幂等，兼容带 vendor/SUSFS 改动的树：
 
 ```bash
@@ -224,8 +224,7 @@ scripts/patch/add_sus_lineage_hide.sh --revert /path/to/kernel # 撤销
 
 脚本写入 `include/linux/lineage_hide.h`，修改 `fs/proc/base.c` 的
 `do_proc_readlink()` 与 `fs/seq_file.c` 的 `seq_file_path()`，修改过的文件备份
-为 `*.lineage_hide.bak`。`lineage`/`Lineage` 会变为 `unknown`/`Unknown`，其余
-ROM 关键词通过替换最后一个字符为 `x` 保持长度。它还会把
+为 `*.lineage_hide.bak`。`lineage`/`Lineage` 会变为 `unknown`/`Unknown`。它还会把
 `scripts/setlocalversion` 里的 `-dirty` 后缀置空，避免本地修改状态通过
 `uname -r` 暴露。应用后需重新编译并刷入内核；补丁只改显示字符串，不影响
 文件访问与资源加载。

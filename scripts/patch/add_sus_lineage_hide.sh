@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0
 #
-# lineage-hide-add_sus_lineage_hide.sh - hide custom ROM names from procfs path output.
+# lineage-hide-add_sus_lineage_hide.sh - hide LineageOS names from procfs path output.
 #
-# The change rewrites custom ROM identifiers in the path strings that procfs
-# prints to application processes (uid >= 10000).  "lineage"/"Lineage" become
-# "unknown"/"Unknown"; the other identifiers keep their length by replacing
-# the last character with 'x'.  The touched strings are:
+# The change rewrites "lineage" -> "unknown" and "Lineage" -> "Unknown" in the
+# path strings that procfs prints to application processes (uid >= 10000):
 #   - fs/proc/base.c: do_proc_readlink()  -> /proc/<pid>/fd/*, map_files/*
 #   - fs/seq_file.c:  seq_file_path()     -> /proc/<pid>/maps, smaps, numa_maps
 # Only the display string is rewritten in place; file access is not affected.
@@ -89,7 +87,7 @@ HEADER = os.path.join(KDIR, "include/linux/lineage_hide.h")
 
 HEADER_TEXT = """/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Scrub custom ROM identifiers out of path strings that procfs shows to
+ * Scrub LineageOS identifiers out of path strings that procfs shows to
  * application processes.  Only the display string is rewritten in place;
  * file access is not affected.
  */
@@ -111,25 +109,18 @@ static inline bool lineage_hide_active(void)
 
 static inline void lineage_hide_scrub_rom_names(char *path)
 {
-\tstatic const char *const rom_names[] = {
-\t\t"lineage", "crdroid", "aospa", "pixelexperience",
-\t\t"omnirom", "protonaosp",
-\t};
 \tchar *p;
-\tsize_t i, len;
 
 \tif (!path || !lineage_hide_active())
 \t\treturn;
 
-\tfor (i = 0; i < ARRAY_SIZE(rom_names); i++) {
-\t\tlen = strlen(rom_names[i]);
-\t\tfor (p = path; *p; p++) {
-\t\t\tif (strncasecmp(p, rom_names[i], len))
-\t\t\t\tcontinue;
-\t\t\tif (len == 7 && !strncasecmp(p, "lineage", 7))
-\t\t\t\tmemcpy(p, p[0] == 'L' ? "Unknown" : "unknown", 7);
-\t\t\telse
-\t\t\t\tp[len - 1] = 'x';
+\tfor (p = path; *p; p++) {
+\t\tif (!strncmp(p, "lineage", 7)) {
+\t\t\tmemcpy(p, "unknown", 7);
+\t\t\tp += 6;
+\t\t} else if (!strncmp(p, "Lineage", 7)) {
+\t\t\tmemcpy(p, "Unknown", 7);
+\t\t\tp += 6;
 \t\t}
 \t}
 }
@@ -424,15 +415,6 @@ try:
         _, status_base = plan_base_apply(base_text)
         _, status_seq = plan_seq_apply(seq_text)
         _, status_setlocalversion = plan_setlocalversion_apply(setlocalversion_text)
-        # In check mode "patched" means the forward patch is applicable,
-        # i.e. the change is currently absent.
-        status_base = "not applied" if status_base == "patched" else status_base
-        status_seq = "not applied" if status_seq == "patched" else status_seq
-        status_setlocalversion = (
-            "not applied"
-            if status_setlocalversion == "patched"
-            else status_setlocalversion
-        )
         status_header = header_state()
         results = [
             ("fs/proc/base.c", status_base),

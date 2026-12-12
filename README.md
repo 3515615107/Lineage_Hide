@@ -242,7 +242,7 @@ in-process hooks, the property rewrites and SUSFS registrations are global.
 `scripts/patch/add_sus_lineage_hide.sh` applies the procfs complement to a kernel source
 tree: for application UIDs (>= 10000) the path strings printed by
 `/proc/<pid>/fd/*`, `/proc/<pid>/map_files/*`, `/proc/<pid>/maps`, `smaps` and
-`numa_maps` are rewritten so they never contain the ROM keywords.  The patcher
+`numa_maps` are rewritten so they never contain the LineageOS identifiers.  The patcher
 is semantic (it locates functions, not line numbers) and idempotent, so trees
 with vendor or SUSFS modifications work as well:
 
@@ -255,8 +255,7 @@ scripts/patch/add_sus_lineage_hide.sh --revert /path/to/kernel # remove
 It writes `include/linux/lineage_hide.h`, edits `do_proc_readlink()` in
 `fs/proc/base.c` and `seq_file_path()` in `fs/seq_file.c`, and backs up edited
 files as `*.lineage_hide.bak`.  `lineage`/`Lineage` become
-`unknown`/`Unknown`; the other ROM identifiers keep their length by replacing
-the last character with `x`.  It also neutralizes the `-dirty` suffix in
+`unknown`/`Unknown`.  It also neutralizes the `-dirty` suffix in
 `scripts/setlocalversion`, so a locally modified tree does not advertise that
 state through `uname -r`.  Rebuild and flash the kernel afterwards; only the
 displayed string changes, file access and resource loading are untouched.
