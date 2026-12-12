@@ -59,13 +59,7 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 
 ## 演示
 
-<p align="center">
-  <a href="https://b23.tv/437BHCi">
-    <img src="images/demo-video-cover.jpg" width="420" alt="LineageOS 演示视频——点击播放">
-  </a>
-  <br>
-  <sub>▶ 视频演示 — 点击观看</sub>
-</p>
+本项目隐藏效果演示视频：<https://b23.tv/437BHCi>
 
 <p align="center"><sub>点击任意截图可查看完整大图。</sub></p>
 
