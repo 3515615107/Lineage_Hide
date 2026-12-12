@@ -62,20 +62,46 @@ fingerprints from applications.  Every third-party app is covered.
 
 ## Demo
 
-Demo video of the hiding effect of this project: <https://b23.tv/437BHCi>
+<p align="center">
+  <a href="https://b23.tv/437BHCi">
+    <img src="images/demo-video-cover.jpg" width="420" alt="LineageOS demo video — click to play">
+  </a>
+  <br>
+  <sub>▶ Demo video — click to watch</sub>
+</p>
 
-<p align="center">
-  <img src="images/detector-native.png" width="280" alt="Native Detector — environment normal">
-  <img src="images/detector-duck.png" width="280" alt="Duck Detector — no urgent findings">
-</p>
-<p align="center">
-  <img src="images/detector-chunqiu.png" width="280" alt="春秋 Native Check — TEE probe result">
-  <img src="images/detector-maple.png" width="280" alt="Maple 检测 — 278 checks, 2 danger and 2 suspicious">
-</p>
-<p align="center">
-  <img src="images/trebuchet-1.png" width="280" alt="Trebuchet split-screen — test 1">
-  <img src="images/trebuchet-2.png" width="280" alt="Trebuchet split-screen — test 2">
-</p>
+<p align="center"><sub>Click any screenshot below to open the full-size image.</sub></p>
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="images/detector-native.png"><img src="images/detector-native.png" width="220" alt="Native Detector — environment normal"></a>
+      <br><sub>Native Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-duck.png"><img src="images/detector-duck.png" width="220" alt="Duck Detector — no urgent findings"></a>
+      <br><sub>Duck Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-chunqiu.png"><img src="images/detector-chunqiu.png" width="220" alt="Chunqiu Native Check — TEE probe result"></a>
+      <br><sub>Chunqiu Native Check</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="images/detector-maple.png"><img src="images/detector-maple.png" width="220" alt="Maple Detector — 278 checks, 2 danger and 2 suspicious"></a>
+      <br><sub>Maple Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-1.png"><img src="images/trebuchet-1.png" width="220" alt="Trebuchet split-screen — test 1"></a>
+      <br><sub>Trebuchet split-screen 1</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-2.png"><img src="images/trebuchet-2.png" width="220" alt="Trebuchet split-screen — test 2"></a>
+      <br><sub>Trebuchet split-screen 2</sub>
+    </td>
+  </tr>
+</table>
 
 The screenshots above are the detector and split-screen results collected on the
 test OnePlus 8T. Some detectors still report TEE or root-related findings; those
@@ -104,7 +130,11 @@ native file and property scanners can still fingerprint the ROM.
 
 ## Important Zygisk Next settings (otherwise some apps crash)
 
-Configure Zygisk Next as follows, or some apps — 360-hardened apps in
+<p align="center">
+  <img src="images/zygisk-next-settings.png" width="320" alt="Zygisk Next settings: Denylist Policy set to Unmount Only, Use anonymous memory off, Use Zygisk Next linker on">
+</p>
+
+Configure Zygisk Next as shown above, or some apps — 360-hardened apps in
 particular — crash on launch:
 
 - **Denylist Policy**: `Unmount Only`, not `Enforce DenyList`;

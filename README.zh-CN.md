@@ -59,20 +59,46 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 
 ## 演示
 
-本项目隐藏效果演示视频：<https://b23.tv/437BHCi>
+<p align="center">
+  <a href="https://b23.tv/437BHCi">
+    <img src="images/demo-video-cover.jpg" width="420" alt="LineageOS 演示视频——点击播放">
+  </a>
+  <br>
+  <sub>▶ 视频演示 — 点击观看</sub>
+</p>
 
-<p align="center">
-  <img src="images/detector-native.png" width="280" alt="Native Detector：环境正常">
-  <img src="images/detector-duck.png" width="280" alt="Duck Detector：无高危项">
-</p>
-<p align="center">
-  <img src="images/detector-chunqiu.png" width="280" alt="春秋 Native Check：TEE 检测结果">
-  <img src="images/detector-maple.png" width="280" alt="Maple 检测：278 项检查，2 项危险、2 项可疑">
-</p>
-<p align="center">
-  <img src="images/trebuchet-1.png" width="280" alt="Trebuchet 分屏测试 1">
-  <img src="images/trebuchet-2.png" width="280" alt="Trebuchet 分屏测试 2">
-</p>
+<p align="center"><sub>点击任意截图可查看完整大图。</sub></p>
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="images/detector-native.png"><img src="images/detector-native.png" width="220" alt="Native Detector：环境正常"></a>
+      <br><sub>Native Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-duck.png"><img src="images/detector-duck.png" width="220" alt="Duck Detector：无高危项"></a>
+      <br><sub>Duck Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-chunqiu.png"><img src="images/detector-chunqiu.png" width="220" alt="春秋 Native Check：TEE 检测结果"></a>
+      <br><sub>春秋 Native Check</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="images/detector-maple.png"><img src="images/detector-maple.png" width="220" alt="Maple 检测：278 项检查，2 项危险、2 项可疑"></a>
+      <br><sub>Maple 检测</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-1.png"><img src="images/trebuchet-1.png" width="220" alt="Trebuchet 分屏测试 1"></a>
+      <br><sub>Trebuchet 分屏 1</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-2.png"><img src="images/trebuchet-2.png" width="220" alt="Trebuchet 分屏测试 2"></a>
+      <br><sub>Trebuchet 分屏 2</sub>
+    </td>
+  </tr>
+</table>
 
 以上为测试用 OnePlus 8T 上收集的检测器与分屏截图。部分检测器仍会报告 TEE 或
 root 相关异常，这些截图作为测试记录保留，并不表示所有检测器都通过。
@@ -96,7 +122,11 @@ root 相关异常，这些截图作为测试记录保留，并不表示所有检
 
 ## Zygisk Next 重要配置（否则部分应用会闪退）
 
-Zygisk Next 管理器里请按以下项设置，否则部分应用（尤其是 360 加壳应用）会在启动时闪退：
+<p align="center">
+  <img src="images/zygisk-next-settings.png" width="320" alt="Zygisk Next 设置：Denylist Policy 为 Unmount Only、Use anonymous memory 关闭、Use Zygisk Next linker 开启">
+</p>
+
+Zygisk Next 管理器里请按上图设置，否则部分应用（尤其是 360 加壳应用）会在启动时闪退：
 
 - **Denylist Policy** 选 `Unmount Only`，不要用 `Enforce DenyList`；
 - **Use anonymous memory** 关闭；
