@@ -57,16 +57,24 @@ if command -v nsenter >/dev/null 2>&1; then
     nsenter -t 1 -m umount "$SERVICE" 2>/dev/null || true
 fi
 
-if is_elf "$SERVICE"; then
-    cp -a "$SERVICE" "$ORIG" || abort "! Failed to back up /system/bin/service"
-    chmod 0755 "$ORIG"
-    chown "$(stat -c "%u:%g" "$SERVICE")" "$ORIG"
-    chcon "$(stat -c "%C" "$SERVICE")" "$ORIG" 2>/dev/null || true
+# Take the first real ELF: live binary first, then backups left by older versions.
+for src in "$SERVICE" /data/system/service_ /data/adb/modules/lineage_hide/system/bin/service_ /data/adb/modules/lineage_hide/system/bin/service.orig
+do
+    if head -c 4 "$src" 2>/dev/null | grep -q ELF; then
+        ui_print "- Original service: $src"
+        cp -f "$src" "$ORIG" || abort "! Failed to copy $src"
+        break
+    fi
+done
+
+if ! head -c 4 "$ORIG" 2>/dev/null | grep -q ELF; then
+    ls -lZ "$SERVICE" /data/system/service_ 2>&1
+    abort "! Cannot obtain the original /system/bin/service"
 fi
 
-if ! is_elf "$ORIG"; then
-    abort "! Cannot obtain the original /system/bin/service; reboot and reinstall the module"
-fi
+chmod 0755 "$ORIG"
+chown 0:2000 "$ORIG"
+chcon u:object_r:system_file:s0 "$ORIG" 2>/dev/null || true
 
 # Remove stale pm backups from older layouts.
 rm -f "$MODPATH/system/bin/pm_" "$MODPATH/system/bin/pm.orig"
