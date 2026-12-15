@@ -216,9 +216,13 @@ if it is not running, the wait returns immediately), the module:
    (`add_sus_map` for regular files; older SUSFS builds fall back to
    `add_sus_path`);
 8. registers additional paths and maps: `addon.d`, the LineageOS update
-   directory, SELinux policy files, `libstagefright.so`, `sqlite3`,
-   `/data/storage_area`, `/data/ssh`, the module's own native library and the
-   Zygisk library.
+   directory, SELinux policy files, `sqlite3`, `/data/storage_area`,
+   `/data/ssh`, the module's own native library and the Zygisk library.
+   `/system/lib64/libstagefright.so` is intentionally left visible: hiding
+   this core media library breaks streaming media and can make apps such as
+   Termux:X11 unusable.  Even though newer SUSFS provides
+   `sus_path_uid_filter`, the module keeps this library visible to all UIDs
+   instead of relying on per-UID exclusions.
 
 When SUSFS is provided as a kernel module (LKM), path/map registration uses
 `/proc/susfs_path` and `/proc/susfs_map` instead; the LKM path is expanded

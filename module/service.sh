@@ -174,10 +174,14 @@ if [ "$SUSFS" = 1 ]; then
         [ -f "$line" ] && ksu_susfs add_sus_map "$line" >/dev/null 2>&1 || true
     done
 
+    # Intentionally NOT registered: /system/lib64/libstagefright.so.
+    # Hiding this core media library breaks streaming media and can make
+    # apps such as Termux:X11 unusable.  Newer SUSFS provides
+    # sus_path_uid_filter, but the module keeps this library visible to all
+    # UIDs instead of relying on per-UID exclusions.
     for path in \
         "/system/addon.d" \
         "/data/lineageos_updates" \
-        "/system/lib64/libstagefright.so" \
         "/data/adbroot" \
         "/system/bin/sqlite3" \
         "/data/storage_area" \

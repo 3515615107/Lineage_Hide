@@ -194,8 +194,11 @@ SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.
    的条目，交给 `ksu_susfs add_sus_path_loop`（普通文件同时 `add_sus_map`；
    旧版 SUSFS 自动回退到 `add_sus_path`）；
 8. 追加注册：`addon.d`、LineageOS 更新目录、SELinux 策略文件、
-   `libstagefright.so`、`sqlite3`、`/data/storage_area`、`/data/ssh`、
-   模块自身 native 库与 Zygisk 库。
+   `sqlite3`、`/data/storage_area`、`/data/ssh`、模块自身 native 库与
+   Zygisk 库。`/system/lib64/libstagefright.so` 有意保持可见：隐藏这个核心
+   流媒体库会破坏流媒体播放，并可能导致 Termux:X11 等应用不可用。虽然新版
+   SUSFS 提供 `sus_path_uid_filter`，模块仍选择对所有 UID 保持该库可见，
+   不依赖按 UID 排除。
 
 SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/susfs_path`
 与 `/proc/susfs_map`；模块 helper 会对 LKM 路径做递归展开。

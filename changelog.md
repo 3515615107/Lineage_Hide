@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## 2.7
+
+### 中文
+
+- 取消注册 `/system/lib64/libstagefright.so` 的 SUSFS `sus_path`，避免隐藏核心流媒体库导致流媒体播放异常或 Termux:X11 等应用不可用；虽然新版 SUSFS 提供 `sus_path_uid_filter`，模块仍选择对所有 UID 保持该库可见
+
+### English
+
+- Stopped registering `/system/lib64/libstagefright.so` as a SUSFS `sus_path`: hiding this core media library breaks streaming media and can make apps such as Termux:X11 unusable. Although newer SUSFS provides `sus_path_uid_filter`, the module keeps this library visible to all UIDs instead of relying on per-UID exclusions
+
 ## 2.6
 
 ### 中文
