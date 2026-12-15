@@ -44,8 +44,9 @@ fingerprints from applications.  Every third-party app is covered.
   under `/system/bin` and rewrites `userdebug` in `/system/build.prop` (also
   `/product/etc`, `/system_ext/etc` and `/system/system_dlkm/etc`).  When using
   Hybrid Mount (`meta-hybrid_mount`), select **VFS** as its mount mode; the
-  installer uses Hybrid Mount's `runtime unload/load` when available and falls
-  back to unmounting the old wrapper, so Magisk and meta-overlayfs installs
+  installer uses Hybrid Mount's `runtime unload/load` when available and
+  otherwise reuses the previous module's validated `service.orig` backup
+  without unmounting `/system/bin`, so Magisk and meta-overlayfs installs
   keep working;
 - A device-specific property/build.prop example is in
   [docs/attribute_fixed.md](docs/attribute_fixed.md);

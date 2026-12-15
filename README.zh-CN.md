@@ -43,8 +43,9 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
   wrapper，并改写 `/system/build.prop`（以及 `/product/etc`、`/system_ext/etc`、
   `/system/system_dlkm/etc`）中的 `userdebug`；使用 Hybrid Mount
   （`meta-hybrid_mount`）时，挂载模式建议选择 **VFS**。安装器在检测到 Hybrid
-  Mount 时会调用其 `runtime unload/load`，否则回退到卸载旧 wrapper，因此
-  Magisk 与 meta-overlayfs 环境仍可安装；
+  Mount 时会调用其 `runtime unload/load`，否则复用旧模块中校验过的
+  `service.orig` 备份，不会卸载 `/system/bin` 下的挂载点，因此 Magisk 与
+  meta-overlayfs 环境仍可安装；
 - 设备相关的属性 / `build.prop` 示例见
   [docs/attribute_fixed.md](docs/attribute_fixed.md)；
 - 安装模块后如果暴露 `/system/bin/service` 或 `/system/bin/pm` 挂载点，需要

@@ -5,10 +5,12 @@
 ### 中文
 
 - hook 日志改为由 root Zygisk companion 进程追加写入模块根目录的 `lineage_hide.log`（0600），不再调用 `__android_log_print`，logcat 中不可见
+- 安装脚本不再 `umount /system/bin/service` 或进入 init 挂载命名空间卸载，避免 Magic Mount 的 tmpfs 占位文件暴露为 0 字节的 `/system/bin/service`、`/system/bin/pm`；升级时优先复用旧模块中校验过的 `service.orig`，并为 wrapper 设置标准的 `0755 root:shell system_file` 元数据
 
 ### English
 
 - Hook logs are now appended by the root Zygisk companion process to `lineage_hide.log` (0600) in the module root; `__android_log_print` was removed so nothing appears in logcat
+- The installer no longer runs `umount /system/bin/service` or unmounts inside init's mount namespace, avoiding Magic Mount tmpfs placeholders surfacing as 0-byte `/system/bin/service` and `/system/bin/pm`; updates reuse the previous module's validated `service.orig`, and wrappers get standard `0755 root:shell system_file` metadata
 
 ## 2.5
 
