@@ -22,7 +22,6 @@ target_compile_options(lineage_hide PRIVATE
 )
 
 target_link_libraries(lineage_hide
-    log
     dl
 )
 

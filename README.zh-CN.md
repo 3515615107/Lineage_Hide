@@ -275,9 +275,10 @@ bash scripts/package.sh
 
 ## 分阶段验证
 
-1. **模块加载**：三方应用启动后 `logcat -s LineageHide` 应出现
-   `enabled uid=<uid> process=<进程名>`；系统应用（Settings、SystemUI、
-   `org.lineageos.*`）不应出现该行；
+1. **模块加载**：三方应用启动后模块根目录的
+   `/data/adb/modules/lineage_hide/lineage_hide.log` 应出现
+   `enabled uid=<uid> process=<进程名>`（hook 日志只写入该文件，不进入
+   logcat）；系统应用（Settings、SystemUI、`org.lineageos.*`）不应出现该行；
 2. **ServiceManager**：三方应用内枚举服务列表不应出现关键词服务；
    Settings 等系统应用仍能看到；
 3. **资源包**：三方应用内
@@ -287,7 +288,7 @@ bash scripts/package.sh
    `hasSystemFeature("org.lineageos.livedisplay")` 为 `false`，
    `getSystemAvailableFeatures()` 无真实 `org.lineageos.*` 名称；
 5. **广播**：三方应用发送
-   `lineageos.intent.action.REFRESH_PREFERENCE` 不抛异常，日志出现
+   `lineageos.intent.action.REFRESH_PREFERENCE` 不抛异常，模块日志文件出现
    `scrubbed N lineage broadcast action(s)`；
 6. **反射常量**：三方应用内
    `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` 抛
@@ -352,7 +353,7 @@ module/                      Magisk/KernelSU 模块
     feature_filter.{h,cpp}   系统 feature
     broadcast_filter.{h,cpp} 受保护广播
     reflection_filter.{h,cpp} LINEAGE_APK_PATH 反射
-    log.{h,cpp}              日志
+    log.{h,cpp}              日志（经 root companion 写入模块根目录，不进入 logcat）
 scripts/
   package.sh                 打包 Lineage_Hide.zip
   patch/

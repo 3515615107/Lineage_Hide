@@ -129,6 +129,7 @@ public:
 
         g_enabled_for_process = true;
         if (api_) api_->setOption(zygisk::Option::FORCE_DENYLIST_UNMOUNT);
+        log_attach(api_);
         set_feature_filtering(true);
         set_broadcast_filtering(true);
         // The Zygisk API is guaranteed to be live in preAppSpecialize.  Hook
@@ -178,3 +179,4 @@ private:
 };
 
 REGISTER_ZYGISK_MODULE(LineageHideModule)
+REGISTER_ZYGISK_COMPANION(log_handle_companion)

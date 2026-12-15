@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## Unreleased
+
+### 中文
+
+- hook 日志改为由 root Zygisk companion 进程追加写入模块根目录的 `lineage_hide.log`（0600），不再调用 `__android_log_print`，logcat 中不可见
+
+### English
+
+- Hook logs are now appended by the root Zygisk companion process to `lineage_hide.log` (0600) in the module root; `__android_log_print` was removed so nothing appears in logcat
+
 ## 2.5
 
 ### 中文

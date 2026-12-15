@@ -11,12 +11,16 @@ fi
 echo "[ELF] exported symbols"
 SYMBOLS="$(readelf --wide -Ws "$SO_PATH")"
 awk '$4 == "FUNC" && $7 != "UND" {print}' <<< "$SYMBOLS"
-if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" { print; invalid=1 } END { exit invalid }' <<< "$SYMBOLS"; then
+if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" && $8 != "zygisk_companion_entry" { print; invalid=1 } END { exit invalid }' <<< "$SYMBOLS"; then
   echo "error: private defined ELF symbols are visible" >&2
   exit 1
 fi
 awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_module_entry" { found=1 } END { exit !found }' <<< "$SYMBOLS" || {
   echo "error: zygisk_module_entry is missing" >&2
+  exit 1
+}
+awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_companion_entry" { found=1 } END { exit !found }' <<< "$SYMBOLS" || {
+  echo "error: zygisk_companion_entry is missing" >&2
   exit 1
 }
 

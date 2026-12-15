@@ -329,8 +329,10 @@ Quick checks; the detailed checklist is in
   `getprop ro.build.fingerprint` must still contain `:user/` (not the bare
   value `user`), and `ro.build.flavor` must not be truncated to `user`;
 - Douyin launches normally and passes its environment checks.
-- `logcat -s LineageHide` shows the hook installation lines; `service.sh`
-  output appears in the kernel/manager log.
+- Hook logs are written to `/data/adb/modules/lineage_hide/lineage_hide.log`
+  by the root Zygisk companion process; nothing is sent to logcat. Root-only
+  log example: `su -c 'tail -f /data/adb/modules/lineage_hide/lineage_hide.log'`.
+  `service.sh` output appears in the kernel/manager log.
 
 ## Design notes
 
@@ -378,7 +380,7 @@ module/                      Magisk/KernelSU module
     feature_filter.{h,cpp}   system features
     broadcast_filter.{h,cpp} protected broadcasts
     reflection_filter.{h,cpp} LINEAGE_APK_PATH reflection
-    log.{h,cpp}              logging
+    log.{h,cpp}              logging (root companion -> module root, no logcat)
 scripts/
   package.sh                 package Lineage_Hide.zip
   patch/

@@ -132,7 +132,11 @@ jobs:
             echo '[verify] Zygisk entry point is missing' >&2
             exit 1
           fi
-          if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" { print; invalid=1 } END { exit invalid }' <<< "$symbols"; then
+          if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_companion_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
+            echo '[verify] Zygisk companion entry point is missing' >&2
+            exit 1
+          fi
+          if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" && $8 != "zygisk_companion_entry" { print; invalid=1 } END { exit invalid }' <<< "$symbols"; then
             echo '[verify] private defined ELF symbols are visible' >&2
             exit 1
           fi
