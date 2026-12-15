@@ -45,9 +45,9 @@ fingerprints from applications.  Every third-party app is covered.
   `/product/etc`, `/system_ext/etc` and `/system/system_dlkm/etc`).  When using
   Hybrid Mount (`meta-hybrid_mount`), select **VFS** as its mount mode; the
   installer uses Hybrid Mount's `runtime unload/load` when available and
-  otherwise reuses the previous module's validated `service.orig` backup
-  without unmounting `/system/bin`, so Magisk and meta-overlayfs installs
-  keep working;
+  otherwise reads the current original `/system/bin/service` through a
+  private mount namespace without unmounting the live `/system/bin`, so
+  Magisk and meta-overlayfs installs keep working;
 - A device-specific property/build.prop example is in
   [docs/attribute_fixed.md](docs/attribute_fixed.md);
 - If the `/system/bin/service` or `/system/bin/pm` mount point is still
@@ -185,11 +185,12 @@ if it is not running, the wait returns immediately), the module:
    and apply the same length-preserving rewrite.  On every other device all
    application calls are proxied and rewritten.  The wrappers are ordinary
    module files, so the system partition is never remounted for them; the
-   installer copies the permission bits, ownership and SELinux context from the
-   matching `/system/bin` files and snapshots the original `service` binary as
-   `service.orig` next to the wrapper.  It verifies that the backup is the real
-   ELF service and never overwrites it with the wrapper itself; if the old
-   mount cannot be removed, it keeps an existing valid backup;
+   installer gives the wrappers standard `0755 root:shell system_file`
+   metadata and snapshots the current original `service` binary as
+   `service.orig` next to the wrapper.  If module/overlay mounts cover
+   `/system/bin/service`, it reads the lower original inside a private mount
+   namespace instead of unmounting anything in the live namespace, so OTA
+   updates are picked up and no stale backup is reused;
 3. rewrites `userdebug` to `user` in the `build.prop` files of `/system`,
    `/product/etc`, `/system_ext/etc` and `/system/system_dlkm/etc`, so the
    device no longer advertises debug build information.  It also writes a

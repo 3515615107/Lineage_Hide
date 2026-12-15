@@ -43,8 +43,8 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
   wrapper，并改写 `/system/build.prop`（以及 `/product/etc`、`/system_ext/etc`、
   `/system/system_dlkm/etc`）中的 `userdebug`；使用 Hybrid Mount
   （`meta-hybrid_mount`）时，挂载模式建议选择 **VFS**。安装器在检测到 Hybrid
-  Mount 时会调用其 `runtime unload/load`，否则复用旧模块中校验过的
-  `service.orig` 备份，不会卸载 `/system/bin` 下的挂载点，因此 Magisk 与
+  Mount 时会调用其 `runtime unload/load`，否则在私有挂载命名空间中读取当前系统真实的
+  `/system/bin/service`，不会卸载真实命名空间中 `/system/bin` 下的挂载点，因此 Magisk 与
   meta-overlayfs 环境仍可安装；
 - 设备相关的属性 / `build.prop` 示例见
   [docs/attribute_fixed.md](docs/attribute_fixed.md)；
@@ -170,10 +170,11 @@ SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.
    （`ro.product.model=KB2000`）上，应用调用 `service list` 会得到固定的
    392 项列表；其他调用转给原始 service 二进制并做同样的等长改写。其余机型
    上所有应用调用都会经过代理和改写。wrapper 作为普通模块文件安装，因此不再
-   为它们重挂系统分区；安装器会复制对应 `/system/bin` 文件的权限位、属主和
-   SELinux 上下文，并把原始 `service` 备份为同目录下的 `service.orig`。安装器
-   会校验备份确实是原始 ELF，而不会把 wrapper 自己复制成备份；旧挂载无法卸载
-   时则保留已有的有效备份；
+   为它们重挂系统分区；安装器会把 wrapper 设置为标准的
+   `0755 root:shell system_file` 元数据，并把当前原始 `service` 备份为同目录下的
+   `service.orig`。当 `/system/bin/service` 被模块/叠加挂载覆盖时，安装器会在
+   私有挂载命名空间中读取下层原始文件，不会在真实命名空间中卸载挂载点，因此
+   OTA 后会使用新的原始文件，也不会沿用旧备份；
 3. 把 `/system`、`/product/etc`、`/system_ext/etc`、
    `/system/system_dlkm/etc` 的 `build.prop` 中 `userdebug` 改写为 `user`，
    不再暴露调试构建信息。同时生成 `system.prop` 回退并立即应用，因此即使

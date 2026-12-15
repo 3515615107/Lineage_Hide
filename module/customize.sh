@@ -25,9 +25,9 @@ is_elf() {
     [ "$(dd if="$1" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]
 }
 
-# Prefer the real Hybrid Mount binary, but never require it: Magisk,
-# meta-overlayfs and older Hybrid Mount installations rely on the previous
-# module's validated backup.
+# Prefer the real Hybrid Mount binary, but never require it.  Runtime unload
+# is only accepted for pure VFS rules; Magic/Overlay ownership makes it fail
+# without touching any mount.
 HM=
 for candidate in \
     /data/adb/modules/hybrid_mount/hybrid-mount \
@@ -41,54 +41,126 @@ do
 done
 
 HM_READY=0
-if [ -n "$HM" ]; then
+if [ -n "$HM" ] && ! is_elf "$SERVICE"; then
     if "$HM" runtime unload "$MODDIR" >/dev/null 2>&1; then
         HM_READY=1
     fi
 fi
 
-# NEVER unmount /system/bin/service (or /system/bin/pm), and never run umount
-# in init's mount namespace.  Magic Mount implementations cover /system/bin
-# with a tmpfs and create zero-byte placeholder files for every bind mount;
-# detaching the module bind mount exposes those 0-byte placeholders as
-# /system/bin/service and /system/bin/pm until reboot.  A meta-module live
-# unload can do the same for all of its module files.
+# Never reuse an old service.orig: always extract the CURRENT original binary
+# so OTA-updated system files are picked up on every reinstall/update.
+rm -f "$ORIG"
+
+# If the visible path is not an ELF, a module/overlay mount is covering it.
+# NEVER unmount /system/bin/service or any other mount in the live namespace:
+# Magic Mount places zero-byte placeholder files on a tmpfs over /system/bin,
+# so detaching the bind mount exposes those placeholders as /system/bin/*
+# until reboot, and unmounting in init's namespace affects the whole system.
 #
-# Instead, take the original binary either from the currently visible path
-# (fresh install or Hybrid Mount VFS runtime unload) or from the previous
-# module's validated backup.
-SOURCE=
+# Instead run the unmount walk inside a private mount namespace with private
+# propagation (BusyBox unshare).  Unmounting the top-most mount(s) covering
+# /system/bin/service there reveals the real lower filesystem for reading,
+# while the live mount namespace is left completely untouched.  The private
+# namespace is discarded when the helper exits.
 if is_elf "$SERVICE"; then
-    SOURCE=$SERVICE
-elif ! is_elf "$ORIG"; then
+    cp -a "$SERVICE" "$ORIG" 2>/dev/null || true
+else
+    BUSYBOX=
     for candidate in \
-        "/data/adb/modules/$MODDIR/system/bin/service.orig" \
-        "/data/adb/modules/lineage_hide/system/bin/service.orig" \
-        "/data/system/service_"
+        "$(command -v busybox 2>/dev/null)" \
+        "${MAGISKBIN:-/nonexistent}/busybox" \
+        /data/adb/magisk/busybox \
+        /data/adb/ksu/bin/busybox \
+        /data/adb/ap/bin/busybox \
+        /system/bin/busybox
     do
-        [ "$candidate" = "$ORIG" ] && continue
-        if is_elf "$candidate"; then
-            SOURCE=$candidate
+        [ -n "$candidate" ] || continue
+        case "$candidate" in /*) ;; *) continue ;; esac
+        [ -x "$candidate" ] || continue
+        if "$candidate" unshare --propagation private -m /system/bin/true >/dev/null 2>&1; then
+            BUSYBOX=$candidate
             break
         fi
     done
-fi
-if [ -n "$SOURCE" ] && [ "$SOURCE" != "$ORIG" ]; then
-    cp -a "$SOURCE" "$ORIG" || abort "! Failed to back up /system/bin/service"
-    chmod 0755 "$ORIG"
-    chcon u:object_r:system_file:s0 "$ORIG" 2>/dev/null || true
-fi
 
-if ! is_elf "$ORIG"; then
-    abort "! Cannot obtain the original /system/bin/service; reboot (or restore the original binary) and reinstall the module"
-fi
+    if [ -n "$BUSYBOX" ]; then
+        TMP_ORIG="$ORIG.tmp.$$"
+        HELPER="$MODPATH/.extract_orig.$$"
+        cat > "$HELPER" <<'HELPER_EOF'
+#!/system/bin/sh
+OUT="$1"
+BB="$2"
+TARGET=/system/bin/service
 
-# Remove stale pm backups from older layouts.
-rm -f "$MODPATH/system/bin/pm_" "$MODPATH/system/bin/pm.orig"
+is_elf() {
+    [ -f "$1" ] || return 1
+    [ "$("$BB" dd if="$1" bs=4 count=1 2>/dev/null | "$BB" od -An -tx1 | "$BB" tr -d ' \n')" = "7f454c46" ]
+}
+
+TARGET_REAL=$("$BB" readlink -f "$TARGET" 2>/dev/null)
+[ -n "$TARGET_REAL" ] || TARGET_REAL=$TARGET
+
+n=0
+while [ "$n" -lt 16 ]; do
+    if is_elf "$TARGET"; then
+        "$BB" rm -f "$OUT"
+        "$BB" cp -f "$TARGET" "$OUT" || exit 1
+        exit 0
+    fi
+    MP=$("$BB" awk -v t1="$TARGET" -v t2="$TARGET_REAL" '
+        function matches(mp, t) {
+            if (mp == "/") return 0
+            if (mp == t) return 1
+            return substr(t, 1, length(mp) + 1) == mp "/"
+        }
+        {
+            mp = $5
+            gsub(/\\040/, " ", mp)
+            if (matches(mp, t1) || matches(mp, t2)) {
+                if (length(mp) > best) {
+                    best = length(mp)
+                    path = mp
+                }
+            }
+        }
+        END { if (path != "") print path }
+    ' /proc/self/mountinfo)
+    [ -n "$MP" ] || break
+    "$BB" umount "$MP" 2>/dev/null || "$BB" umount -l "$MP" 2>/dev/null || break
+    n=$((n + 1))
+done
+
+if is_elf "$TARGET"; then
+    "$BB" rm -f "$OUT"
+    "$BB" cp -f "$TARGET" "$OUT" || exit 1
+    exit 0
+fi
+exit 1
+HELPER_EOF
+        chmod 0700 "$HELPER"
+        if "$BUSYBOX" unshare --propagation private -m /system/bin/sh "$HELPER" "$TMP_ORIG" "$BUSYBOX" >/dev/null 2>&1; then
+            if is_elf "$TMP_ORIG"; then
+                mv -f "$TMP_ORIG" "$ORIG" 2>/dev/null || true
+            fi
+        fi
+        rm -f "$HELPER" "$TMP_ORIG"
+    fi
+fi
 
 if [ "$HM_READY" = 1 ]; then
     "$HM" runtime load "$MODDIR" >/dev/null 2>&1 || true
 fi
+
+if ! is_elf "$ORIG"; then
+    abort "! Cannot read the current original /system/bin/service; refresh the system mount or reboot, then reinstall"
+fi
+
+chmod 0755 "$ORIG"
+chown 0 2000 "$ORIG" 2>/dev/null || chown 0 0 "$ORIG" 2>/dev/null || true
+chcon u:object_r:system_file:s0 "$ORIG" 2>/dev/null || true
+
+# Remove stale pm backups from older layouts.
+rm -f "$MODPATH/system/bin/pm_" "$MODPATH/system/bin/pm.orig"
 
 ui_print "- Installation complete / 安装完成"
 ui_print "- All third-party applications are covered automatically / 已自动覆盖全部三方应用"
