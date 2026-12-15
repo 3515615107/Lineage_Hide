@@ -1,6 +1,6 @@
 # 更新日志 / Changelog
 
-## Unreleased
+## 2.6
 
 ### 中文
 
