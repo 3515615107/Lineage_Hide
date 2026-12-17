@@ -206,21 +206,21 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
         g_original_get_declared_field = reinterpret_cast<GetFieldByNameFn>(field_methods[0].fnPtr);
         ++installed;
     } else {
-        log_error("field hook Class.getDeclaredField unavailable");
+        log_info("field hook Class.getDeclaredField unavailable");
     }
     if (field_methods[1].fnPtr &&
         field_methods[1].fnPtr != reinterpret_cast<void *>(hook_get_public_field)) {
         g_original_get_public_field = reinterpret_cast<GetFieldByNameFn>(field_methods[1].fnPtr);
         ++installed;
     } else {
-        log_error("field hook Class.getPublicFieldRecursive unavailable");
+        log_info("field hook Class.getPublicFieldRecursive unavailable");
     }
     if (field_methods[2].fnPtr &&
         field_methods[2].fnPtr != reinterpret_cast<void *>(hook_get_declared_fields)) {
         g_original_get_declared_fields = reinterpret_cast<GetFieldsFn>(field_methods[2].fnPtr);
         ++installed;
     } else {
-        log_error("field hook Class.getDeclaredFields unavailable");
+        log_info("field hook Class.getDeclaredFields unavailable");
     }
     if (field_methods[3].fnPtr &&
         field_methods[3].fnPtr != reinterpret_cast<void *>(hook_get_declared_fields0)) {
@@ -228,7 +228,7 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
             reinterpret_cast<GetFieldsBoolFn>(field_methods[3].fnPtr);
         ++installed;
     } else {
-        log_error("field hook Class.getDeclaredFields0 unavailable");
+        log_info("field hook Class.getDeclaredFields0 unavailable");
     }
     if (field_methods[4].fnPtr &&
         field_methods[4].fnPtr != reinterpret_cast<void *>(hook_get_declared_fields_unchecked)) {
@@ -236,10 +236,13 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
             reinterpret_cast<GetFieldsBoolFn>(field_methods[4].fnPtr);
         ++installed;
     } else {
-        log_error("field hook Class.getDeclaredFieldsUnchecked unavailable");
+        log_info("field hook Class.getDeclaredFieldsUnchecked unavailable");
     }
 
-    if (installed == 0) return false;
+    if (installed == 0) {
+        log_error("field hooks unavailable; LINEAGE_APK_PATH stays visible");
+        return false;
+    }
     g_field_hooks_installed = true;
     log_info("LINEAGE_APK_PATH hidden from reflection (%d/5 hooks, scope=%s)", installed,
              g_asset_manager_class ? "AssetManager" : "name-only");

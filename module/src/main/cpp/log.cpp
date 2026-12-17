@@ -1,6 +1,7 @@
 #include "log.h"
 #include "zygisk.hpp"
 
+#include <atomic>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
@@ -17,8 +18,9 @@ namespace {
 constexpr const char *kTag = "LineageHide";
 constexpr const char *kLogFileName = "lineage_hide.log";
 constexpr const char *kFallbackModuleDir = "/data/adb/modules/lineage_hide";
+constexpr off_t kMaxLogBytes = 1024 * 1024;
 
-int g_log_socket = -1;
+std::atomic<int> g_log_socket{-1};
 pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // Send the module directory descriptor (or a path-fallback marker) as the
@@ -55,6 +57,7 @@ bool send_handshake(int sock, int dir_fd) {
 
 void vlog(char level, const char *fmt, va_list ap) {
     if (!fmt) return;
+    if (g_log_socket.load(std::memory_order_acquire) < 0) return;
 
     char message[1024] {};
     std::vsnprintf(message, sizeof(message), fmt, ap);
@@ -77,7 +80,7 @@ void vlog(char level, const char *fmt, va_list ap) {
                                   : sizeof(line) - 1;
 
     pthread_mutex_lock(&g_log_mutex);
-    const int fd = g_log_socket;
+    const int fd = g_log_socket.load(std::memory_order_relaxed);
     if (fd >= 0) {
         std::size_t offset = 0;
         bool ok = true;
@@ -97,7 +100,7 @@ void vlog(char level, const char *fmt, va_list ap) {
         }
         if (!ok) {
             close(fd);
-            g_log_socket = -1;
+            g_log_socket.store(-1, std::memory_order_release);
         }
     }
     pthread_mutex_unlock(&g_log_mutex);
@@ -118,13 +121,16 @@ void log_attach(zygisk::Api *api) {
     }
     if (dir_fd >= 0) close(dir_fd);
 
-    // Keep the socket alive after app specialization.  Hook callbacks log
-    // during normal app execution, long after preAppSpecialize returns.
-    api->exemptFd(sock);
-
     pthread_mutex_lock(&g_log_mutex);
-    if (g_log_socket >= 0) close(g_log_socket);
-    g_log_socket = sock;
+    const int old_socket = g_log_socket.exchange(sock, std::memory_order_acq_rel);
+    if (old_socket >= 0) close(old_socket);
+    pthread_mutex_unlock(&g_log_mutex);
+}
+
+void log_detach() {
+    pthread_mutex_lock(&g_log_mutex);
+    const int old_socket = g_log_socket.exchange(-1, std::memory_order_acq_rel);
+    if (old_socket >= 0) close(old_socket);
     pthread_mutex_unlock(&g_log_mutex);
 }
 
@@ -165,15 +171,32 @@ void log_handle_companion(int client_fd) {
         }
     }
 
-    if (dir_fd < 0) {
-        dir_fd = open(kFallbackModuleDir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int log_fd = -1;
+    if (dir_fd >= 0) {
+        log_fd = openat(dir_fd, kLogFileName, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        close(dir_fd);
     }
-    if (dir_fd < 0) return;
-
-    const int log_fd =
-        openat(dir_fd, kLogFileName, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-    close(dir_fd);
+    if (log_fd < 0) {
+        const int fallback_dir = open(kFallbackModuleDir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fallback_dir >= 0) {
+            log_fd = openat(fallback_dir, kLogFileName, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+                            0600);
+            close(fallback_dir);
+        }
+    }
     if (log_fd < 0) return;
+
+    // Keep the module-root log bounded and private even if an older file was
+    // created with wider permissions.
+    if (fchmod(log_fd, 0600) != 0) {
+        // best effort
+    }
+    struct stat log_stat {};
+    if (fstat(log_fd, &log_stat) == 0 && log_stat.st_size > kMaxLogBytes) {
+        if (ftruncate(log_fd, 0) != 0) {
+            // best effort
+        }
+    }
 
     char buffer[4096];
     for (;;) {

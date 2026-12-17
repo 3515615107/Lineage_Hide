@@ -42,3 +42,29 @@ endif()
 set_target_properties(lineage_hide PROPERTIES
     OUTPUT_NAME "lineage_hide"
 )
+
+# Install-time ELF symbol renamer used by customize.sh to patch
+# libstagefright.so without rewriting its layout or hiding the library.
+add_executable(rename_symbol ../../rename_symbol.cpp)
+
+target_compile_options(rename_symbol PRIVATE
+    -ffunction-sections
+    -fdata-sections
+)
+
+target_link_options(rename_symbol PRIVATE
+    "-Wl,--gc-sections"
+)
+
+if (CMAKE_LIBRARY_OUTPUT_DIRECTORY)
+    set_target_properties(rename_symbol PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
+    )
+endif()
+
+if (CMAKE_STRIP)
+    add_custom_command(TARGET rename_symbol POST_BUILD
+        COMMAND ${CMAKE_STRIP} --strip-unneeded $<TARGET_FILE:rename_symbol>
+        COMMENT "Stripping rename_symbol"
+    )
+endif()

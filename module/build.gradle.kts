@@ -18,7 +18,7 @@ android {
             cmake {
                 cppFlags += listOf("-std=c++20", "-Wall", "-Wextra", "-fvisibility=hidden")
                 arguments += listOf("-DANDROID_STL=c++_static")
-                abiFilters += listOf("arm64-v8a")
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
         }
     }

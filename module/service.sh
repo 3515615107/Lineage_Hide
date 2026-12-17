@@ -17,46 +17,45 @@ case "$self" in
     *) exec "/system/bin/sh" "$0" ;;
 esac
 
-PROP_FILE="$MODDIR/system.prop"
-PROP_TMP="$PROP_FILE.tmp"
-: > "$PROP_TMP"
-
-for i in "/system/build.prop" "/product/etc/build.prop" "/system_ext/etc/build.prop" "/system/system_dlkm/etc/build.prop"
-do
-    mp=$(df "$i" 2>/dev/null | awk 'NR==2 {print $6}')
-    [ -n "$mp" ] && mount -o remount,rw "$mp" 2>/dev/null || true
-    sed -i 's/userdebug/user/g' "$i" 2>/dev/null || true
-    TZ=UTC touch -t 200901010000.00 "$i" 2>/dev/null || true
-    restorecon "$i" 2>/dev/null || true
-    [ -n "$mp" ] && mount -o remount,ro "$mp" 2>/dev/null || true
-    awk '/userdebug/ { gsub(/userdebug/, "user"); print }' "$i" 2>/dev/null
-done >> "$PROP_TMP"
-
-if [ -s "$PROP_TMP" ]; then
-    if mv -f "$PROP_TMP" "$PROP_FILE"; then
-        # Apply the fallback now as well; system.prop is only read at boot.
-        while IFS='=' read -r key value
-        do
-            case "$key" in
-                ''|\#*) continue ;;
+# Scrub matching runtime properties without constructing shell commands from
+# property values (avoids quoting/injection issues with unusual ROM values).
+scrub_props() {
+    mode=$1
+    resetprop 2>/dev/null | while IFS= read -r line; do
+        case "$line" in
+            \[*\]:\ \[*\]) ;;
+            *) continue ;;
+        esac
+        key=${line#\[}
+        key=${key%%\]: \[*}
+        value=${line#*\]: \[}
+        value=${value%\]}
+        if [ "$mode" = "userdebug" ]; then
+            case "$value" in
+                *userdebug*)
+                    new_value=$(printf '%s' "$value" | sed 's/userdebug/user/g')
+                    resetprop -n "$key" "$new_value"
+                    ;;
             esac
-            resetprop -n "$key" "$value"
-        done < "$PROP_FILE"
-    else
-        rm -f "$PROP_TMP"
-    fi
-else
-    rm -f "$PROP_TMP" "$PROP_FILE"
-fi
+        else
+            case "$key" in
+                *[Ll]ineage*)
+                    resetprop -d "$key"
+                    continue
+                    ;;
+            esac
+            case "$value" in
+                *[Ll]ineage*)
+                    new_value=$(printf '%s' "$value" | sed 's/[Ll]ineage_//g; s/[Ll]ineage//g')
+                    resetprop -n "$key" "$new_value"
+                    ;;
+            esac
+        fi
+    done
+}
 
-# Catch properties that are not present in the four build.prop files above.
-resetprop | awk -F '\\[|\\]: \\[' '/userdebug/ {
-    key = $2
-    value = $3
-    sub(/\]$/, "", value)
-    gsub(/userdebug/, "user", value)
-    system("exec resetprop -n \"" key "\" \"" value "\"")
-}'
+# Catch properties that were not covered by the installer's build.prop rewrite.
+scrub_props userdebug
 
 resetprop -w sys.boot_completed 0
 
@@ -73,15 +72,21 @@ do
     sleep 1
 done
 if [ -s "$PKG_TMP" ]; then
-    mv -f "$PKG_TMP" "$PKG_FILE" || rm -f "$PKG_TMP"
+    if mv -f "$PKG_TMP" "$PKG_FILE"; then
+        chmod 0644 "$PKG_FILE" 2>/dev/null || true
+    else
+        rm -f "$PKG_TMP"
+    fi
 else
     rm -f "$PKG_TMP"
 fi
 
 resetprop -w sys.user.0.ce_available "false"
-until [ -d "/sdcard/Android" ]
+wait_retries=0
+while [ ! -d "/sdcard/Android" ] && [ "$wait_retries" -lt 60 ]
 do
     sleep 1
+    wait_retries=$((wait_retries + 1))
 done
 
 resetprop -n "ro.boot.flash.locked" "1"
@@ -118,16 +123,7 @@ resetprop -n init.svc.adb_root ""
 
 resetprop -n ro.config.ringtone "unknown"
 
-resetprop | awk -F '\\[|\\]: \\[|\\]' '/[Ll]ineage/ {
-    key = $2
-    value = $3
-    if (key ~ /[Ll]ineage/) {
-        system("exec resetprop -d \"" key "\"")
-    } else if (value ~ /[Ll]ineage/) {
-        gsub(/[Ll]ineage_?/, "", value)
-        system("exec resetprop -n \"" key "\" \"" value "\"")
-    }
-}'
+scrub_props lineage
 
 if [ -e "/sys/module/susfs_guard_lkm" ]; then
     ksu_susfs() {
@@ -141,9 +137,11 @@ if [ -e "/sys/module/susfs_guard_lkm" ]; then
                 done
                 ;;
             "add_sus_path")
+                [ -n "$2" ] || return 0
                 echo "add $2" > "/proc/susfs_path"
                 ;;
             "add_sus_map")
+                [ -n "$2" ] || return 0
                 echo "add $2" > "/proc/susfs_map"
                 ;;
             *)
@@ -174,11 +172,11 @@ if [ "$SUSFS" = 1 ]; then
         [ -f "$line" ] && ksu_susfs add_sus_map "$line" >/dev/null 2>&1 || true
     done
 
-    # Intentionally NOT registered: /system/lib64/libstagefright.so.
-    # Hiding this core media library breaks streaming media and can make
-    # apps such as Termux:X11 unusable.  Newer SUSFS provides
-    # sus_path_uid_filter, but the module keeps this library visible to all
-    # UIDs instead of relying on per-UID exclusions.
+    # Intentionally NOT registered: /system/lib64/libstagefright.so and
+    # /system/lib/libstagefright.so.  Hiding this core media library breaks
+    # streaming media and can make apps such as Termux:X11 unusable.  Newer
+    # SUSFS provides sus_path_uid_filter, but the module keeps this library
+    # visible to all UIDs instead of relying on per-UID exclusions.
     for path in \
         "/system/addon.d" \
         "/data/lineageos_updates" \
@@ -197,10 +195,13 @@ if [ "$SUSFS" = 1 ]; then
         sus_path "$path"
     done
 
-    if [ -f "/data/adb/modules/zygisksu/lib64/libzygisk.so" ]; then
-        ksu_susfs add_sus_map "/data/adb/modules/zygisksu/lib64/libzygisk.so" >/dev/null 2>&1 || true
-    fi
-    if [ -f "$MODDIR/zygisk/arm64-v8a.so" ]; then
-        ksu_susfs add_sus_map "$MODDIR/zygisk/arm64-v8a.so" >/dev/null 2>&1 || true
-    fi
+    for path in \
+        "/data/adb/modules/zygisksu/lib64/libzygisk.so" \
+        "/data/adb/modules/zygisksu/lib/libzygisk.so" \
+        "$MODDIR/zygisk/arm64-v8a.so" \
+        "$MODDIR/zygisk/armeabi-v7a.so"
+    do
+        [ -f "$path" ] || continue
+        ksu_susfs add_sus_map "$path" >/dev/null 2>&1 || true
+    done
 fi

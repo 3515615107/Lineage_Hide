@@ -1,5 +1,33 @@
 # 更新日志 / Changelog
 
+## 3.0
+
+### 中文
+
+- `customize.sh` 在安装阶段改写四个分区 `build.prop` 中的 `userdebug`（仅处理仍含该串的文件）；`service.sh` 只保留对运行时残留属性的清理，不再每次开机改写或生成 `system.prop`
+- 新增安装时 `rename_symbol` 工具：等长重命名 `libstagefright.so` 中的检测符号 `_ZN7android15ANetworkSession10threadLoopEv`，同步更新 GNU/SysV 哈希表与 bloom filter，保留权限、xattr 与时间戳；模块覆盖 system 与 APEX 两份副本
+- 新增 `post-mount.sh`：在 KernelSU post-mount 阶段通过 Hybrid Mount VFS 规则或 init 挂载命名空间 bind mount 接管 APEX 副本的 `libstagefright.so`，无需对 SUSFS 隐藏整个库
+- 构建与打包流程纳入 `rename_symbol` 与 `post-mount.sh`，CI 校验 AArch64 可执行文件与静态 libc++；同步中英文 README
+- 内核补丁 `aosp_selinux_hide.sh` 更名为 `selinux_hide_expand.sh`，扩展拦截 `ksu`、`magisk`、`lsposed`、`xposed`、`zygisk`、`adbroot` 等特权上下文，并新增 `ksu_handle_selinux_inode_setxattr()` 守卫覆盖 App Zygote `NETLINK_SELINUX` socket 的 `security.selinux` setxattr 探针
+- 文档明确说明本项目需搭配 BakaSU 使用，并建议集成内核时选择 BakaSU 的 `main` 分支以获得最大兼容性支持
+- 新增 `armeabi-v7a`（32 位 ARM）支持：同时构建并打包 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 与 64/32 位 `rename_symbol` 工具；安装脚本、`post-mount.sh` 与 SUSFS 注册同步处理 `lib64` 和 `lib` 下的 system/APEX `libstagefright.so`
+- 修复 Zygisk Next 将模块标记为 `1 module(s) with issue: lineage_hide` 的问题：不再跨 `preAppSpecialize` 保留 companion socket，并在回调返回前通过 `log_detach()` 关闭，避免被判定为 FD 泄漏；日志继续写入模块根目录 `lineage_hide.log` 且不进入 logcat
+- 将 `Class.getDeclaredFields0` 等可选反射 hook 缺失时的日志由 error 调整为 info，仅在所有字段 hook 都不可用时记录 error
+- 最终健壮性与隐蔽性优化：系统包清单改经 Zygisk `getModuleDir()` fd 读取并限制其为 `0644`；`service.sh` 的属性清洗改为安全解析避免 shell 注入、为 `/sdcard/Android` 等待增加上限；日志连接关闭后的调用快速返回且日志超过 1 MiB 自动截断；`rename_symbol` 使用 `/dev/urandom` 随机种子生成替换符号名、无匹配时不覆盖原库；同步清理重复过滤代码
+
+### English
+
+- `customize.sh` now rewrites `userdebug` in the four `build.prop` files during installation (only touching files that still contain it); `service.sh` keeps only the runtime catch-all property scrub and no longer rewrites files or generates `system.prop` on every boot
+- Added the install-time `rename_symbol` tool: it renames the detector symbol `_ZN7android15ANetworkSession10threadLoopEv` in `libstagefright.so` in place with equal length, updates the GNU/SysV hash tables and bloom filter, and preserves mode, xattrs and timestamps; the module overlays both the system and APEX copies
+- Added `post-mount.sh`: during KernelSU's post-mount stage it routes the APEX `libstagefright.so` copy through Hybrid Mount's VFS rule or a bind mount in init's mount namespace, so the library no longer has to be hidden from SUSFS as a whole
+- Build and packaging now include `rename_symbol` and `post-mount.sh`; CI verifies the AArch64 executable and static libc++; English and Chinese READMEs updated
+- Renamed the kernel patcher from `aosp_selinux_hide.sh` to `selinux_hide_expand.sh`; it now blocks expanded privileged contexts (`ksu`, `magisk`, `lsposed`, `xposed`, `zygisk`, `adbroot`, etc.) and adds a `ksu_handle_selinux_inode_setxattr()` guard covering the App Zygote `NETLINK_SELINUX` socket `security.selinux` setxattr probe
+- Documented that Lineage Hide must be used with BakaSU and recommended integrating the kernel from BakaSU's `main` branch for maximum compatibility support
+- Added `armeabi-v7a` (32-bit ARM) support: builds and packages both `zygisk/arm64-v8a.so` and `zygisk/armeabi-v7a.so` plus 64-bit/32-bit `rename_symbol` helpers; the installer, `post-mount.sh` and SUSFS registration now cover both `lib64` and `lib` system/APEX `libstagefright.so` copies
+- Fixed Zygisk Next reporting `1 module(s) with issue: lineage_hide`: the companion socket is no longer kept open across `preAppSpecialize` and is closed with `log_detach()` before the callback returns, avoiding the FD-leak flag; logging still goes to `lineage_hide.log` in the module root and never to logcat
+- Optional reflection hooks such as `Class.getDeclaredFields0` now log at info level when unavailable; an error is logged only when none of the field hooks can be installed
+- Final robustness/stealth pass: the system package list is read through the Zygisk `getModuleDir()` fd and kept at mode `0644`; `service.sh` scrubs properties without shell-command interpolation and bounds the `/sdcard/Android` wait; logging calls short-circuit after detach and the log is capped at 1 MiB; `rename_symbol` seeds its replacement name from `/dev/urandom` and skips writing an unchanged library; duplicate filter helpers cleaned up
+
 ## 2.7
 
 ### 中文

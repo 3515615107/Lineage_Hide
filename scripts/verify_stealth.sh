@@ -4,7 +4,7 @@ set -euo pipefail
 SO_PATH="${1:-}"
 PID="${2:-}"
 if [[ -z "$SO_PATH" || ! -f "$SO_PATH" ]]; then
-  echo "usage: $0 /path/to/arm64-v8a.so [target-pid]" >&2
+  echo "usage: $0 /path/to/<abi>.so [target-pid]" >&2
   exit 2
 fi
 

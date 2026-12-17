@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and package arm64-v8a module
+    name: Build and package arm64-v8a + armeabi-v7a module
     runs-on: ubuntu-latest
     # Store ZIP DOS timestamps in the maintainer's timezone so Android tools,
     # which ignore the UT extra field, do not show them eight hours behind.
@@ -122,24 +122,40 @@ jobs:
           unzip -l out/Lineage_Hide.zip
           unzip -l out/Lineage_Hide.zip | grep -q 'module.prop'
           unzip -l out/Lineage_Hide.zip | grep -q 'zygisk/arm64-v8a.so'
+          unzip -l out/Lineage_Hide.zip | grep -q 'zygisk/armeabi-v7a.so'
           unzip -l out/Lineage_Hide.zip | grep -q 'customize.sh'
+          unzip -l out/Lineage_Hide.zip | grep -q 'post-mount.sh'
+          unzip -l out/Lineage_Hide.zip | grep -q 'rename_symbol$'
+          unzip -l out/Lineage_Hide.zip | grep -q 'rename_symbol32$'
           unzip -l out/Lineage_Hide.zip | grep -q 'system/bin/pm'
           unzip -l out/Lineage_Hide.zip | grep -q 'system/bin/service'
           unzip -p out/Lineage_Hide.zip module.prop | grep -q '^version='
-          unzip -p out/Lineage_Hide.zip zygisk/arm64-v8a.so > /tmp/lineage_hide.so
-          symbols="$(readelf --wide -Ws /tmp/lineage_hide.so)"
-          if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_module_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
-            echo '[verify] Zygisk entry point is missing' >&2
-            exit 1
-          fi
-          if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_companion_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
-            echo '[verify] Zygisk companion entry point is missing' >&2
-            exit 1
-          fi
-          if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" && $8 != "zygisk_companion_entry" { print; invalid=1 } END { exit invalid }' <<< "$symbols"; then
-            echo '[verify] private defined ELF symbols are visible' >&2
-            exit 1
-          fi
+          unzip -p out/Lineage_Hide.zip rename_symbol > /tmp/rename_symbol
+          unzip -p out/Lineage_Hide.zip rename_symbol32 > /tmp/rename_symbol32
+          readelf -h /tmp/rename_symbol | grep -q 'AArch64'
+          readelf -h /tmp/rename_symbol32 | grep -Eq 'Machine:[[:space:]]+ARM[[:space:]]*$'
+          for binary in /tmp/rename_symbol /tmp/rename_symbol32; do
+            if readelf -d "$binary" | grep -q 'libc++_shared'; then
+              echo "[verify] $binary must link libc++ statically" >&2
+              exit 1
+            fi
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -p out/Lineage_Hide.zip "zygisk/$abi.so" > "/tmp/lineage_hide_$abi.so"
+            symbols="$(readelf --wide -Ws "/tmp/lineage_hide_$abi.so")"
+            if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_module_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
+              echo "[verify] Zygisk entry point is missing in $abi" >&2
+              exit 1
+            fi
+            if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_companion_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
+              echo "[verify] Zygisk companion entry point is missing in $abi" >&2
+              exit 1
+            fi
+            if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" && $8 != "zygisk_companion_entry" { print; invalid=1 } END { exit invalid }' <<< "$symbols"; then
+              echo "[verify] private defined ELF symbols are visible in $abi" >&2
+              exit 1
+            fi
+          done
           echo '[verify] package and ELF checks passed'
 
       - name: Upload module artifact

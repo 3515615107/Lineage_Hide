@@ -9,6 +9,9 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 > fingerprints from third-party apps. The complete English documentation is in
 > [README.md](README.md).
 
+> **BakaSU 搭配要求**：本项目需搭配 **BakaSU** 使用；集成内核时建议选择
+> BakaSU 的 **`main`** 分支，以获得最大兼容性支持。
+
 ## 目录
 
 - [安装](#安装)
@@ -29,21 +32,30 @@ Lineage Hide 是一个 Zygisk 模块，用于隐藏 LineageOS / 自定义 ROM �
 
 ## 安装
 
-1. 在 Magisk / KernelSU 管理器中刷入 `Lineage_Hide.zip` 并重启设备；
-2. 需要可用的 Zygisk 实现（KernelSU 上为 Zygisk Next），并按下文
+1. 使用 **BakaSU**，在其模块管理器中刷入 `Lineage_Hide.zip` 并重启设备；
+2. 需要可用的 Zygisk 实现（BakaSU / KernelSU 上为 Zygisk Next），并按下文
    「Zygisk Next 重要配置」设置三项开关；
-3. 完整隐藏还需要内核侧 SUSFS 与可选的内核补丁，见下文；
+3. 完整隐藏还需要内核侧 SUSFS 与可选的内核补丁；集成内核时建议选择
+   BakaSU 的 **`main`** 分支，以获得最大兼容性支持，见下文；
 4. 更新模块后必须重启；版本变更见 [changelog.md](changelog.md)。
 
 ## 兼容性
 
+- **需搭配 BakaSU 使用**：集成内核时建议选择 BakaSU 的 **`main`** 分支，
+  以获得最大兼容性支持；
+- 同时支持 **`arm64-v8a`**（64 位 ARM）与 **`armeabi-v7a`**（32 位 ARM）；
 - 理论上支持 LineageOS 23.2 及以上版本；
 - 测试通过：OnePlus 8T，LineageOS 24（Android 17）；
 - **本模块会修改 `/system`**：会在 `/system/bin` 下安装 `pm`/`service`
-  wrapper，并改写 `/system/build.prop`（以及 `/product/etc`、`/system_ext/etc`、
-  `/system/system_dlkm/etc`）中的 `userdebug`；使用 Hybrid Mount
-  （`meta-hybrid_mount`）时，挂载模式建议选择 **VFS**。安装器在检测到 Hybrid
-  Mount 时会调用其 `runtime unload/load`，否则在私有挂载命名空间中读取当前系统真实的
+  wrapper，在安装时改写 `/system/build.prop`（以及 `/product/etc`、
+  `/system_ext/etc`、`/system/system_dlkm/etc`）中的 `userdebug`，并覆盖
+  `/system/lib64/libstagefright.so`、`/system/lib/libstagefright.so` 与（若存在）
+  `/apex/com.android.media/lib64/libstagefright.so`、
+  `/apex/com.android.media/lib/libstagefright.so` 的符号改写副本；
+  `post-mount.sh` 会在挂载后通过 Hybrid Mount 的 VFS 规则或 init 挂载命名空间
+  bind mount 接管 APEX 副本。使用 Hybrid Mount（`meta-hybrid_mount`）时，
+  挂载模式建议选择 **VFS**。安装器在检测到 Hybrid Mount 时会调用其
+  `runtime unload/load`，否则在私有挂载命名空间中读取当前系统真实的
   `/system/bin/service`，不会卸载真实命名空间中 `/system/bin` 下的挂载点，因此 Magisk 与
   meta-overlayfs 环境仍可安装；
 - 设备相关的属性 / `build.prop` 示例见
@@ -101,14 +113,14 @@ root 相关异常，这些截图作为测试记录保留，并不表示所有检
 ## 与 SUSFS 搭配（重要）
 
 模块只能改变“目标进程内能看到什么”。内核对外报告的内容——路径可见性、已经打开
-的 fd、系统属性——依赖 KernelSU 内核上的 SUSFS，本项目内置配套胶水：
+的 fd、系统属性——依赖 BakaSU / KernelSU 内核上的 SUSFS，本项目内置配套胶水：
 
 - `service.sh` 每次开机调用系统提供的 `ksu_susfs`：
   - 开启 `hide_sus_mnts_for_non_su_procs` 与 `enable_avc_log_spoofing`；
   - 把带 ROM 关键词的文件注册为 `add_sus_path_loop`，使目录列表与路径查询对应用不可见；
   - 把文件映射与 idmap 注册为 `add_sus_map`，使其从应用 `/proc/self/maps` 中消失；
   - 用 `resetprop` 删除或清洗含 `lineage` 的系统属性；
-  - 隐藏模块自身的 `zygisk/arm64-v8a.so` 与 Zygisk 库；
+  - 隐藏模块自身的 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 与 Zygisk 库；
 - 从 zygote 继承的 fd 的 readlink 目标（`/proc/<pid>/fd/*`）需要
   `scripts/patch/add_sus_lineage_hide.sh` 打的内核补丁；SUSFS 单独不会改写它。
 
@@ -161,7 +173,10 @@ SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.
 
 ## 启动集成（service.sh）
 
-在 late_start service 阶段（开机动画结束后；若动画未运行则等待立即返回），模块会：
+持久化的系统文件修改在安装阶段（`customize.sh`）完成：改写四个 `build.prop`
+中的 `userdebug`，并生成符号改写后的 `libstagefright.so` 副本。下面列出的
+late_start 开机脚本负责运行时状态。在 late_start service 阶段（开机动画结束后；
+若动画未运行则等待立即返回），模块会：
 
 1. 覆盖 `pm`：模块内置 `system/bin/pm`，把调用转给 `cmd package`；对应用
    进程（uid ≥ 10000）的输出做等长 `lineage` → `unknown`、
@@ -175,11 +190,7 @@ SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.
    `service.orig`。当 `/system/bin/service` 被模块/叠加挂载覆盖时，安装器会在
    私有挂载命名空间中读取下层原始文件，不会在真实命名空间中卸载挂载点，因此
    OTA 后会使用新的原始文件，也不会沿用旧备份；
-3. 把 `/system`、`/product/etc`、`/system_ext/etc`、
-   `/system/system_dlkm/etc` 的 `build.prop` 中 `userdebug` 改写为 `user`，
-   不再暴露调试构建信息。同时生成 `system.prop` 回退并立即应用，因此即使
-   system 分区锁定或只读，运行时和下次开机仍能拿到去除 `userdebug` 的属性；
-   直接改文件仍然需要 system 分区可写；
+3. 清理安装阶段 `build.prop` 改写未覆盖到的运行时属性中残留的 `userdebug`；
 4. 伪装 bootloader / verified boot 状态：`ro.boot.flash.locked=1`、
    `ro.boot.verifiedbootstate=green`、`ro.boot.vbmeta.device_state=locked`、
    `ro.boot.vbmeta.*`，以及 `ro.debuggable=0`、`ro.force.debuggable=0`、
@@ -195,24 +206,24 @@ SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.
    旧版 SUSFS 自动回退到 `add_sus_path`）；
 8. 追加注册：`addon.d`、LineageOS 更新目录、SELinux 策略文件、
    `sqlite3`、`/data/storage_area`、`/data/ssh`、模块自身 native 库与
-   Zygisk 库。`/system/lib64/libstagefright.so` 有意保持可见：隐藏这个核心
-   流媒体库会破坏流媒体播放，并可能导致 Termux:X11 等应用不可用。虽然新版
-   SUSFS 提供 `sus_path_uid_filter`，模块仍选择对所有 UID 保持该库可见，
-   不依赖按 UID 排除。
+   Zygisk 库。`/system/lib64/libstagefright.so` 与 `/system/lib/libstagefright.so`
+   有意保持可见：隐藏这个核心流媒体库会破坏流媒体播放，并可能导致 Termux:X11
+   等应用不可用；模块改为在安装阶段改写两份库内的检测特征符号。虽然新版 SUSFS
+   提供 `sus_path_uid_filter`，模块仍选择对所有 UID 保持这些库可见，不依赖按
+   UID 排除。
 
 SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/susfs_path`
 与 `/proc/susfs_map`；模块 helper 会对 LKM 路径做递归展开。
 
-> **注意：** 第 3 步直接改 `build.prop` 通常要求 system 分区已解锁（可读写）。
-> 如果分区仍处于锁定或只读状态，`system.prop` 回退会在运行时和下次开机
-> 继续应用去除 `userdebug` 后的属性。
+> **注意：** 直接改写 `build.prop` 在安装阶段进行，要求当时 system 分区已解锁
+> （可读写）。如果分区无法重挂为可写，第 3、4 步的运行时属性伪装仍能覆盖应用
+> 读到的值。
 
 `pm` 与 service 的 wrapper 只对应用进程（uid ≥ 10000）去特征，root/shell 仍得到
 原始输出。wrapper 以模块 `system/bin` 文件安装，本身不再需要重挂系统分区。
-第 3 步会重挂对应分区并在完成后挂回只读，无法重挂时直接改文件不生效，但生成的
-`system.prop` 与第 4 步的运行时属性伪装仍能覆盖应用读到的值。开机步骤可重复
-执行，安装器也可安全地重复运行。与进程内钩子不同，属性改写和 SUSFS 注册是全局
-生效的。
+安装器在安装过程中重挂对应分区并在完成后挂回只读；无法重挂时，运行时属性伪装
+仍能覆盖应用读到的值。开机步骤可重复执行，安装器也可安全地重复运行。与进程内
+钩子不同，属性改写和 SUSFS 注册是全局生效的。
 
 ## 内核侧路径隐藏
 
@@ -236,29 +247,33 @@ scripts/patch/add_sus_lineage_hide.sh --revert /path/to/kernel # 撤销
 
 ## KernelSU SELinux 状态加固
 
-`scripts/patch/aosp_selinux_hide.sh` 加固 KernelSU 的 `selinux_hide` 特性：该特性
+`scripts/patch/selinux_hide_expand.sh` 加固 KernelSU 的 `selinux_hide` 特性：该特性
 代替当前（被 KernelSU 修改过的）策略，用开机时留存的策略副本来回答应用的
 selinuxfs 查询。在特性开启的前提下，脚本在
-`kernel/feature/selinux_hide/selinux_hide_auto.c` 中加三处守卫，使这些回退
-路径对应用进程（uid ≥ 10000）直接返回 `-EINVAL`，不再验证以下特权上下文：
+`kernel/feature/selinux_hide/selinux_hide_auto.c` 中增加守卫，使这些回退
+路径对应用进程（uid ≥ 10000）直接返回 `-EINVAL`，不再验证被拦截的特权上下文：
 
-- `my_write_context()`（`/sys/fs/selinux/context`）拒绝 `u:r:adbroot:s0`；
+- `my_write_context()`（`/sys/fs/selinux/context`）拒绝被拦截的特权上下文；
 - `my_write_access()`（`/sys/fs/selinux/access`）拒绝 `u:r:shell:s0` +
-  `u:r:su:s0`、`u:r:fsck_untrusted:s0`、`u:r:adbroot:s0`；
-- `ksu_handle_selinux_setprocattr()` 拒绝 `u:r:adbroot:s0`。
+  `u:r:su:s0`、`u:r:fsck_untrusted:s0` 及被拦截上下文；
+- `ksu_handle_selinux_setprocattr()`（`/proc/self/attr/current`）拒绝被拦截上下文；
+- `ksu_handle_selinux_inode_setxattr()` 在上下文转换前拒绝被拦截上下文，覆盖
+  App Zygote 经 `NETLINK_SELINUX` socket 发起的 `security.selinux` setxattr 探针。
 
-环境检测应用常借这三类探针确认净化后的策略背后是否藏着 `su`、`adbroot` 等
-特权域；拒绝后无论内核实际运行哪份策略，探针都无法得到肯定结果。root/shell
-进程（uid < 10000）不受影响。
+被拦截上下文包括 `ksu`/`ksu_file`、`magisk`/`magisk_file`、`lsposed_file`、
+`droidspacesd`、`msd_app`/`msd_daemon`、`xposed_data`/`xposed_file`、`adbroot`、
+`zygisk_file`、`yukizygisk_file`、`kp`。环境检测应用常借这些探针确认净化后的策略
+背后是否藏着 `su`、`adbroot`、root 隐藏框架等特权域；拒绝后无论内核实际运行哪份
+策略，探针都无法得到肯定结果。root/shell 进程（uid < 10000）不受影响。
 
 脚本应用一份固定的上下文补丁，同时去掉 KSU commit SHA 的 `-dirty` 后缀，并且
 幂等：重复应用会提示 “already applied”，并保留 `--check`/`--revert` 供自动化
 使用：
 
 ```bash
-scripts/patch/aosp_selinux_hide.sh /path/to/kernel          # 应用
-scripts/patch/aosp_selinux_hide.sh --check /path/to/kernel  # 仅报告状态
-scripts/patch/aosp_selinux_hide.sh --revert /path/to/kernel # 撤销
+scripts/patch/selinux_hide_expand.sh /path/to/kernel          # 应用
+scripts/patch/selinux_hide_expand.sh --check /path/to/kernel  # 仅报告状态
+scripts/patch/selinux_hide_expand.sh --revert /path/to/kernel # 撤销
 ```
 
 `<tree>` 为内核源码根目录（KernelSU 克隆在 `KernelSU/` 并软链为
@@ -274,6 +289,11 @@ scripts/patch/aosp_selinux_hide.sh --revert /path/to/kernel # 撤销
 ./gradlew :module:assembleRelease
 bash scripts/package.sh
 ```
+
+`assembleRelease` 会同时为 `arm64-v8a` 与 `armeabi-v7a` 构建 Zygisk 库及
+`rename_symbol` 可执行文件；`package.sh` 将 `zygisk/arm64-v8a.so`、
+`zygisk/armeabi-v7a.so`、64 位 `rename_symbol`、32 位 `rename_symbol32`、
+`post-mount.sh` 与模块文件一起打包进 ZIP。
 
 `v*` 标签由 GitHub Actions 构建，发布 `Lineage_Hide.zip` 并把根目录
 `update.json` 同步到 `main`，因此 Magisk/KernelSU 管理器可以从 Release 检查更新。
@@ -293,8 +313,8 @@ bash scripts/package.sh
    `hasSystemFeature("org.lineageos.livedisplay")` 为 `false`，
    `getSystemAvailableFeatures()` 无真实 `org.lineageos.*` 名称；
 5. **广播**：三方应用发送
-   `lineageos.intent.action.REFRESH_PREFERENCE` 不抛异常，模块日志文件出现
-   `scrubbed N lineage broadcast action(s)`；
+   `lineageos.intent.action.REFRESH_PREFERENCE` 不抛异常，对端收到的广播 action
+   已被等长替换（不会命中 `lineageos.*` 特征）；
 6. **反射常量**：三方应用内
    `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` 抛
    `NoSuchFieldException`；系统应用仍可见；
@@ -312,11 +332,17 @@ bash scripts/package.sh
     `ro.config.ringtone` 为 `unknown`；`getprop ro.build.fingerprint` 仍应
     包含 `:user/`，不能变成裸 `user`；`ro.build.flavor` 不应被截断为
     `user`；
-12. **KSU 特权探针**：开启 `selinux_hide` 后，应用内经
-    `/sys/fs/selinux/context`、`/sys/fs/selinux/access` 或 setprocattr 探测
-    `u:r:adbroot:s0`、`u:r:shell:s0`→`u:r:su:s0` 均返回 `EINVAL`；
-    root/shell 进程不受影响；
-13. **抖音**：抖音可正常启动并通过环境检测（见上方演示截图）。
+12. **libstagefright 符号**：`/system/lib64/libstagefright.so` 与
+    `/system/lib/libstagefright.so`（以及存在时的 `/apex/com.android.media/lib64`
+    或 `/apex/com.android.media/lib` 副本）中不再导出
+    `_ZN7android15ANetworkSession10threadLoopEv`，同时流媒体播放与库的其余功能
+    正常；
+13. **KSU 特权探针**：开启 `selinux_hide` 后，应用内经
+    `/sys/fs/selinux/context`、`/sys/fs/selinux/access`、setprocattr 或
+    App Zygote `NETLINK_SELINUX` socket 的 `security.selinux` setxattr 探测
+    `u:r:adbroot:s0`、`u:r:su:s0`、`u:r:magisk:s0`、`u:r:ksu:s0` 等被拦截
+    上下文均返回 `EINVAL`；root/shell 进程不受影响；
+14. **抖音**：抖音可正常启动并通过环境检测（见上方演示截图）。
 
 ## 设计约束与经验
 
@@ -333,6 +359,17 @@ bash scripts/package.sh
   补齐；
 - **隐藏本身要尽量小。** 每多一个钩子就多一份可观测面；已移除对 native 无效的
   list0/readlink 钩子，只保留确有作用的通道；
+- **不要跨 `preAppSpecialize` 保留 companion socket。** Zygisk Next 1.3.4+ 会把
+  `connectCompanion()` 返回后未在回调结束前关闭的 fd 判为模块 FD 泄漏，在
+  `zygisksu` 状态中标记 `module(s) with issue` 并自动关闭该 fd。模块因此在
+  `preAppSpecialize` 结束前调用 `log_detach()` 关闭日志 socket，日志只记录该回调
+  期间发生的 hook 安装信息；`postAppSpecialize` 之后的运行时日志不会写入文件；
+- **改写 `libstagefright.so` 而不是隐藏它。** 安装器用 `rename_symbol` /
+  `rename_symbol32` 原地等长重命名检测特征符号（保持 ELF 布局不变，同步更新
+  GNU/SysV 哈希表与 bloom filter，替换名每次安装由 `/dev/urandom` 随机生成，
+  未匹配到目标符号时不覆盖原库），并覆盖 64 位与 32 位的 system 和 APEX 副本；
+  `post-mount.sh` 通过 Hybrid Mount VFS 规则或 bind mount 接管 APEX 副本。库对
+  应用和 SUSFS 保持可见，避免隐藏导致的流媒体与 Termux:X11 故障；
 - **OnePlus 8T 服务列表是静态快照。** ROM 更新改变服务集合后，需要重新生成
   wrapper 才能同步。
 - **`service.orig` 是兼容性取舍。** wrapper 以应用 uid 运行，因此必须以同一个
@@ -346,9 +383,11 @@ bash scripts/package.sh
 module/                      Magisk/KernelSU 模块
   module.prop                模块标识（id=lineage_hide）
   service.sh                 开机：bootloader 属性伪装 + 系统包清单 + ksu_susfs 注册
-  customize.sh               安装脚本（wrapper 权限与 service 备份）
+  customize.sh               安装脚本（wrapper、build.prop 清理与 libstagefright 符号改写）
+  post-mount.sh              挂载后脚本：VFS 规则/bind mount 接管 APEX libstagefright 副本
   system/bin/pm              pm wrapper（应用输出去特征）
   system/bin/service         service wrapper（OnePlus 8T 静态列表 + 输出去特征）
+  src/rename_symbol.cpp      安装时 ELF 符号改写工具（兼容 GNU/SysV 哈希表）
   src/main/cpp/              Zygisk native 代码
     entry.cpp                注入判定（uid + 系统包清单）与 specialization 入口
     binder_hook.{h,cpp}      ServiceManager BinderProxy JNI 钩子与过滤
@@ -363,7 +402,7 @@ scripts/
   package.sh                 打包 Lineage_Hide.zip
   patch/
     add_sus_lineage_hide.sh  内核 procfs 路径与 -dirty 后缀清理补丁
-    aosp_selinux_hide.sh     KernelSU selinux_hide 特权上下文探针防护
+    selinux_hide_expand.sh   KernelSU selinux_hide 特权上下文与 setxattr 探针防护
   verify_stealth.sh          ELF 符号与 /proc maps 辅助验证（开发用）
 docs/                        属性修复示例（docs/attribute_fixed.md）
 images/                      README 截图（演示、测试结果）

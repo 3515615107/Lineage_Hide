@@ -1,7 +1,5 @@
 #include "broadcast_filter.h"
 
-#include <cstring>
-
 namespace {
 // Protected broadcasts declared in android_lineage-sdk/lineage/res/AndroidManifest.xml.
 // Sending any of these from an app on LineageOS raises SecurityException while
@@ -18,18 +16,11 @@ constexpr const char *kActions[] = {
     "lineageos.platform.intent.action.UPDATE_TWILIGHT_STATE",
     "lineageos.platform.intent.action.CHARGING_CONTROL_CANCEL_ONCE",
 };
-
-bool equals(std::string_view value, const char *needle) {
-    if (!needle) return false;
-    const std::size_t length = std::char_traits<char>::length(needle);
-    return value.size() == length &&
-           (length == 0 || std::memcmp(value.data(), needle, length) == 0);
-}
 } // namespace
 
 bool hide_broadcast_action(std::string_view action) {
     for (const char *candidate : kActions) {
-        if (equals(action, candidate)) return true;
+        if (action == candidate) return true;
     }
     return false;
 }
