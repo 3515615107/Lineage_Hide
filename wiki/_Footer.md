@@ -1,0 +1,1 @@
+Lineage Hide — Zygisk module for hiding LineageOS / custom ROM fingerprints. · [Repository](https://github.com/3515615107/Lineage_Hide) · [Releases](https://github.com/3515615107/Lineage_Hide/releases)

@@ -1,9 +1,12 @@
 # Lineage Hide
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [Wiki](https://github.com/3515615107/Lineage_Hide/wiki)
 
 Lineage Hide is a Zygisk module that removes LineageOS and other custom-ROM
 fingerprints from applications.  Every third-party app is covered.
+
+**Search keywords / 搜索关键词**：Lineage Hide、LineageOS hide module、Zygisk module、
+BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 
 > **中文简介**：Lineage Hide 是一个用于隐藏 LineageOS / 自定义 ROM 指纹的
 > Zygisk 模块，对全部三方应用生效。完整中文文档见
