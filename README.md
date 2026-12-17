@@ -162,7 +162,7 @@ compatibility note above for the recommended Zygisk Next build.
 | --- | --- |
 | ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are filtered in the Parcel layer, direct app lookups are rewritten in a private request copy. Keywords: `lineage`, `crdroid`, `aospa`, `pixelexperience`, `omnirom`, `protonaosp`, plus the exact name `profile` |
 | Resource package | AssetManager name/ID lookups treat `lineageos.platform` (resource package id `0x3f`) as absent |
-| System features | `hasSystemFeature` requests are rewritten and the Parcel read path returns equal-length placeholders for the eight `org.lineageos.*` names |
+| System features | `hasSystemFeature` requests are rewritten and the Parcel read path returns equal-length placeholders for the nine `org.lineageos.*` names (including `org.lineageos.accessories`) |
 | Protected broadcasts | the ten lineage protected actions are replaced in a private copy of outbound `IActivityManager` requests |
 | Reflection constant | `AssetManager.LINEAGE_APK_PATH` is removed from `getDeclaredField`, `getField` and the `getDeclaredFields` family (AssetManager only) |
 
@@ -348,8 +348,9 @@ Quick checks; the detailed checklist is in
 [README.zh-CN.md](README.zh-CN.md).
 
 - In a third-party app: `getSystemAvailableFeatures()` shows no
-  `org.lineageos.*` names, the `lineageos.platform` resource id `0x3f` is
-  absent, and `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` throws
+  `org.lineageos.*` names (including `org.lineageos.accessories`), the
+  `lineageos.platform` resource id `0x3f` is absent, and
+  `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` throws
   `NoSuchFieldException`.
 - In a system app (Settings, SystemUI, `org.lineageos.*`) all of the above must
   still be visible, since those processes are never injected.

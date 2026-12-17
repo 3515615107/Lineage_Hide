@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## 3.1
+
+### 中文
+
+- 新增过滤 LineageOS 24 引入的 `org.lineageos.accessories` 系统 feature（对应 `/product/etc/permissions/org.lineageos.accessories.xml`），修复春秋 Native check 通过 `PackageManager.hasSystemFeature` / 系统 feature 列表检出 `org.lineageos.accessories` 的问题
+
+### English
+
+- Added filtering for the `org.lineageos.accessories` system feature introduced in LineageOS 24 (backed by `/product/etc/permissions/org.lineageos.accessories.xml`); fixes the Chunqiu Native check detection of `org.lineageos.accessories` through `PackageManager.hasSystemFeature` / the available-features list
+
 ## 3.0
 
 ### 中文

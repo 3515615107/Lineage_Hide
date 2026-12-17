@@ -12,6 +12,7 @@ constexpr const char *kFeatures[] = {
     "org.lineageos.health",
     "org.lineageos.android",
     "org.lineageos.settings",
+    "org.lineageos.accessories",
 };
 } // namespace
 

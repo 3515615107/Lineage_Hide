@@ -148,7 +148,7 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 | --- | --- |
 | ServiceManager 服务 | `BinderProxy.transactNative` JNI hook；枚举/调试回复在 Parcel 层过滤；应用发起的直接 lookup 在私有请求副本中等长改写。关键词：`lineage`、`crdroid`、`aospa`、`pixelexperience`、`omnirom`、`protonaosp`，精确匹配 `profile` |
 | 资源包 | AssetManager 名称/ID 查询把 `lineageos.platform`（资源包 id `0x3f`）按不存在处理 |
-| 系统 feature | 改写 `hasSystemFeature` 请求；`Parcel` 读取侧把 8 个 `org.lineageos.*` 名称替换为等长占位串 |
+| 系统 feature | 改写 `hasSystemFeature` 请求；`Parcel` 读取侧把 9 个 `org.lineageos.*` 名称（含 `org.lineageos.accessories`）替换为等长占位串 |
 | 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 10 个 lineage Action |
 | 反射常量 | `AssetManager.LINEAGE_APK_PATH` 从 `getDeclaredField`/`getField`/`getDeclaredFields` 系列中移除（仅对 `AssetManager` 生效） |
 
@@ -310,7 +310,8 @@ bash scripts/package.sh
    `getIdentifier("config_enableLiveDisplay", "bool", "lineageos.platform")`
    返回 `0`；系统应用仍返回真实 ID；
 4. **feature**：三方应用内
-   `hasSystemFeature("org.lineageos.livedisplay")` 为 `false`，
+   `hasSystemFeature("org.lineageos.livedisplay")` 与
+   `hasSystemFeature("org.lineageos.accessories")` 均为 `false`，
    `getSystemAvailableFeatures()` 无真实 `org.lineageos.*` 名称；
 5. **广播**：三方应用发送
    `lineageos.intent.action.REFRESH_PREFERENCE` 不抛异常，对端收到的广播 action
