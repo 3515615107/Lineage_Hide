@@ -108,6 +108,12 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
       <br><sub>Trebuchet 分屏 2</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center">
+      <a href="images/detector-nativetest-plusplus.png"><img src="images/detector-nativetest-plusplus.png" width="220" alt="Native Test ++：无检测结果"></a>
+      <br><sub>Native Test ++</sub>
+    </td>
+  </tr>
 </table>
 
 以上为测试用 OnePlus 8T 上收集的检测器与分屏截图。部分检测器仍会报告 TEE 或

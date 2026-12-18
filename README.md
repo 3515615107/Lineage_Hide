@@ -114,6 +114,12 @@ Demo video of the hiding effect of this project: <https://b23.tv/437BHCi>
       <br><sub>Trebuchet split-screen 2</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center">
+      <a href="images/detector-nativetest-plusplus.png"><img src="images/detector-nativetest-plusplus.png" width="220" alt="Native Test ++ — no detections"></a>
+      <br><sub>Native Test ++</sub>
+    </td>
+  </tr>
 </table>
 
 The screenshots above are the detector and split-screen results collected on the
