@@ -230,10 +230,13 @@ SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/sus
 
 ## 内核侧路径隐藏
 
-`scripts/patch/add_sus_lineage_hide.sh` 会把 procfs 侧的补丁打到任意内核源码树：对应用进程
-（uid ≥ 10000），`/proc/<pid>/fd/*`、`map_files/*`、`maps`、`smaps`、
-`numa_maps` 输出的路径字符串不再包含 LineageOS 关键词。脚本按函数语义定位（不依赖
-行号）、幂等，兼容带 vendor/SUSFS 改动的树：
+`scripts/patch/add_sus_lineage_hide.sh` 会把 procfs 侧的补丁打到任意内核源码树：开启
+`CONFIG_KSU_SUSFS` 时跟随 SUSFS 的可见性判定，只对 KernelSU 标记为已卸载模块的应用
+进程（未授予 root 且开启“卸载模块”的应用及隔离进程）生效，并排除
+`set_sus_path_uid_filter` 选中的应用；关闭 SUSFS 时回退为 uid ≥ 10000。这些进程读取
+`/proc/<pid>/fd/*`、`map_files/*`、`maps`、`smaps`、`numa_maps` 时，输出的路径
+字符串不再包含 LineageOS 关键词。脚本按函数语义定位（不依赖行号）、幂等，兼容带
+vendor/SUSFS 改动的树：
 
 ```bash
 scripts/patch/add_sus_lineage_hide.sh /path/to/kernel          # 应用

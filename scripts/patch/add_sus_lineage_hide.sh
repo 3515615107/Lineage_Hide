@@ -4,10 +4,17 @@
 # lineage-hide-add_sus_lineage_hide.sh - hide LineageOS names from procfs path output.
 #
 # The change rewrites "lineage" -> "unknown" and "Lineage" -> "Unknown" in the
-# path strings that procfs prints to application processes (uid >= 10000):
+# path strings that procfs prints to processes that SUSFS hides paths from:
 #   - fs/proc/base.c: do_proc_readlink()  -> /proc/<pid>/fd/*, map_files/*
 #   - fs/seq_file.c:  seq_file_path()     -> /proc/<pid>/maps, smaps, numa_maps
 # Only the display string is rewritten in place; file access is not affected.
+#
+# With CONFIG_KSU_SUSFS the scrub gate matches SUSFS visibility:
+#   - only processes flagged umounted by KernelSU (non-root-granted apps whose
+#     "Umount modules" profile is enabled, plus isolated processes);
+#   - root-granted apps (e.g. Termux), system processes and apps selected in
+#     SUSFS sus_path_uid_filter (set_sus_path_uid_filter) are excluded.
+# Without CONFIG_KSU_SUSFS it falls back to application UIDs (uid >= 10000).
 #
 # It also suppresses the "-dirty" suffix that scripts/setlocalversion appends
 # when the kernel tree has uncommitted changes, so uname -r does not advertise
@@ -88,8 +95,8 @@ HEADER = os.path.join(KDIR, "include/linux/lineage_hide.h")
 HEADER_TEXT = """/* SPDX-License-Identifier: GPL-2.0 */
 /*
  * Scrub LineageOS identifiers out of path strings that procfs shows to
- * application processes.  Only the display string is rewritten in place;
- * file access is not affected.
+ * application processes, following SUSFS visibility rules.  Only the display
+ * string is rewritten in place; file access is not affected.
  */
 #ifndef _LINUX_LINEAGE_HIDE_H
 #define _LINUX_LINEAGE_HIDE_H
@@ -99,12 +106,28 @@ HEADER_TEXT = """/* SPDX-License-Identifier: GPL-2.0 */
 #include <linux/sched.h>
 #include <linux/string.h>
 #include <linux/types.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
+#if defined(CONFIG_KSU_SUSFS) && defined(CONFIG_KSU_SUSFS_SUS_PATH)
+extern bool susfs_is_uid_allowed_for_sus_path(uid_t uid);
+#endif
 
 #define LINEAGE_HIDE_APP_UID_MIN 10000
 
 static inline bool lineage_hide_active(void)
 {
+#ifdef CONFIG_KSU_SUSFS
+\tif (!susfs_is_current_proc_umounted_app())
+\t\treturn false;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+\tif (susfs_is_uid_allowed_for_sus_path(current_uid().val % 100000))
+\t\treturn false;
+#endif
+\treturn true;
+#else
 \treturn current_uid().val >= LINEAGE_HIDE_APP_UID_MIN;
+#endif
 }
 
 static inline void lineage_hide_scrub_rom_names(char *path)

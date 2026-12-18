@@ -264,11 +264,14 @@ and SUSFS registrations are global.
 ## Kernel-side path hiding
 
 `scripts/patch/add_sus_lineage_hide.sh` applies the procfs complement to a kernel source
-tree: for application UIDs (>= 10000) the path strings printed by
-`/proc/<pid>/fd/*`, `/proc/<pid>/map_files/*`, `/proc/<pid>/maps`, `smaps` and
-`numa_maps` are rewritten so they never contain the LineageOS identifiers.  The patcher
-is semantic (it locates functions, not line numbers) and idempotent, so trees
-with vendor or SUSFS modifications work as well:
+tree: with `CONFIG_KSU_SUSFS` it follows SUSFS visibility — only processes flagged
+umounted by KernelSU (non-root-granted apps with "Umount modules" enabled, plus isolated
+processes) are rewritten, excluding root-granted apps such as Termux and apps selected
+in `set_sus_path_uid_filter`; without SUSFS it falls back to application UIDs (>= 10000).
+The path strings printed by `/proc/<pid>/fd/*`, `/proc/<pid>/map_files/*`,
+`/proc/<pid>/maps`, `smaps` and `numa_maps` are rewritten so they never contain the
+LineageOS identifiers.  The patcher is semantic (it locates functions, not line
+numbers) and idempotent, so trees with vendor or SUSFS modifications work as well:
 
 ```bash
 scripts/patch/add_sus_lineage_hide.sh /path/to/kernel          # apply

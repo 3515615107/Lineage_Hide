@@ -15,7 +15,7 @@
 ## 内核补丁 / Kernel patches
 
 1. **`scripts/patch/add_sus_lineage_hide.sh`**
-   - 对应用 UID（≥ 10000）改写 procfs 路径输出中的 `lineage`/`Lineage` 为 `unknown`/`Unknown`；
+   - 以下判定跟随 SUSFS 可见性：仅对 KernelSU 标记为已卸载模块的应用（未授予 root 且开启“卸载模块”，含隔离进程）改写 procfs 路径输出中的 `lineage`/`Lineage` 为 `unknown`/`Unknown`，并排除 `set_sus_path_uid_filter` 选中的应用；无 SUSFS 时回退为应用 UID ≥ 10000；
    - 清理 `scripts/setlocalversion` 的 `-dirty` 后缀；
    - 支持 `--check` / `--revert`，幂等。
 2. **`scripts/patch/selinux_hide_expand.sh`**

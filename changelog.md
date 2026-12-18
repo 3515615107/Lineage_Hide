@@ -5,10 +5,12 @@
 ### 中文
 
 - 新增过滤 LineageOS 24 引入的 `org.lineageos.accessories` 系统 feature（对应 `/product/etc/permissions/org.lineageos.accessories.xml`），修复春秋 Native check 通过 `PackageManager.hasSystemFeature` / 系统 feature 列表检出 `org.lineageos.accessories` 的问题
+- 内核补丁 `add_sus_lineage_hide.sh` 的 procfs 路径改写改为跟随 SUSFS 可见性判定：仅对 KernelSU 标记为已卸载模块的应用进程生效，排除已授予 root 的应用（如 Termux）及 `set_sus_path_uid_filter` 选中的应用
 
 ### English
 
 - Added filtering for the `org.lineageos.accessories` system feature introduced in LineageOS 24 (backed by `/product/etc/permissions/org.lineageos.accessories.xml`); fixes the Chunqiu Native check detection of `org.lineageos.accessories` through `PackageManager.hasSystemFeature` / the available-features list
+- `add_sus_lineage_hide.sh` now gates procfs path scrubbing on SUSFS visibility: only processes flagged umounted by KernelSU are rewritten, excluding root-granted apps (such as Termux) and apps selected in `set_sus_path_uid_filter`
 
 ## 3.0
 
