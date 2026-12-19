@@ -177,20 +177,20 @@ jobs:
             exit 1
           fi
           python3 - <<'PY'
-import hashlib, zipfile
-with zipfile.ZipFile("out/Lineage_Hide.zip") as zf:
-    names = set(zf.namelist())
-    files = [n for n in names if not n.endswith("/") and not n.endswith(".sha256")]
-    for name in files:
-        sha_name = name + ".sha256"
-        if sha_name not in names:
-            raise SystemExit(f"[verify] missing {sha_name}")
-        expected = zf.read(sha_name).decode("ascii")
-        actual = hashlib.sha256(zf.read(name)).hexdigest()
-        if expected != actual:
-            raise SystemExit(f"[verify] checksum mismatch for {name}")
-print(f"[verify] verified checksums for {len(files)} files")
-PY
+          import hashlib, zipfile
+          with zipfile.ZipFile("out/Lineage_Hide.zip") as zf:
+              names = set(zf.namelist())
+              files = [n for n in names if not n.endswith("/") and not n.endswith(".sha256")]
+              for name in files:
+                  sha_name = name + ".sha256"
+                  if sha_name not in names:
+                      raise SystemExit(f"[verify] missing {sha_name}")
+                  expected = zf.read(sha_name).decode("ascii")
+                  actual = hashlib.sha256(zf.read(name)).hexdigest()
+                  if expected != actual:
+                      raise SystemExit(f"[verify] checksum mismatch for {name}")
+          print(f"[verify] verified checksums for {len(files)} files")
+          PY
           unzip -p out/Lineage_Hide.zip module.prop | grep -q '^version='
           for binary in \
             bin/curl_arm bin/jq_arm bin/yq_arm \
