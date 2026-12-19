@@ -37,7 +37,8 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 
 1. 使用 **BakaSU**，启用 **SUSFS**，并安装 **MetaModule** 与 Hybrid Mount
    （`meta-hybrid_mount`）；安装器会先校验 SUSFS 与 Hybrid Mount 的 VFS 支持，
-   并按系统语言动态写入中文或英文的 `module.prop` `description`（末尾附带 OTA 后需重新安装模块的提示）；
+   根据系统属性判断语言并只显示对应语言的提示，同时动态写入中文或英文的
+   `module.prop` `description`（末尾附带 OTA 后需重新安装模块的提示）；
 2. 在 BakaSU 模块管理器中刷入 `Lineage_Hide.zip` 并重启。模块要求
    **Android 15（API 35）及以上**；安装器还会检查内核配置项
    `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` 与

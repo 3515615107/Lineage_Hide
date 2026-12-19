@@ -38,8 +38,9 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 
 1. Use **BakaSU** with **SUSFS** enabled and the **MetaModule** with Hybrid Mount
    (`meta-hybrid_mount`) installed; the installer verifies SUSFS and Hybrid
-   Mount's VFS support before continuing, and writes a localized Chinese or
-   English `module.prop` description ending with an OTA reinstall reminder;
+   Mount's VFS support before continuing; installer output is shown in a single
+   language selected from system properties, and a localized Chinese or English
+   `module.prop` description ending with an OTA reinstall reminder is written;
 2. Flash `Lineage_Hide.zip` in the BakaSU module manager and reboot.  The module
    requires **Android 15 (API 35) or newer**; the installer also checks the
    kernel options `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` and

@@ -10,7 +10,7 @@
 - Build configuration, packaging, CI and documentation updated for the new module layout and bundled binaries/runtime
 - Installer helper tools and Python runtime now select `_arm` / `_arm64` assets by `$ARCH`; `scripts/package.sh` and `scripts/verify_stealth.sh` are excluded from the module ZIP
 - Packaging now emits a sibling `<file>.sha256` for every file in the module ZIP; `customize.sh` extracts and verifies each file's SHA-256 with `sha256sum` before use and aborts on missing checksums or mismatches
-- `customize.sh` now localizes the installed `module.prop` description to Chinese or English according to the system locale and appends the reminder to reinstall the module after OTA
+- `customize.sh` now selects Chinese or English installation messages from system properties and displays only the selected language; it also localizes the installed `module.prop` description and appends the reminder to reinstall the module after OTA
 
 ### 中文
 
@@ -20,7 +20,7 @@
 - 构建配置、打包脚本、CI 与文档同步适配新的模块目录和随附二进制/运行时
 - 安装器辅助工具与 Python 运行时改为按 `$ARCH` 选择 `_arm` / `_arm64` 资源；打包 ZIP 时排除 `scripts/package.sh` 与 `scripts/verify_stealth.sh`
 - 打包时为 ZIP 内每个文件生成同名 `<file>.sha256`；`customize.sh` 安装时提取并用 `sha256sum` 逐项校验，缺失或校验失败会中止安装
-- `customize.sh` 安装时按系统语言将 `module.prop` 的 `description` 动态设置为中文或英文，并在末尾附加 OTA 后需重新安装模块的提示
+- `customize.sh` 安装时从系统属性判断语言，只显示对应的中文或英文提示；同时将 `module.prop` 的 `description` 动态设置为中文或英文，并在末尾附加 OTA 后需重新安装模块的提示
 
 ## 3.1
 
