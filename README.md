@@ -25,7 +25,7 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 - [Important Zygisk Next settings (otherwise some apps crash)](#important-zygisk-next-settings-otherwise-some-apps-crash)
 - [Hidden channels](#hidden-channels)
 - [Injection scope](#injection-scope)
-- [Boot integration (`service.sh`)](#boot-integration-servicesh)
+- [Installation and boot integration](#installation-and-boot-integration)
 - [Kernel-side path hiding](#kernel-side-path-hiding)
 - [KernelSU selinux_hide hardening](#kernelsu-selinux_hide-hardening)
 - [Build](#build)
@@ -36,39 +36,67 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 
 ## Installation
 
-1. Use **BakaSU** and flash `Lineage_Hide.zip` in its module manager and reboot;
-2. A Zygisk implementation is required (Zygisk Next on BakaSU/KernelSU); apply
+1. Use **BakaSU** with **SUSFS** enabled and the **MetaModule** with Hybrid Mount
+   (`meta-hybrid_mount`) installed; the installer verifies SUSFS and Hybrid
+   Mount's VFS support before continuing, and writes a localized Chinese or
+   English `module.prop` description ending with an OTA reinstall reminder;
+2. Flash `Lineage_Hide.zip` in the BakaSU module manager and reboot.  The module
+   requires **Android 15 (API 35) or newer**; the installer also checks the
+   kernel options `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` and
+   `CONFIG_KSU_SELINUX_HIDE_EXPAND=y` and offers volume-key shortcuts to the
+   patcher pages when a patch is missing;
+3. A Zygisk implementation is required (Zygisk Next on BakaSU/KernelSU); apply
    the three settings in "Important Zygisk Next settings" below;
-3. Full hiding also needs SUSFS on the kernel and, optionally, the kernel
-   patch, both described below; integrate the kernel from BakaSU's **`main`**
-   branch for maximum compatibility support;
-4. Updates require a reboot; see [changelog.md](changelog.md) for changes.
+4. Full hiding also needs the two kernel patches under `scripts/kernel_patch/`,
+   described below; integrate the kernel from BakaSU's **`main`** branch for
+   maximum compatibility support;
+5. Updates are checked during installation and require a reboot; see
+   [changelog.md](changelog.md) for changes.
 
 ## Compatibility
 
-- **Requires BakaSU**: use this project together with BakaSU; when integrating
-  the kernel, choose BakaSU's **`main`** branch for maximum compatibility
-  support;
-- Supports both **`arm64-v8a`** (64-bit ARM) and **`armeabi-v7a`** (32-bit ARM);
-- Theoretically supports LineageOS 23.2 and newer;
-- Tested on OnePlus 8T with LineageOS 24 (Android 17);
-- **This module modifies `/system`**: it installs the `pm`/`service` wrappers
-  under `/system/bin`, rewrites `userdebug` in `/system/build.prop` (also
-  `/product/etc`, `/system_ext/etc` and `/system/system_dlkm/etc`) during
-  installation, and overlays symbol-patched copies of
-  `/system/lib64/libstagefright.so` and `/system/lib/libstagefright.so` (plus
-  the `/apex/com.android.media/lib64/libstagefright.so` and
-  `/apex/com.android.media/lib/libstagefright.so` copies when present).
-  `post-mount.sh` registers the APEX copies through Hybrid Mount's VFS rule or
-  bind-mounts them in init's mount namespace.  When using Hybrid Mount
-  (`meta-hybrid_mount`), select **VFS** as its mount mode; the installer uses
-  Hybrid Mount's `runtime unload/load` when available and otherwise reads the
-  current original `/system/bin/service` through a private mount namespace
-  without unmounting the live `/system/bin`, so Magisk and meta-overlayfs
-  installs keep working;
+- **Requires BakaSU + SUSFS + MetaModule Hybrid Mount (VFS)**:
+  - the installer aborts when neither `/data/adb/ksu/bin/ksu_susfs` nor the
+    SUSFS LKM marker exists;
+  - Hybrid Mount is required and must pass `hybrid-mount vfs-doctor`; the
+    installer configures the module's rule in
+    `/data/adb/hybrid-mount/config.toml` with `default_mode = "vfs"`;
+  - when integrating the kernel, choose BakaSU's **`main`** branch for maximum
+    compatibility support;
+- Supports both **`arm64-v8a`** (64-bit ARM) and **`armeabi-v7a`** (32-bit ARM).
+  The installer selects the matching helper set by `$ARCH`: `bin/{curl,jq,yq}_arm`
+  and the portable Python 3.14 runtime in `python_arm/` for `arm`, or
+  `bin/{curl,jq,yq}_arm64` and `python_arm64/` for `arm64`; their sources and
+  checksums are recorded in [module/binary_source.md](module/binary_source.md);
+- Requires **Android 15 (API 35) or newer**; theoretically supports LineageOS
+  23.2 and newer; tested on OnePlus 8T with LineageOS 24 (Android 17);
+- **The installer edits system files and configures VFS**:
+  - it installs the `pm`/`service` wrappers under the module's `system/bin`
+    and snapshots the current `/system/bin/service` as `service.orig`;
+  - it rewrites `/system/build.prop` (plus `/product/etc`, `/system_ext/etc`
+    and `/system/system_dlkm/etc`) during installation: `userdebug` becomes
+    `user`, `ro.product.*.model` values are normalized, `*.build.fingerprint`
+    values are rebuilt as
+    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`,
+    and `ro.product.product.device` is set from `ro.lineage.device`;
+  - it generates symbol-patched copies of `/system/lib64/libstagefright.so`,
+    `/system/lib/libstagefright.so` and the matching
+    `/apex/com.android.media/lib64/libstagefright.so` /
+    `/apex/com.android.media/lib/libstagefright.so` copies with the bundled
+    Python runtime and `scripts/rename_symbol.py`; `post-mount.sh` registers
+    the APEX copies through Hybrid Mount VFS rules;
+  - the installer removes the patched libraries from `boot-completed.sh`'s
+    SUSFS path list so they stay visible; if patching fails it keeps the SUSFS
+    path-loop fallback for that library;
+  - if `/data/adb/modules/tricky_store/classes.dex` exists, the installer
+    patches TEESimulator-RS's Tag 705 `osVersion` fallback to
+    `<Android release>0000` in place with `scripts/patch_osversion.py`
+    (`classes.dex.orig` is kept as backup);
+  - it disables `org.lineageos.jelly` and exports the installed system package
+    list to `system_packages.txt` in the module directory;
 - A device-specific property/build.prop example is in
-  [docs/attribute_fixed.md](docs/attribute_fixed.md);
-- If the `/system/bin/service` or `/system/bin/pm` mount point is still
+  [docs/prop_fixed.md](docs/prop_fixed.md);
+- If the module mount or `/system/bin/service` / `/system/bin/pm` path is still
   exposed after installing the module, install the MetaModule:
   <https://kernelsu.org/guide/metamodule.html>;
 - On OnePlus EU models, install the official App Market or some apps' feature
@@ -134,19 +162,18 @@ reports — path visibility, already-open file descriptors, system properties �
 is covered by SUSFS on a BakaSU/KernelSU kernel, and Lineage Hide ships the glue
 for it:
 
-- `service.sh` runs on every boot and uses the system-provided `ksu_susfs` command
-  to enable `hide_sus_mnts_for_non_su_procs` and `enable_avc_log_spoofing`,
-  register ROM-named files with `add_sus_path_loop`, their mappings and idmaps with
-  `add_sus_map`, and to delete or scrub lineage system properties with
-  `resetprop`;
+- `boot-completed.sh` runs on every boot and uses the system-provided
+  `ksu_susfs` command to register ROM-named files with `add_sus_path_loop`,
+  their mappings with `add_sus_map`, and to delete or scrub lineage system
+  properties with `resetprop`.  When SUSFS is provided as an LKM
+  (`/sys/module/susfs_guard_lkm`), `add_sus_path*` and `add_sus_map` are
+  redirected to `/proc/susfs_path` and `/proc/susfs_map`;
 - it also hides the module's own `zygisk/arm64-v8a.so`,
   `zygisk/armeabi-v7a.so` and the Zygisk library from application
   `/proc/self/maps`;
 - `/proc/<pid>/fd/*` readlink targets inherited from zygote need the kernel
-  patch from `scripts/patch/add_sus_lineage_hide.sh`; SUSFS alone does not rewrite them.
-
-Without SUSFS the module still hides the five in-process channels below, but
-native file and property scanners can still fingerprint the ROM.
+  patch from `scripts/kernel_patch/add_sus_lineage_hide.sh`; SUSFS alone does
+  not rewrite them.
 
 ## Important Zygisk Next settings (otherwise some apps crash)
 
@@ -185,104 +212,97 @@ There is no configuration.  The module injects a process when:
 1. its uid is an application uid (`>= 10000`), and
 2. its package is not a system package.
 
-`service.sh` records the system packages at every boot
+The installer records the system packages once
 (`/data/adb/modules/lineage_hide/system_packages.txt`, generated from
 `pm list packages -s`), so only third-party applications are touched.  In the
 boot window before that list exists, a small hardcoded fallback protects
 SystemUI, Settings, the permission controller, core providers, core services
 and `org.lineageos.*` apps.  `FORCE_DENYLIST_UNMOUNT` is always requested.
 
-To exclude an app, freeze it from the module by adding its package to
-`system_packages.txt` (the file is regenerated on the next boot).
+To exclude an app, add its package to `system_packages.txt` (reinstall or edit
+the file again after reinstalling, since the list is regenerated during
+installation).
 
-## Boot integration (`service.sh`)
+## Installation and boot integration
 
-Installation (`customize.sh`) performs the persistent file edits: it rewrites
-`userdebug` in the four `build.prop` files and generates the patched
-`libstagefright.so` copies. The late-start boot script handles runtime state.
-At the late-start service stage (after the boot animation is no longer running;
-if it is not running, the wait returns immediately), the module:
+Installation (`customize.sh`) performs the persistent work: it verifies
+SUSFS/Hybrid Mount VFS and the kernel config options, checks for module updates,
+unloads old mount rules, extracts the wrappers/scripts/Zygisk libraries/Python
+runtime, snapshots `/system/bin/service` as `service.orig`, patches
+`libstagefright.so`, sets the module's Hybrid Mount rule to `vfs`, rewrites the
+four `build.prop` files, optionally patches Tricky Store's `classes.dex`,
+disables `org.lineageos.jelly` and exports `system_packages.txt`.  At boot,
+`boot-completed.sh` handles the runtime state:
 
 1. overrides `pm`: the module ships `system/bin/pm`, which forwards calls to
    `cmd package` and, for application processes (uid >= 10000), rewrites
    `lineage` → `unknown`, `Lineage` → `Unknown` and `LINEAGE` → `UNKNOWN`
    in the output;
-2. overrides `service`: the module ships `system/bin/service`.  On a OnePlus 8T
-   (`ro.product.model=KB2000`) an application's `service list` call receives a
-   fixed 392-entry list; other calls delegate to the original service binary
-   and apply the same length-preserving rewrite.  On every other device all
-   application calls are proxied and rewritten.  The wrappers are ordinary
-   module files, so the system partition is never remounted for them; the
-   installer gives the wrappers standard `0755 root:shell system_file`
-   metadata and snapshots the current original `service` binary as
-   `service.orig` next to the wrapper.  If module/overlay mounts cover
-   `/system/bin/service`, it reads the lower original inside a private mount
-   namespace instead of unmounting anything in the live namespace, so OTA
-   updates are picked up and no stale backup is reused;
-3. scrubs any remaining `userdebug` values from runtime system properties
-   that were not covered by the installer's `build.prop` rewrite;
-4. spoofs bootloader and verified-boot properties: `ro.boot.flash.locked=1`,
-   `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`,
-   `ro.boot.vbmeta.avb_version`, `ro.boot.vbmeta.hash_alg`,
-   `ro.boot.vbmeta.size`, plus `ro.debuggable=0`, `ro.force.debuggable=0`,
-   `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`,
-   `ro.build.tags=release-keys`, a recovery `ro.bootmode` and
-   `init.svc.adb_root`, and sets `ro.config.ringtone` to `unknown`;
-5. deletes system properties whose name contains `lineage` or `Lineage`
-   and rewrites values that contain either spelling;
-6. disables `org.lineageos.jelly` and records the system package list used by
-   the injection scope above;
-7. enables the SUSFS `hide_sus_mnts_for_non_su_procs` and
-   `enable_avc_log_spoofing` switches, then walks `/data/resource-cache`,
-   `/system`, `/vendor`, `/system_ext` and `/product` for `*lineage*` and
-   `*gapps*` entries and registers them with `ksu_susfs add_sus_path_loop`
-   (`add_sus_map` for regular files; older SUSFS builds fall back to
-   `add_sus_path`);
-8. registers additional paths and maps: `addon.d`, the LineageOS update
-   directory, SELinux policy files, `sqlite3`, `/data/storage_area`,
-   `/data/ssh`, the module's own native library and the Zygisk library.
-   `/system/lib64/libstagefright.so` and `/system/lib/libstagefright.so` are
-   intentionally left visible: hiding this core media library breaks streaming
-   media and can make apps such as Termux:X11 unusable.  The installer patches
-   the detector symbol inside both libraries instead.  Even though newer SUSFS
-   provides `sus_path_uid_filter`, the module keeps these libraries visible to
-   all UIDs instead of relying on per-UID exclusions.
+2. overrides `service`: the module ships `system/bin/service`.  On a OnePlus
+   8T (`ro.product.model=KB2000`) an application's `service list` call receives
+   a fixed 392-entry list; other calls delegate to the original service binary
+   (`service.orig`) and apply the same length-preserving rewrite.  On every
+   other device all application calls are proxied and rewritten;
+3. waits for CE storage (`sys.user.0.ce_available`), fills missing properties
+   (`ro.rom.version`, `ro.build.version.ota`, `ro.build.ota.versionname`,
+   `init.svc.adb_root`), and spoofs bootloader/verified-boot state:
+   `ro.boot.flash.locked=1`, `ro.boot.verifiedbootstate=green`,
+   `ro.boot.vbmeta.device_state=locked`, `ro.boot.vbmeta.avb_version=1.4`,
+   `ro.boot.vbmeta.hash_alg=sha256`, `ro.boot.vbmeta.size=4096`,
+   `ro.debuggable=0`, `ro.force.debuggable=0`, `ro.secure=1`,
+   `ro.adb.secure=1`, `ro.build.type=user`, `ro.build.tags=release-keys`, a
+   recovery `ro.bootmode`, and sets `ro.config.ringtone` to `unknown`;
+4. normalizes remaining runtime `userdebug` property values to `user`,
+   rewrites `ro.product.*.model`, every `*.build.fingerprint`,
+   `ro.product.product.device` and `ro.vendor.build.security_patch`, and
+   deletes system properties whose name contains `lineage`/`Lineage` or scrubs
+   the value;
+5. enables the SUSFS registrations by walking `/data/resource-cache`,
+   `/system`, `/system_ext`, `/vendor` and `/product` for `*lineage*` and
+   `*gapps*` entries and registering them with `ksu_susfs add_sus_path_loop`
+   (`add_sus_map` for regular files), then registers `addon.d`, the LineageOS
+   update directory, SELinux policy files, `sqlite3`, `/data/storage_area`,
+   `/data/ssh`, the module's native libraries, the Zygisk libraries and the
+   module's `libstagefright.so` paths that were not patched; the LKM fallback
+   writes to `/proc/susfs_path` and `/proc/susfs_map`.  `/system/lib64`,
+   `/system/lib` and the matching APEX `libstagefright.so` copies are removed
+   from this list by the installer when their symbol patch succeeds, because
+   hiding the core media library breaks streaming media and can make apps such
+   as Termux:X11 unusable; they stay visible and are patched instead;
+6. `post-mount.sh` registers every patched file under the module's `apex/`
+   tree with `/data/adb/metamodule/hybrid-mount vfs rule add`.
 
 When SUSFS is provided as a kernel module (LKM), path/map registration uses
-`/proc/susfs_path` and `/proc/susfs_map` instead; the LKM path is expanded
-recursively by the module helper.
+`/proc/susfs_path` and `/proc/susfs_map`.
 
 > **Note:** The direct `build.prop` rewrite happens during installation and
 > requires the system partitions to be unlocked (writable) at that time.  If a
 > partition cannot be remounted read-write, the runtime property spoofing in
-> steps 3 and 4 still covers the values applications read.
+> `boot-completed.sh` still covers the values applications read.
 
-The `pm` and service wrappers only rewrite output for application processes
-(uid >= 10000); root/shell still sees the original output.  They are installed
-as module `system/bin` files, so the wrappers themselves never require a system
-partition remount.  The installer remounts each affected filesystem read-write
-during installation and restores it read-only afterwards; where the filesystem
-cannot be remounted, the runtime property spoofing covers the values
-applications read.  The boot steps are written to be repeatable; the installer
-is also safe to run again.  Unlike the in-process hooks, the property rewrites
-and SUSFS registrations are global.
+The `pm` and `service` wrappers only rewrite output for application processes
+(uid >= 10000); root/shell still sees the original output.  The boot steps are
+written to be repeatable; the installer is also safe to run again.  Unlike the
+in-process hooks, the property rewrites and SUSFS registrations are global.
 
 ## Kernel-side path hiding
 
-`scripts/patch/add_sus_lineage_hide.sh` applies the procfs complement to a kernel source
-tree: with `CONFIG_KSU_SUSFS` it follows SUSFS visibility — only processes flagged
-umounted by KernelSU (non-root-granted apps with "Umount modules" enabled, plus isolated
-processes) are rewritten, excluding root-granted apps such as Termux and apps selected
-in `set_sus_path_uid_filter`; without SUSFS it falls back to application UIDs (>= 10000).
-The path strings printed by `/proc/<pid>/fd/*`, `/proc/<pid>/map_files/*`,
-`/proc/<pid>/maps`, `smaps` and `numa_maps` are rewritten so they never contain the
-LineageOS identifiers.  The patcher is semantic (it locates functions, not line
-numbers) and idempotent, so trees with vendor or SUSFS modifications work as well:
+`scripts/kernel_patch/add_sus_lineage_hide.sh` applies the procfs complement to
+a kernel source tree: with `CONFIG_KSU_SUSFS` it follows SUSFS visibility — only
+processes flagged umounted by KernelSU (non-root-granted apps with "Umount
+modules" enabled, plus isolated processes) are rewritten, excluding root-granted
+apps such as Termux and apps selected in `set_sus_path_uid_filter`; without
+SUSFS it falls back to application UIDs (>= 10000).  The path strings printed by
+`/proc/<pid>/fd/*`, `/proc/<pid>/map_files/*`, `/proc/<pid>/maps`, `smaps` and
+`numa_maps` are rewritten so they never contain the LineageOS identifiers.  The
+patcher is semantic (it locates functions, not line numbers) and idempotent, so
+trees with vendor or SUSFS modifications work as well.  It adds the
+`CONFIG_KSU_SUSFS_LINEAGE_HIDE` switch in KernelSU's Kconfig (default y):
 
 ```bash
-scripts/patch/add_sus_lineage_hide.sh /path/to/kernel          # apply
-scripts/patch/add_sus_lineage_hide.sh --check /path/to/kernel  # status only
-scripts/patch/add_sus_lineage_hide.sh --revert /path/to/kernel # remove
+scripts/kernel_patch/add_sus_lineage_hide.sh /path/to/kernel          # apply
+scripts/kernel_patch/add_sus_lineage_hide.sh --check /path/to/kernel  # status only
+scripts/kernel_patch/add_sus_lineage_hide.sh --revert /path/to/kernel # remove
 ```
 
 It writes `include/linux/lineage_hide.h`, edits `do_proc_readlink()` in
@@ -295,11 +315,11 @@ displayed string changes, file access and resource loading are untouched.
 
 ## KernelSU selinux_hide hardening
 
-`scripts/patch/selinux_hide_expand.sh` hardens KernelSU's `selinux_hide`
+`scripts/kernel_patch/selinux_hide_expand.sh` hardens KernelSU's `selinux_hide`
 feature, the code that answers application selinuxfs queries from the policy
 copy captured at boot instead of the running (KernelSU-modified) policy.  With
-the feature enabled, the patcher adds guards to
-`kernel/feature/selinux_hide/selinux_hide_auto.c` so the fallbacks return
+the feature enabled (`CONFIG_KSU_SELINUX_HIDE_EXPAND`), the patcher adds guards
+to `kernel/feature/selinux_hide/selinux_hide_auto.c` so the fallbacks return
 `-EINVAL` for blocked privileged contexts when the caller is an application
 (uid >= 10000), instead of validating them:
 
@@ -315,19 +335,19 @@ the feature enabled, the patcher adds guards to
 Blocked contexts cover `ksu`/`ksu_file`, `magisk`/`magisk_file`,
 `lsposed_file`, `droidspacesd`, `msd_app`/`msd_daemon`,
 `xposed_data`/`xposed_file`, `adbroot`, `zygisk_file`, `yukizygisk_file` and
-`kp`.  These probes are used by environment detectors to confirm privileged
-domains (`su`, `adbroot`, root-hiding frameworks) behind the sanitized policy;
-refusing them keeps the answer negative no matter which policy the kernel
-really runs.  Root and shell processes are not affected.
+`kp`.  These probes are used by environment detectors to confirm
+privileged domains (`su`, `adbroot`, root-hiding frameworks) behind the
+sanitized policy; refusing them keeps the answer negative no matter which
+policy the kernel really runs.  Root and shell processes are not affected.
 
 The patcher applies a pinned contextual patch, also keeps the KSU commit SHA
 free of the `-dirty` suffix, and is idempotent: applying it twice reports
 “already applied”, and `--check`/`--revert` are available for automation:
 
 ```bash
-scripts/patch/selinux_hide_expand.sh /path/to/kernel          # apply
-scripts/patch/selinux_hide_expand.sh --check /path/to/kernel  # status only
-scripts/patch/selinux_hide_expand.sh --revert /path/to/kernel # remove
+scripts/kernel_patch/selinux_hide_expand.sh /path/to/kernel          # apply
+scripts/kernel_patch/selinux_hide_expand.sh --check /path/to/kernel  # status only
+scripts/kernel_patch/selinux_hide_expand.sh --revert /path/to/kernel # remove
 ```
 
 `<tree>` is the kernel source root (KernelSU cloned at `KernelSU/` and
@@ -344,11 +364,19 @@ Install Gradle 8.11.1, JDK 17 and the Android SDK/NDK.  The repository's
 bash scripts/package.sh
 ```
 
-`assembleRelease` builds both the Zygisk library and the `rename_symbol`
-executable for `arm64-v8a` and `armeabi-v7a`; `package.sh` packs
-`zygisk/arm64-v8a.so`, `zygisk/armeabi-v7a.so`, the `rename_symbol` (64-bit)
-and `rename_symbol32` (32-bit) helpers, `post-mount.sh` and the module files
-into the ZIP.
+`assembleRelease` builds the Zygisk library for `arm64-v8a` and `armeabi-v7a`
+from `module/zygisk/main/cpp` (manifest at
+`module/zygisk/main/AndroidManifest.xml`).  `package.sh` packs the whole
+`module/` tree — following the `module/docs`, `module/scripts` and documentation
+symlinks — into the ZIP with the built `zygisk/arm64-v8a.so` and
+`zygisk/armeabi-v7a.so`, excluding `build.gradle.kts`, generated build
+directories (`build/`, `.cxx/`, `.gradle/`) and the development-only scripts
+`scripts/package.sh` and `scripts/verify_stealth.sh`.  Every packaged file has
+a sibling `<file>.sha256` containing its SHA-256 hex digest (no trailing
+newline); `customize.sh` extracts the matching checksum from the ZIP and
+verifies every file with `sha256sum` before use, aborting on missing checksums
+or mismatches.  The bundled binary sources and checksums are listed in
+[module/binary_source.md](module/binary_source.md).
 
 `v*` tags are built by GitHub Actions, which publishes `Lineage_Hide.zip` and
 updates the root `update.json` on `main`, so Magisk/KernelSU managers offer
@@ -375,11 +403,15 @@ Quick checks; the detailed checklist is in
   `user`, `ro.debuggable` is `0` and `ro.config.ringtone` is `unknown`.
   `getprop ro.build.fingerprint` must still contain `:user/` (not the bare
   value `user`), and `ro.build.flavor` must not be truncated to `user`;
-- the `libstagefright.so` copies under `/system/lib64` and `/system/lib`
-  (and the matching `/apex/com.android.media/lib64` or
+- the patched `libstagefright.so` copies under `/system/lib64` and
+  `/system/lib` (and the matching `/apex/com.android.media/lib64` or
   `/apex/com.android.media/lib` copies when present) no longer export
   `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the
-  rest of the library keep working;
+  rest of the library keep working; if patching fails, the original library
+  keeps its SUSFS path-loop fallback;
+- If Tricky Store is installed, its `classes.dex` no longer contains the
+  `160000` fallback and the Tag 705 `osVersion` reports `<release>0000`
+  (the patcher keeps `classes.dex.orig`);
 - Douyin launches normally and passes its environment checks.
 - Hook logs are written to `/data/adb/modules/lineage_hide/lineage_hide.log`
   by the root Zygisk companion process; nothing is sent to logcat. The
@@ -387,7 +419,7 @@ Quick checks; the detailed checklist is in
   does not report an FD-leak issue; logs emitted after specialization are not
   persisted. Root-only log example:
   `su -c 'tail -f /data/adb/modules/lineage_hide/lineage_hide.log'`.
-  `service.sh` output appears in the kernel/manager log.
+  `boot-completed.sh` output appears in the kernel/manager log.
 
 ## Design notes
 
@@ -407,14 +439,19 @@ Quick checks; the detailed checklist is in
 - **Keep the hiding surface small.** Every hook is another observable; the
   native-ineffective list0/readlink hooks were removed and only working
   channels remain.
-- **Patch `libstagefright.so`, don't hide it.** The installer renames the
-  detector symbol in place with `rename_symbol` / `rename_symbol32` (same
-  string length, ELF layout preserved, GNU/SysV hash tables and bloom filter
-  updated, replacement name seeded from `/dev/urandom` per installation, and
-  unchanged libraries are not overlaid) and overlays the 64-bit and 32-bit
-  system and APEX copies; `post-mount.sh` wires the APEX copies with Hybrid
-  Mount VFS rules or bind mounts. The libraries stay visible to apps and SUSFS,
-  avoiding the media/Termux:X11 breakage caused by hiding them.
+- **Patch `libstagefright.so`, don't hide it.** The installer extracts the
+  bundled Python 3.14 runtime and `scripts/rename_symbol.py` and renames the
+  detector symbol in place (same string length, ELF layout preserved, GNU/SysV
+  hash tables and bloom filter updated, replacement name seeded from
+  `/dev/urandom` per installation, mode/xattrs/timestamps preserved, and
+  unchanged libraries are not overlaid).  Patched system and APEX copies stay
+  visible; `post-mount.sh` wires the APEX copies with Hybrid Mount VFS rules.
+  If patching fails, the installer leaves that library's SUSFS path-loop entry
+  in `boot-completed.sh` as a fallback.
+- **Hybrid Mount VFS is mandatory.** The installer checks
+  `hybrid-mount vfs-doctor`, unloads the previous module mount/rules before
+  extracting, and writes `default_mode = "vfs"` for the module rule with the
+  bundled `yq`.
 - **Never keep the companion socket past `preAppSpecialize`.** Zygisk Next
   1.3.4+ treats a `connectCompanion()` fd still open when the callback returns
   as a module FD leak, shows `module(s) with issue` in its `module.prop` status
@@ -428,37 +465,51 @@ Quick checks; the detailed checklist is in
   backup cannot be hidden from the same uid. A detector that knows the path can
   invoke it directly. The static `service list` path and the output scrubber
   cover the normal probes; treat the raw path as residual, not as a secret.
-- **Without SUSFS and the kernel patch**, native scanners can still observe ROM
-  files, mappings and properties from application processes.
+- **Bundled helpers stay offline.** `curl`, `jq`, `yq` and Python are shipped in
+  the module ZIP for both ARM variants (`_arm` / `_arm64`), and the installer
+  picks the pair matching `$ARCH`, so installation and patching work without
+  device-side tools; their provenance and checksums live in
+  `module/binary_source.md`.
+- **Without the kernel patches**, native scanners can still observe ROM files,
+  mappings and properties from application processes.
 
 ## Directory structure
 
 ```
-module/                      Magisk/KernelSU module
+module/                      Magisk/KernelSU module source
   module.prop                module identity (id=lineage_hide)
-  service.sh                 boot: bootloader spoofing + system package list + ksu_susfs registration
-  customize.sh               installer (wrappers, build.prop scrub, libstagefright patch)
-  post-mount.sh              post-mount hook: VFS-rule/bind-mount the APEX libstagefright copy
+  build.gradle.kts           Gradle build; points to zygisk/main/cpp
+  customize.sh               installer (checks, VFS setup, wrappers, build.prop, stagefright, Tricky Store)
+  post-mount.sh              post-mount hook: registers APEX libstagefright copies with Hybrid Mount VFS
+  boot-completed.sh          boot-completed stage: property spoofing + ksu_susfs path/map registration
   system/bin/pm              pm wrapper (application output scrubbing)
   system/bin/service         service wrapper (OnePlus 8T static list + output scrubbing)
-  src/rename_symbol.cpp      install-time ELF symbol renamer (GNU/SysV hash aware)
-  src/main/cpp/              Zygisk native code
-    entry.cpp                injection decision (uid + system package list) and specialization entry
-    binder_hook.{h,cpp}      ServiceManager BinderProxy JNI hook and filtering
-    service_filter.{h,cpp}   service name matching
-    service_cache.{h,cpp}    sCache cleanup
-    resource_hook.{h,cpp}    resource package hiding
-    feature_filter.{h,cpp}   system features
-    broadcast_filter.{h,cpp} protected broadcasts
-    reflection_filter.{h,cpp} LINEAGE_APK_PATH reflection
-    log.{h,cpp}              logging (root companion -> module root, no logcat)
+  bin/{curl,jq,yq}_{arm,arm64}  bundled ARM/ARM64 helper binaries for the installer
+  python_arm/                bundled portable Python 3.14 runtime (32-bit ARM)
+  python_arm64/              bundled portable Python 3.14 runtime (64-bit ARM)
+  zygisk/main/
+    AndroidManifest.xml      manifest used by the Gradle module
+    cpp/                     Zygisk native code
+      entry.cpp              injection decision (uid + system package list) and specialization entry
+      binder_hook.{h,cpp}    ServiceManager BinderProxy JNI hook and filtering
+      service_filter.{h,cpp} service name matching
+      service_cache.{h,cpp}  sCache cleanup
+      resource_hook.{h,cpp}  resource package hiding
+      feature_filter.{h,cpp} system features
+      broadcast_filter.{h,cpp} protected broadcasts
+      reflection_filter.{h,cpp} LINEAGE_APK_PATH reflection
+      log.{h,cpp}            logging (root companion -> module root, no logcat)
+  docs -> ../docs            symlink to repository docs
+  scripts -> ../scripts      symlink to repository scripts
 scripts/
-  package.sh                 package Lineage_Hide.zip
-  patch/
+  package.sh                 package Lineage_Hide.zip (development only, not packaged)
+  rename_symbol.py           install-time ELF symbol renamer (GNU/SysV hash aware, Python)
+  patch_osversion.py         Tricky Store TEESimulator-RS classes.dex osVersion patcher
+  verify_stealth.sh          ELF symbol and /proc maps helper checks (development only, not packaged)
+  kernel_patch/
     add_sus_lineage_hide.sh  kernel procfs path and dirty-suffix scrubbing patch
     selinux_hide_expand.sh   KernelSU selinux_hide privileged-context & setxattr probe guards
-  verify_stealth.sh          ELF symbol and /proc maps helper checks (development)
-docs/                        attribute-fixing example (docs/attribute_fixed.md)
+docs/                        prop_fixed.md attribute-fixing example
 images/                      README screenshots (demo and test results)
 ```
 

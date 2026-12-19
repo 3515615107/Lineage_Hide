@@ -129,26 +129,86 @@ jobs:
         run: |
           set -euo pipefail
           test -s out/Lineage_Hide.zip
+          unzip -t out/Lineage_Hide.zip >/dev/null
           unzip -l out/Lineage_Hide.zip
-          unzip -l out/Lineage_Hide.zip | grep -q 'module.prop'
-          unzip -l out/Lineage_Hide.zip | grep -q 'zygisk/arm64-v8a.so'
-          unzip -l out/Lineage_Hide.zip | grep -q 'zygisk/armeabi-v7a.so'
-          unzip -l out/Lineage_Hide.zip | grep -q 'customize.sh'
-          unzip -l out/Lineage_Hide.zip | grep -q 'post-mount.sh'
-          unzip -l out/Lineage_Hide.zip | grep -q 'rename_symbol$'
-          unzip -l out/Lineage_Hide.zip | grep -q 'rename_symbol32$'
-          unzip -l out/Lineage_Hide.zip | grep -q 'system/bin/pm'
-          unzip -l out/Lineage_Hide.zip | grep -q 'system/bin/service'
-          unzip -p out/Lineage_Hide.zip module.prop | grep -q '^version='
-          unzip -p out/Lineage_Hide.zip rename_symbol > /tmp/rename_symbol
-          unzip -p out/Lineage_Hide.zip rename_symbol32 > /tmp/rename_symbol32
-          readelf -h /tmp/rename_symbol | grep -q 'AArch64'
-          readelf -h /tmp/rename_symbol32 | grep -Eq 'Machine:[[:space:]]+ARM[[:space:]]*$'
-          for binary in /tmp/rename_symbol /tmp/rename_symbol32; do
-            if readelf -d "$binary" | grep -q 'libc++_shared'; then
-              echo "[verify] $binary must link libc++ statically" >&2
+          python3 -m py_compile scripts/rename_symbol.py scripts/patch_osversion.py
+          entries="$(unzip -Z1 out/Lineage_Hide.zip)"
+          for required in \
+            module.prop \
+            LICENSE \
+            README.md \
+            README.zh-CN.md \
+            binary_source.md \
+            changelog.md \
+            customize.sh \
+            post-mount.sh \
+            boot-completed.sh \
+            docs/prop_fixed.md \
+            system/bin/pm \
+            system/bin/service \
+            bin/curl_arm \
+            bin/jq_arm \
+            bin/yq_arm \
+            bin/curl_arm64 \
+            bin/jq_arm64 \
+            bin/yq_arm64 \
+            python_arm/bin/python \
+            python_arm/bin/python3.14-real \
+            python_arm64/bin/python \
+            python_arm64/bin/python3.14-real \
+            scripts/rename_symbol.py \
+            scripts/patch_osversion.py \
+            scripts/kernel_patch/add_sus_lineage_hide.sh \
+            scripts/kernel_patch/selinux_hide_expand.sh \
+            zygisk/arm64-v8a.so \
+            zygisk/armeabi-v7a.so
+          do
+            if ! grep -Fxq "$required" <<< "$entries"; then
+              echo "[verify] packaged module is missing $required" >&2
               exit 1
             fi
+          done
+          if grep -Fxq "build.gradle.kts" <<< "$entries"; then
+            echo "[verify] build.gradle.kts must not be packaged" >&2
+            exit 1
+          fi
+          if grep -Fxq "scripts/package.sh" <<< "$entries" || grep -Fxq "scripts/verify_stealth.sh" <<< "$entries"; then
+            echo "[verify] development scripts must not be packaged" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+import hashlib, zipfile
+with zipfile.ZipFile("out/Lineage_Hide.zip") as zf:
+    names = set(zf.namelist())
+    files = [n for n in names if not n.endswith("/") and not n.endswith(".sha256")]
+    for name in files:
+        sha_name = name + ".sha256"
+        if sha_name not in names:
+            raise SystemExit(f"[verify] missing {sha_name}")
+        expected = zf.read(sha_name).decode("ascii")
+        actual = hashlib.sha256(zf.read(name)).hexdigest()
+        if expected != actual:
+            raise SystemExit(f"[verify] checksum mismatch for {name}")
+print(f"[verify] verified checksums for {len(files)} files")
+PY
+          unzip -p out/Lineage_Hide.zip module.prop | grep -q '^version='
+          for binary in \
+            bin/curl_arm bin/jq_arm bin/yq_arm \
+            python_arm/bin/python3.14-real
+          do
+            name="$(tr '/' '_' <<< "$binary")"
+            unzip -p out/Lineage_Hide.zip "$binary" > "/tmp/lineage_hide_$name"
+            readelf -h "/tmp/lineage_hide_$name" | grep -q 'ELF32'
+            readelf -h "/tmp/lineage_hide_$name" | grep -Eq 'Machine:[[:space:]]+ARM[[:space:]]*$'
+          done
+          for binary in \
+            bin/curl_arm64 bin/jq_arm64 bin/yq_arm64 \
+            python_arm64/bin/python3.14-real
+          do
+            name="$(tr '/' '_' <<< "$binary")"
+            unzip -p out/Lineage_Hide.zip "$binary" > "/tmp/lineage_hide_$name"
+            readelf -h "/tmp/lineage_hide_$name" | grep -q 'ELF64'
+            readelf -h "/tmp/lineage_hide_$name" | grep -Eq 'Machine:[[:space:]]+AArch64'
           done
           for abi in arm64-v8a armeabi-v7a; do
             unzip -p out/Lineage_Hide.zip "zygisk/$abi.so" > "/tmp/lineage_hide_$abi.so"

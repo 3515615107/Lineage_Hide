@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/out"
 ZIP_PATH="$OUT_DIR/Lineage_Hide.zip"
 STAGE="$OUT_DIR/Lineage_Hide"
@@ -28,29 +29,11 @@ find_native_library() {
       return 0
     fi
   done
-  return 1
-}
-
-find_rename_symbol() {
-  local abi="$1"
-  local candidates=(
-    "$ROOT_DIR/module/build/intermediates/cxx/Release"/*/obj/"$abi"/rename_symbol
-    "$ROOT_DIR/module/.cxx/Release"/*/"$abi"/rename_symbol
-    "$ROOT_DIR/module/build/intermediates/cxx/Release"/*/"$abi"/rename_symbol
-  )
-
-  local candidate
-  for candidate in "${candidates[@]}"; do
-    if [ -f "$candidate" ]; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
 
   local dir
   for dir in "$ROOT_DIR/module/build" "$ROOT_DIR/module/.cxx"; do
     [ -d "$dir" ] || continue
-    candidate="$(find "$dir" -type f -path "*/$abi/rename_symbol" 2>/dev/null | head -n 1 || true)"
+    candidate="$(find "$dir" -type f -path "*/$abi/liblineage_hide.so" 2>/dev/null | head -n 1 || true)"
     if [ -n "$candidate" ]; then
       printf '%s\n' "$candidate"
       return 0
@@ -60,18 +43,43 @@ find_rename_symbol() {
 }
 
 rm -rf "$STAGE" "$ZIP_PATH"
-mkdir -p "$STAGE/zygisk" "$OUT_DIR"
-cp "$ROOT_DIR/module/module.prop" "$STAGE/module.prop"
-cp "$ROOT_DIR/module/service.sh" "$STAGE/service.sh"
-cp "$ROOT_DIR/module/customize.sh" "$STAGE/customize.sh"
-cp "$ROOT_DIR/module/post-mount.sh" "$STAGE/post-mount.sh"
-cp -a "$ROOT_DIR/module/system" "$STAGE/system"
-chmod 0755 "$STAGE/service.sh" "$STAGE/customize.sh" "$STAGE/post-mount.sh"
-chmod 0755 "$STAGE/system/bin/pm" "$STAGE/system/bin/service"
+mkdir -p "$STAGE" "$OUT_DIR"
 
+# Package the whole module directory (following the docs/scripts symlinks),
+# excluding the Gradle build script, generated build directories and
+# development-only scripts.
+while IFS= read -r -d '' entry; do
+  name="${entry##*/}"
+  case "$name" in
+    build.gradle.kts|build|.cxx|.gradle) continue ;;
+  esac
+  cp -aL "$entry" "$STAGE/"
+done < <(find "$ROOT_DIR/module" -mindepth 1 -maxdepth 1 -print0)
+
+rm -f "$STAGE/scripts/package.sh" "$STAGE/scripts/verify_stealth.sh"
+mkdir -p "$STAGE/bin" "$STAGE/scripts" "$STAGE/zygisk"
+chmod 0755 "$STAGE/customize.sh" "$STAGE/post-mount.sh" "$STAGE/boot-completed.sh"
+chmod 0755 "$STAGE/system/bin/pm" "$STAGE/system/bin/service"
+chmod 0755 \
+  "$STAGE/bin/curl_arm" "$STAGE/bin/jq_arm" "$STAGE/bin/yq_arm" \
+  "$STAGE/bin/curl_arm64" "$STAGE/bin/jq_arm64" "$STAGE/bin/yq_arm64"
+
+test -f "$STAGE/module.prop"
+test -f "$STAGE/customize.sh"
+test -f "$STAGE/post-mount.sh"
+test -f "$STAGE/boot-completed.sh"
 test -f "$STAGE/system/bin/pm"
 test -f "$STAGE/system/bin/service"
-test -f "$STAGE/post-mount.sh"
+for tool in curl jq yq; do
+  test -f "$STAGE/bin/${tool}_arm"
+  test -f "$STAGE/bin/${tool}_arm64"
+done
+test -f "$STAGE/python_arm/bin/python"
+test -f "$STAGE/python_arm64/bin/python"
+test -f "$STAGE/scripts/rename_symbol.py"
+test -f "$STAGE/scripts/patch_osversion.py"
+test ! -e "$STAGE/scripts/package.sh"
+test ! -e "$STAGE/scripts/verify_stealth.sh"
 
 for abi in "${ABIS[@]}"; do
   NATIVE_LIBRARY="$(find_native_library "$abi" || true)"
@@ -80,40 +88,83 @@ for abi in "${ABIS[@]}"; do
     find "$ROOT_DIR/module/build" -type f \( -name 'liblineage_hide.so' -o -name 'lineage_hide.so' \) -print >&2 || true
     exit 1
   fi
-
-  RENAME_SYMBOL="$(find_rename_symbol "$abi" || true)"
-  if [ -z "$RENAME_SYMBOL" ]; then
-    echo "error: $abi rename_symbol was not produced" >&2
-    for dir in "$ROOT_DIR/module/build" "$ROOT_DIR/module/.cxx"; do
-      [ -d "$dir" ] && find "$dir" -type f -name 'rename_symbol' -print >&2 || true
-    done
-    exit 1
-  fi
-
   cp "$NATIVE_LIBRARY" "$STAGE/zygisk/$abi.so"
-  case "$abi" in
-    arm64-v8a)
-      cp "$RENAME_SYMBOL" "$STAGE/rename_symbol"
-      ;;
-    armeabi-v7a)
-      cp "$RENAME_SYMBOL" "$STAGE/rename_symbol32"
-      ;;
-  esac
-  echo "  $abi: $NATIVE_LIBRARY, $RENAME_SYMBOL"
+  echo "  $abi: $NATIVE_LIBRARY"
 done
-chmod 0755 "$STAGE/rename_symbol" "$STAGE/rename_symbol32"
+
+# Generate a sibling <file>.sha256 (64 lowercase hex characters, no newline)
+# for every packaged file so the installer can verify each extracted file.
+find "$STAGE" -type f -name '*.sha256' -delete
+CHECK_LIST="$OUT_DIR/.Lineage_Hide.sha256"
+: > "$CHECK_LIST"
+while IFS= read -r LINE; do
+  HASH="${LINE%% *}"
+  FILE="${LINE#*  }"
+  printf '%s' "$HASH" > "${FILE}.sha256"
+  printf '%s  %s\n' "$HASH" "$FILE" >> "$CHECK_LIST"
+done < <(find "$STAGE" -type f ! -name '*.sha256' -exec sha256sum {} +)
+if [ ! -s "$CHECK_LIST" ]; then
+  echo "error: no files found to checksum" >&2
+  exit 1
+fi
+if ! sha256sum -c "$CHECK_LIST" >/dev/null; then
+  echo "error: checksum verification failed" >&2
+  exit 1
+fi
+rm -f "$CHECK_LIST"
 
 (
   cd "$STAGE"
-  zip -9 -r "$ZIP_PATH" .
+  zip -9 -q -r "$ZIP_PATH" .
 )
 
 test -s "$ZIP_PATH"
-unzip -l "$ZIP_PATH" | grep -q 'module.prop'
-unzip -l "$ZIP_PATH" | grep -q 'zygisk/arm64-v8a.so'
-unzip -l "$ZIP_PATH" | grep -q 'zygisk/armeabi-v7a.so'
-unzip -l "$ZIP_PATH" | grep -q 'customize.sh'
-unzip -l "$ZIP_PATH" | grep -q 'post-mount.sh'
-unzip -l "$ZIP_PATH" | grep -q 'rename_symbol$'
-unzip -l "$ZIP_PATH" | grep -q 'rename_symbol32$'
+entries="$(unzip -Z1 "$ZIP_PATH")"
+for required in \
+  module.prop \
+  module.prop.sha256 \
+  customize.sh.sha256 \
+  LICENSE \
+  README.md \
+  README.zh-CN.md \
+  binary_source.md \
+  changelog.md \
+  customize.sh \
+  post-mount.sh \
+  boot-completed.sh \
+  docs/prop_fixed.md \
+  system/bin/pm \
+  system/bin/service \
+  bin/curl_arm \
+  bin/jq_arm \
+  bin/yq_arm \
+  bin/curl_arm64 \
+  bin/jq_arm64 \
+  bin/yq_arm64 \
+  python_arm/bin/python \
+  python_arm/bin/python3.14-real \
+  python_arm64/bin/python \
+  python_arm64/bin/python3.14-real \
+  scripts/rename_symbol.py \
+  scripts/patch_osversion.py \
+  scripts/kernel_patch/add_sus_lineage_hide.sh \
+  scripts/kernel_patch/selinux_hide_expand.sh \
+  zygisk/arm64-v8a.so \
+  zygisk/arm64-v8a.so.sha256 \
+  zygisk/armeabi-v7a.so \
+  zygisk/armeabi-v7a.so.sha256
+do
+  if ! grep -Fxq "$required" <<< "$entries"; then
+    echo "error: packaged module is missing $required" >&2
+    exit 1
+  fi
+done
+if grep -Fxq "build.gradle.kts" <<< "$entries"; then
+  echo "error: build.gradle.kts must not be packaged" >&2
+  exit 1
+fi
+if grep -Fxq "scripts/package.sh" <<< "$entries" || grep -Fxq "scripts/verify_stealth.sh" <<< "$entries"; then
+  echo "error: development scripts must not be packaged" >&2
+  exit 1
+fi
 echo "Packaged $ZIP_PATH"

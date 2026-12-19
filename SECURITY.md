@@ -41,7 +41,7 @@ Please include as much of the following as possible:
 - Device model, Android/ROM version, kernel version, and architecture
 - Root manager (Magisk/KernelSU) and Zygisk implementation
 - SUSFS status and relevant kernel/module configuration
-- Affected component (`service.sh`, native Hook, build script, etc.)
+- Affected component (`boot-completed.sh`, installer scripts, native Hook, build script, etc.)
 - Reproduction steps, expected behavior, and actual behavior
 - Impact assessment and attack prerequisites
 - Sanitized logs or a minimal proof of concept
@@ -52,7 +52,7 @@ Please include as much of the following as possible:
 - 设备型号、Android/ROM 版本、内核版本和架构
 - Root 管理器（Magisk/KernelSU）与 Zygisk 实现
 - SUSFS 状态及相关内核/模块配置
-- 受影响组件（`service.sh`、native Hook、构建脚本等）
+- 受影响组件（`boot-completed.sh`、安装脚本、native Hook、构建脚本等）
 - 复现步骤、预期行为和实际行为
 - 影响评估与攻击前提
 - 已脱敏的日志或最小化 PoC
@@ -73,7 +73,7 @@ best-effort targets rather than a service-level guarantee.
 - Vulnerabilities in this repository's code, scripts, and release artifacts
 - Memory-safety or logic bugs in the Zygisk/native Hook code
 - Command injection, unsafe path handling, symlink attacks, or unsafe file
-  permissions in `service.sh`, installation scripts, or packaging scripts
+  permissions in `boot-completed.sh`, installation scripts, or packaging scripts
 - Unexpected privilege escalation or unintended exposure of root/module
   artifacts caused by the module
 - Supply-chain or build-integrity issues in releases produced by this project
@@ -81,7 +81,7 @@ best-effort targets rather than a service-level guarantee.
 
 - 本仓库代码、脚本和发布产物中的漏洞
 - Zygisk/native Hook 代码中的内存安全或逻辑问题
-- `service.sh`、安装脚本或打包脚本中的命令注入、不安全路径处理、符号链接攻击
+- `boot-completed.sh`、安装脚本或打包脚本中的命令注入、不安全路径处理、符号链接攻击
   或不安全文件权限
 - 模块导致的意外提权或 root/模块产物意外暴露
 - 本项目发布流程中的供应链或构建完整性问题

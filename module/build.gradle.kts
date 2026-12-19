@@ -23,9 +23,15 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            manifest.srcFile("zygisk/main/AndroidManifest.xml")
+        }
+    }
+
     externalNativeBuild {
         cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+            path = file("zygisk/main/cpp/CMakeLists.txt")
         }
     }
 }

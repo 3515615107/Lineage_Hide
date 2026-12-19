@@ -13,7 +13,7 @@ su -c ': > /data/adb/modules/lineage_hide/lineage_hide.log'
 ```
 
 ## 为什么 `libstagefright.so` 仍然可见？
-隐藏核心媒体库会破坏流媒体播放和 Termux:X11 等应用，因此模块改为安装时原地等长重命名特征符号；库本身保持可见。
+隐藏核心媒体库会破坏流媒体播放和 Termux:X11 等应用，因此模块改为安装时由内置 Python 运行时与 `scripts/rename_symbol.py` 原地等长重命名特征符号；库本身保持可见，只有改写失败时才回退到 SUSFS path-loop 隐藏。
 
 ## 为什么内存扫描仍可能搜到 `lineage`？
 系统框架本身（`framework.jar`、`libandroidfw.so`、overlay 资源等）以及 Zygisk Next 的匿名分配器区域可能保留 `lineage`/`org.lineageos` 字符串；模块 hook 不会清除已映射的系统框架内容。SUSFS 主要隐藏 procfs 路径与映射条目。

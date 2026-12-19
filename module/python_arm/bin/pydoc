@@ -1,0 +1,3 @@
+#!/system/bin/sh
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$SELF_DIR/python3.14" -m pydoc "$@"
