@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export TZ=UTC
 
+ZIP_EPOCH="198001010000.00"
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/out"
@@ -113,10 +115,14 @@ if ! sha256sum -c "$CHECK_LIST" >/dev/null; then
 fi
 rm -f "$CHECK_LIST"
 
+# Normalize all file and directory timestamps inside the ZIP to UTC 1980-01-01 00:00:00.
+find "$STAGE" -depth -exec touch -t "$ZIP_EPOCH" {} +
+
 (
   cd "$STAGE"
   zip -9 -q -r "$ZIP_PATH" .
 )
+touch -t "$ZIP_EPOCH" "$ZIP_PATH"
 
 test -s "$ZIP_PATH"
 entries="$(unzip -Z1 "$ZIP_PATH")"

@@ -1,26 +1,32 @@
 # Changelog / 更新日志
 
-## Unreleased / 未发布
+## 3.2
 
 ### English
 
-- Installation now relies on MetaModule Hybrid Mount VFS: the installer uses the bundled `curl`/`jq`/`yq` tools and portable Python 3.14 runtime for update checks, VFS configuration and symbol patching, and aborts without SUSFS/VFS/Android 15+
-- Install-time `libstagefright.so` symbol renaming moved to the Python script `scripts/rename_symbol.py`; a failed patch falls back to the SUSFS path-loop entry. Added `scripts/patch_osversion.py` for Tricky Store's Tag 705 `osVersion` fallback
-- Boot script renamed from `service.sh` to `boot-completed.sh`; Zygisk sources moved to `module/zygisk/main`, kernel patchers moved to `scripts/kernel_patch/`, and the attribute-fixing example was renamed to `docs/prop_fixed.md`
-- Build configuration, packaging, CI and documentation updated for the new module layout and bundled binaries/runtime
-- Installer helper tools and Python runtime now select `_arm` / `_arm64` assets by `$ARCH`; `scripts/package.sh` and `scripts/verify_stealth.sh` are excluded from the module ZIP
-- Packaging now emits a sibling `<file>.sha256` for every file in the module ZIP; `customize.sh` extracts and verifies each file's SHA-256 with `sha256sum` before use and aborts on missing checksums or mismatches
-- `customize.sh` now selects Chinese or English installation messages from system properties and displays only the selected language; it also localizes the installed `module.prop` description and appends the reminder to reinstall the module after OTA
+- Installation dependency checks are stricter and explicitly require **BakaSU / Hybrid Mount VFS (MetaModule) / SUSFS / Zygisk Next**. The installer aborts without SUSFS or a passing `hybrid-mount vfs-doctor`, requires Android 15 (API 35) or newer, offers volume-key shortcuts when kernel/patcher configuration is missing, and selects the matching ARM/ARM64 helper set from `$ARCH`.
+- Video library symbol scrubbing moved from the C++ helper to the Python script `scripts/rename_symbol.py` (bundled Python 3.14 runtime, ELF32/ELF64, GNU/SysV hash and bloom filter updates, preserves mode/xattrs/timestamps). The target symbol/function address is easier to adjust temporarily without rebuilding native binaries; patched system/APEX copies stay visible and are wired with Hybrid Mount VFS rules, while failed patches keep the SUSFS path-loop fallback.
+- `build.prop` property fixes (fingerprint repair / device model repair): the installer rewrites the four partitions' `build.prop` (`userdebug` -> `user`, normalizes `ro.product.*.model`, rebuilds `*.build.fingerprint`, sets `ro.product.product.device`); `boot-completed.sh` applies the matching runtime property fallbacks/fixes. Direct file rewriting requires writable system partitions during installation; runtime spoofing covers read-only installs.
+- External optional feature: when `/data/adb/modules/tricky_store/classes.dex` exists, `scripts/patch_osversion.py` aligns TEESimulator-RS Tag 705 `osVersion` fallback with the system Android release (`<release>0000`) in place and keeps a `.orig` backup.
+- Additional functionality, compatibility and dependencies:
+  - Zygisk sources moved to `module/zygisk/main`; both `arm64-v8a` and `armeabi-v7a` are built.
+  - The installer bundles per-ABI `curl`/`jq`/`yq` (`_arm`/`_arm64`) and portable Python 3.14 runtimes (`python_arm/`/`python_arm64/`) selected by `$ARCH`; no device-side curl/jq/yq/Python is required.
+  - Boot integration moved to `boot-completed.sh`; `post-mount.sh` registers APEX `libstagefright.so` copies via Hybrid Mount VFS; kernel patchers moved to `scripts/kernel_patch/` with Kconfig options `CONFIG_KSU_SUSFS_LINEAGE_HIDE` and `CONFIG_KSU_SELINUX_HIDE_EXPAND` (BakaSU `main` branch recommended).
+  - Every file in the module ZIP has a sibling `.sha256` verified by `customize.sh` before use; installer output and `module.prop` description are localized to the system language (English/Chinese), with an OTA reinstall reminder. Packaging excludes development scripts and normalizes all ZIP file/folder timestamps to UTC 1980-01-01 00:00:00.
+  - Still requires BakaSU + SUSFS + MetaModule Hybrid Mount VFS + Zygisk Next, Android 15 (API 35) or newer, and ARM32/ARM64. Full native/procfs hiding requires the two kernel patches and a rebuilt kernel; updates require a reboot. Device property examples are in `docs/prop_fixed.md`.
 
 ### 中文
 
-- 安装流程改为依赖 MetaModule Hybrid Mount VFS：安装器用随模块分发的 `curl`/`jq`/`yq` 与便携 Python 3.14 运行时完成更新检查、VFS 配置与符号改写，并在缺少 SUSFS/VFS/Android 15+ 时中止
-- `libstagefright.so` 的安装时符号改写迁移为 Python 脚本 `scripts/rename_symbol.py`，失败时保留 SUSFS path-loop 回退；新增 `scripts/patch_osversion.py` 处理 Tricky Store 的 Tag 705 `osVersion` 回退值
-- 启动脚本由 `service.sh` 改为 `boot-completed.sh`；Zygisk 源码移至 `module/zygisk/main`，内核补丁移至 `scripts/kernel_patch/`，属性修复示例改名为 `docs/prop_fixed.md`
-- 构建配置、打包脚本、CI 与文档同步适配新的模块目录和随附二进制/运行时
-- 安装器辅助工具与 Python 运行时改为按 `$ARCH` 选择 `_arm` / `_arm64` 资源；打包 ZIP 时排除 `scripts/package.sh` 与 `scripts/verify_stealth.sh`
-- 打包时为 ZIP 内每个文件生成同名 `<file>.sha256`；`customize.sh` 安装时提取并用 `sha256sum` 逐项校验，缺失或校验失败会中止安装
-- `customize.sh` 安装时从系统属性判断语言，只显示对应的中文或英文提示；同时将 `module.prop` 的 `description` 动态设置为中文或英文，并在末尾附加 OTA 后需重新安装模块的提示
+- 模块安装过程依赖检查更严格，强指定依赖：**BakaSU / Hybrid Mount VFS（MetaModule）/ SUSFS / Zygisk Next**。缺少 SUSFS 或 `hybrid-mount vfs-doctor` 未通过时安装器会中止；要求 Android 15（API 35）及以上，缺少内核/补丁配置时提供音量键跳转，并按 `$ARCH` 自动选择 ARM/ARM64 辅助工具。
+- 视频库符号脱敏从 C++ 版本改为 Python 版本（`scripts/rename_symbol.py`，使用内置 Python 3.14 运行时，支持 ELF32/ELF64、GNU/SysV 哈希表与 bloom filter 更新，保留权限、xattr 与时间戳）；方便临时修改目标函数地址/符号而无需重新构建二进制；改写后的 system/APEX 副本保持可见并通过 Hybrid Mount VFS 规则挂载，改写失败时保留 SUSFS path-loop 回退。
+- `build.prop` 属性修复（指纹修复 / 机型修复）：安装器改写四个分区的 `build.prop`（`userdebug` 改为 `user`、统一 `ro.product.*.model`、重建 `*.build.fingerprint`、设置 `ro.product.product.device`）；`boot-completed.sh` 在运行时应用对应的属性回退/修复。直接改写文件要求安装时 system 分区可写，无法读写时由运行时属性伪装兜底。
+- 项目外附加功能：存在 `/data/adb/modules/tricky_store/classes.dex` 时，`scripts/patch_osversion.py` 会原地将 TEESimulator-RS 的 Tag 705 `osVersion` 回退值与系统 Android 版本对齐（`<release>0000`），并保留 `.orig` 备份。
+- 功能 / 兼容性 / 依赖补充：
+  - Zygisk 源码移至 `module/zygisk/main`，同时构建 `arm64-v8a` 与 `armeabi-v7a`；
+  - 安装器内置按架构区分的 `curl`/`jq`/`yq`（`_arm` / `_arm64`）与便携 Python 3.14 运行时（`python_arm/` / `python_arm64/`），按 `$ARCH` 选择，不依赖设备端工具；
+  - 启动脚本改为 `boot-completed.sh`，`post-mount.sh` 通过 Hybrid Mount VFS 注册 APEX `libstagefright.so` 副本；内核补丁移至 `scripts/kernel_patch/`，新增 `CONFIG_KSU_SUSFS_LINEAGE_HIDE` 与 `CONFIG_KSU_SELINUX_HIDE_EXPAND` 配置项（建议 BakaSU `main` 分支）；
+  - ZIP 内每个文件附带 `.sha256`，`customize.sh` 在使用前逐项校验；安装提示与 `module.prop` 描述根据系统语言单语显示（中/英文），并附带 OTA 后需重新安装模块的提示；打包排除开发脚本，且 ZIP 内所有文件/文件夹时间统一为 UTC 1980-01-01 00:00:00；
+  - 仍要求 BakaSU + SUSFS + MetaModule Hybrid Mount VFS + Zygisk Next、Android 15（API 35）及以上、ARM32/ARM64；完整的 native/procfs 隐藏需要内核补丁并重新编译内核；更新模块后必须重启；设备属性修复示例见 `docs/prop_fixed.md`。
 
 ## 3.1
 

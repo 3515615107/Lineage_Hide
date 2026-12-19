@@ -1,7 +1,7 @@
 id=lineage_hide
 name=Lineage Hide
-version=3.1
-versionCode=19
+version=3.2
+versionCode=20
 author=GitHub@3515615107
 description=Hide custom ROM signals in target apps; pairs with SUSFS; reinstall the module after OTA / 隐藏三方应用中的自定义 ROM 特征，需配合 SUSFS；OTA后需重新安装模块
 updateJson=https://raw.githubusercontent.com/3515615107/Lineage_Hide/main/update.json

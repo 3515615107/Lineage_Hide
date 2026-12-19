@@ -32,10 +32,9 @@ jobs:
   build:
     name: Build and package arm64-v8a + armeabi-v7a module
     runs-on: ubuntu-latest
-    # Store ZIP DOS timestamps in the maintainer's timezone so Android tools,
-    # which ignore the UT extra field, do not show them eight hours behind.
+    # Normalize packaged ZIP timestamps to UTC 1980-01-01 00:00:00.
     env:
-      TZ: Asia/Shanghai
+      TZ: UTC
     steps:
       - name: Checkout source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -189,7 +188,10 @@ jobs:
                   actual = hashlib.sha256(zf.read(name)).hexdigest()
                   if expected != actual:
                       raise SystemExit(f"[verify] checksum mismatch for {name}")
-          print(f"[verify] verified checksums for {len(files)} files")
+          for info in zf.infolist():
+              if info.date_time != (1980, 1, 1, 0, 0, 0):
+                  raise SystemExit(f"[verify] non-normalized timestamp for {info.filename}: {info.date_time}")
+          print(f"[verify] verified checksums for {len(files)} files and UTC 1980-01-01 timestamps")
           PY
           unzip -p out/Lineage_Hide.zip module.prop | grep -q '^version='
           for binary in \
