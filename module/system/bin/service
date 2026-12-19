@@ -1,14 +1,9 @@
 #!/system/bin/sh
 set -o "pipefail"
-
-ORIG=/system/bin/service.orig
-[ -x "$ORIG" ] || { echo "service: original binary missing" >&2; exit 127; }
-
-[ $("/system/bin/id" -u) -lt 10000 ] && exec "$ORIG" "$@"
-
-# You can customize the model to display in the "list" parameter.
-if [ "$(/system/bin/getprop "ro.product.model")" = "KB2000" ] && [ "$1" = "list" ]; then
-    exec "/system/bin/cat" << "EOF"
+PATH="/system/bin:$PATH"
+fun() { exec service.orig "$@" | sed "s/lineage/unknown/g; s/Lineage/Unknown/g; s/LINEAGE/UNKNOWN/g"; }
+[ $(id -u) -lt 10000 ] && fun
+[ "$1" = "list" ] && [ "$(getprop "ro.product.model")" = "KB2000" ] && exec cat << "EOF" || fun
 Found 392 services:
 0	AtlasService: [android.atlas.service]
 1	DockObserver: []
@@ -403,6 +398,3 @@ Found 392 services:
 390	wifiscanner: [android.net.wifi.IWifiScanner]
 391	window: [android.view.IWindowManager]
 EOF
-fi
-
-exec "$ORIG" "$@" | "/system/bin/sed" "s/lineage/unknown/g; s/Lineage/Unknown/g; s/LINEAGE/UNKNOWN/g"

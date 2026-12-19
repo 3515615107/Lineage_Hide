@@ -1,4 +1,5 @@
 #!/system/bin/sh
 set -o "pipefail"
-[ $("/system/bin/id" -u) -lt 10000 ] && exec "/system/bin/cmd" package "$@"
-exec "/system/bin/cmd" package "$@" | "/system/bin/sed" "s/lineage/unknown/g; s/Lineage/Unknown/g; s/LINEAGE/UNKNOWN/g"
+PATH="/system/bin:$PATH"
+[ $(id -u) -lt 10000 ] && exec cmd package "$@"
+exec cmd package "$@" | grep -iv "lineage"
