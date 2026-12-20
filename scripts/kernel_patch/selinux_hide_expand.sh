@@ -20,13 +20,16 @@
 # droidspacesd, msd_app/msd_daemon, xposed_data/xposed_file, adbroot,
 # zygisk_file, yukizygisk_file, kp.
 #
-# The feature is controlled by CONFIG_KSU_SELINUX_HIDE_EXPAND, added
-# under the "KernelSU" menu in KernelSU/kernel/Kconfig (depends on
-# KSU, default y).  It is a KernelSU selinux_hide feature and does not
-# depend on SUSFS.
+# The feature is controlled by CONFIG_KSU_SELINUX_HIDE_EXPAND, added under the
+# "KernelSU" menu in KernelSU/kernel/Kconfig (depends on KSU, default y).  It
+# is a KernelSU selinux_hide feature and does not depend on SUSFS.
 #
 # It also keeps the KSU commit SHA free of the "-dirty" suffix when the option
 # is enabled.
+#
+# The patcher is semantic (anchors on code, not line numbers) and idempotent,
+# so it also works after KernelSU source updates and clang-format changes.
+# Edited files are backed up next to the originals as *.selinux_hide.bak.
 #
 # Usage:
 #   selinux_hide_expand.sh [--check|--revert] <tree>
@@ -48,9 +51,9 @@ Usage: selinux_hide_expand.sh [--check|--revert] <tree>
 root (contains kernel/Kbuild).
 
 Examples:
-  scripts/kernel_patch/selinux_hide_expand.sh /path/to/kernel
-  scripts/kernel_patch/selinux_hide_expand.sh --check /path/to/kernel/KernelSU
-  scripts/kernel_patch/selinux_hide_expand.sh --revert /path/to/kernel
+  selinux_hide_expand.sh /path/to/kernel
+  selinux_hide_expand.sh --check /path/to/kernel/KernelSU
+  selinux_hide_expand.sh --revert /path/to/kernel
 
 Rebuild and flash the kernel after applying.  A backup of each edited file is
 written next to it as *.selinux_hide.bak.
@@ -84,12 +87,8 @@ if [ ! -d "$KDIR" ]; then
     echo "error: '$KDIR' is not a directory" >&2
     exit 1
 fi
-if ! command -v patch >/dev/null 2>&1; then
-    echo "error: patch is required to apply the changes" >&2
-    exit 1
-fi
 if ! command -v python3 >/dev/null 2>&1; then
-    echo "error: python3 is required to update KernelSU/kernel/Kconfig" >&2
+    echo "error: python3 is required to apply the patch" >&2
     exit 1
 fi
 
@@ -116,189 +115,286 @@ if [ -z "$KSU_ROOT" ]; then
     exit 1
 fi
 
-PATCH_FILE=$(mktemp "${TMPDIR:-/tmp}/selinux_hide_patch.XXXXXX")
-trap 'rm -f "$PATCH_FILE"' EXIT
+python3 - "$MODE" "$KSU_ROOT" <<'PY'
+import os
+import re
+import shutil
+import sys
 
-cat > "$PATCH_FILE" <<'EOF'
-diff --git a/kernel/Kbuild b/kernel/Kbuild
-index b637cd8e..4a954aac 100644
---- a/kernel/Kbuild
-+++ b/kernel/Kbuild
-@@ -82,8 +82,10 @@ KSU_VERSION := $(shell expr 30000 + $(KSU_LOCAL_VERSION) + 700)
- KSU_TAG_NAME    := $(shell cd $(KSU_SRC); $(GIT_BIN) describe --abbrev=0 --tags 2>/dev/null || echo "v4.1.0")
- KSU_COMMIT_SHA  := $(shell cd $(KSU_SRC); $(GIT_BIN) rev-parse --short=8 HEAD 2>/dev/null || echo "unknown")
- ifneq ($(shell cd $(KSU_SRC); $(GIT_BIN) diff-index --quiet HEAD; echo $$?),0)
-+ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND
- KSU_COMMIT_SHA  := $(KSU_COMMIT_SHA)-dirty
- endif
-+endif
- KSU_BRANCH_NAME := $(shell cd $(KSU_SRC); $(GIT_BIN) branch --show-current 2>/dev/null || echo "unknown")
- 
- # call subst to process placeholders
-diff --git a/kernel/feature/selinux_hide/selinux_hide_auto.c b/kernel/feature/selinux_hide/selinux_hide_auto.c
-index a37b1d0c..bd2f9903 100644
---- a/kernel/feature/selinux_hide/selinux_hide_auto.c
-+++ b/kernel/feature/selinux_hide/selinux_hide_auto.c
-@@ -188,6 +188,59 @@ static write_op_fn orig_context_write, orig_access_write;
-     #endif
- // clang-format on
- 
-+#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
-+static const char *const ksu_selinux_hide_blocked_contexts[] = {
-+    "u:r:ksu:s0",
-+    "u:object_r:ksu_file:s0",
-+    "u:r:magisk:s0",
-+    "u:object_r:magisk_file:s0",
-+    "u:object_r:lsposed_file:s0",
-+    "u:r:droidspacesd:s0",
-+    "u:r:msd_app:s0",
-+    "u:r:msd_daemon:s0",
-+    "u:object_r:xposed_data:s0",
-+    "u:r:adbroot:s0",
-+    "u:object_r:xposed_file:s0",
-+    "u:object_r:zygisk_file:s0",
-+    "u:object_r:yukizygisk_file:s0",
-+    "u:r:kp:s0",
-+};
-+
-+static bool ksu_selinux_hide_blocked_context(const void *value, size_t size)
-+{
-+    const char *context = (const char *)value;
-+    size_t context_len, i;
-+
-+    if (!context || !size)
-+        return false;
-+
-+    context_len = strnlen(context, size);
-+    for (i = 0; i < sizeof(ksu_selinux_hide_blocked_contexts) / sizeof(ksu_selinux_hide_blocked_contexts[0]); i++) {
-+        const char *blocked = ksu_selinux_hide_blocked_contexts[i];
-+        size_t blocked_len = strlen(blocked);
-+
-+        if (context_len >= blocked_len && !memcmp(context, blocked, blocked_len) &&
-+            (context_len == blocked_len || context[blocked_len] == ':'))
-+            return true;
-+    }
-+    return false;
-+}
-+
-+static bool ksu_selinux_hide_blocked_context_text(const char *text, size_t size)
-+{
-+    size_t i;
-+
-+    if (!text || !size)
-+        return false;
-+
-+    for (i = 0; i < sizeof(ksu_selinux_hide_blocked_contexts) / sizeof(ksu_selinux_hide_blocked_contexts[0]); i++) {
-+        if (strnstr(text, ksu_selinux_hide_blocked_contexts[i], size))
-+            return true;
-+    }
-+    return false;
-+}
-+#endif /* CONFIG_KSU_SELINUX_HIDE_EXPAND */
-+
- static ssize_t my_write_context(struct file *file, char *buf, size_t size)
- {
-     // apply to all app uids
-@@ -208,6 +261,12 @@ static ssize_t my_write_context(struct file *file, char *buf, size_t size)
-     if (length) {
-         goto out;
-     }
-+#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
-+    if (ksu_selinux_hide_blocked_context_text(buf, size)) {
-+        length = -EINVAL;
-+        goto out;
-+    }
-+#endif
- 
-     length = security_sid_to_context_with_policy(backup_sepolicy, sid, &canon, &len);
-     if (length)
-@@ -217,6 +276,12 @@ static ssize_t my_write_context(struct file *file, char *buf, size_t size)
-                                          NULL);
-     if (length)
-         goto out;
-+#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
-+    if (ksu_selinux_hide_blocked_context_text(buf, size)) {
-+        length = -EINVAL;
-+        goto out;
-+    }
-+#endif
- 
-     length = ksu_security_sid_to_context(backup_policydb, backup_sidtab, sid, &canon, &len);
-     if (length)
-@@ -250,6 +315,14 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
-     struct av_decision avd;
-     ssize_t length;
- 
-+#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
-+    if ((strnstr(buf, "u:r:shell:s0", size) && strnstr(buf, "u:r:su:s0", size)) ||
-+        strnstr(buf, "u:r:fsck_untrusted:s0", size) || ksu_selinux_hide_blocked_context_text(buf, size)) {
-+        length = -EINVAL;
-+        goto out;
-+    }
-+#endif
-+
-     length = ksu_avc_has_perm_compat(current_sid(), SECINITSID_SECURITY, SECCLASS_SECURITY, SECURITY__COMPUTE_AV, NULL);
-     if (length)
-         goto out;
-@@ -381,6 +454,13 @@ int __nocfi ksu_handle_selinux_setprocattr(struct task_struct *p, char *name, vo
-         if (error) {
-             return error;
-         }
-+#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
-+        // Reject hidden privileged contexts only after the same backup-policy
-+        // parse an invalid context takes, so rejection timing stays symmetric.
-+        if (ksu_selinux_hide_blocked_context(str, size)) {
-+            return -EINVAL;
-+        }
-+#endif
-     }
- 
-     new = prepare_creds();
-@@ -484,6 +564,16 @@ int __nocfi ksu_handle_selinux_inode_setxattr(struct dentry *dentry, const char
- #endif
-         goto call_orig;
- 
-+#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
-+    // App Zygote NETLINK_SELINUX socket context probes reach this hook via
-+    // setxattr("/proc/self/fd/<fd>", "security.selinux", ...). Hide privileged
-+    // contexts as nonexistent before validating against the backup policy,
-+    // otherwise contexts present in the original ROM policy (e.g. adbroot)
-+    // still yield EACCES and disclose their existence.
-+    if (ksu_selinux_hide_blocked_context(value, size))
-+        return -EINVAL;
-+#endif
-+
-     sbsec = ksu_selinux_superblock(inode->i_sb);
- #ifdef SBLABEL_MNT
-     if (!(sbsec->flags & SBLABEL_MNT))
-EOF
+MODE = sys.argv[1]
+KSU_ROOT = sys.argv[2].rstrip("/")
 
-KCONFIG_FILE="$KSU_ROOT/kernel/Kconfig"
-KCONFIG_SYMBOL="KSU_SELINUX_HIDE_EXPAND"
-KCONFIG_BLOCK='config KSU_SELINUX_HIDE_EXPAND
+KBUILD = os.path.join(KSU_ROOT, "kernel/Kbuild")
+AUTO = os.path.join(KSU_ROOT, "kernel/feature/selinux_hide/selinux_hide_auto.c")
+KCONFIG = os.path.join(KSU_ROOT, "kernel/Kconfig")
+KCONFIG_SYMBOL = "KSU_SELINUX_HIDE_EXPAND"
+KCONFIG_BLOCK = """config KSU_SELINUX_HIDE_EXPAND
     bool "Enable expanded SELinux context hiding"
     depends on KSU
     default y
     help
         Block privileged SELinux context probes from application UIDs in
         KernelSU selinux_hide, rejecting hidden privileged contexts and
-        shell/su/fsck_untrusted probes in the backup-policy fallback.'
+        shell/su/fsck_untrusted probes in the backup-policy fallback."""
 
-kconfig_run() {
-    python3 - "$1" "$KCONFIG_FILE" "$KCONFIG_SYMBOL" "$KCONFIG_BLOCK" <<'PY'
-import os
-import sys
+HELPERS_BLOCK = """#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
+static const char *const ksu_selinux_hide_blocked_contexts[] = {
+    "u:r:ksu:s0",
+    "u:object_r:ksu_file:s0",
+    "u:r:magisk:s0",
+    "u:object_r:magisk_file:s0",
+    "u:object_r:lsposed_file:s0",
+    "u:r:droidspacesd:s0",
+    "u:r:msd_app:s0",
+    "u:r:msd_daemon:s0",
+    "u:object_r:xposed_data:s0",
+    "u:r:adbroot:s0",
+    "u:object_r:xposed_file:s0",
+    "u:object_r:zygisk_file:s0",
+    "u:object_r:yukizygisk_file:s0",
+    "u:r:kp:s0",
+};
 
-action, path, symbol, block = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].rstrip("\n")
-if not os.path.isfile(path):
-    print("error: KernelSU/kernel/Kconfig is missing", file=sys.stderr)
-    sys.exit(1)
+static bool ksu_selinux_hide_blocked_context(const void *value, size_t size)
+{
+    const char *context = (const char *)value;
+    size_t context_len, i;
 
-with open(path, "r", encoding="utf-8") as fh:
-    lines = fh.read().splitlines(keepends=True)
+    if (!context || !size)
+        return false;
+
+    context_len = strnlen(context, size);
+    for (i = 0; i < sizeof(ksu_selinux_hide_blocked_contexts) / sizeof(ksu_selinux_hide_blocked_contexts[0]); i++) {
+        const char *blocked = ksu_selinux_hide_blocked_contexts[i];
+        size_t blocked_len = strlen(blocked);
+
+        if (context_len >= blocked_len && !memcmp(context, blocked, blocked_len) &&
+            (context_len == blocked_len || context[blocked_len] == ':'))
+            return true;
+    }
+    return false;
+}
+
+static bool ksu_selinux_hide_blocked_context_text(const char *text, size_t size)
+{
+    size_t i;
+
+    if (!text || !size)
+        return false;
+
+    for (i = 0; i < sizeof(ksu_selinux_hide_blocked_contexts) / sizeof(ksu_selinux_hide_blocked_contexts[0]); i++) {
+        if (strnstr(text, ksu_selinux_hide_blocked_contexts[i], size))
+            return true;
+    }
+    return false;
+}
+#endif /* CONFIG_KSU_SELINUX_HIDE_EXPAND */
+"""
+
+CONTEXT_CALL_BLOCK = """#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
+    if (ksu_selinux_hide_blocked_context_text(buf, size)) {
+        length = -EINVAL;
+        goto out;
+    }
+#endif
+"""
+
+ACCESS_CALL_BLOCK = """#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
+    if ((strnstr(buf, "u:r:shell:s0", size) && strnstr(buf, "u:r:su:s0", size)) ||
+        strnstr(buf, "u:r:fsck_untrusted:s0", size) || ksu_selinux_hide_blocked_context_text(buf, size)) {
+        length = -EINVAL;
+        goto out;
+    }
+#endif
+"""
+
+SETPROC_CALL_BLOCK = """#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
+        // Reject hidden privileged contexts only after the same backup-policy
+        // parse an invalid context takes, so rejection timing stays symmetric.
+        if (ksu_selinux_hide_blocked_context(str, size)) {
+            return -EINVAL;
+        }
+#endif
+"""
+
+INODE_CALL_BLOCK = """#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
+    // App Zygote NETLINK_SELINUX socket context probes reach this hook via
+    // setxattr("/proc/self/fd/<fd>", "security.selinux", ...). Hide privileged
+    // contexts as nonexistent before validating against the backup policy,
+    // otherwise contexts present in the original ROM policy (e.g. adbroot)
+    // still yield EACCES and disclose their existence.
+    if (ksu_selinux_hide_blocked_context(value, size))
+        return -EINVAL;
+#endif
+"""
 
 
-def entry_bounds():
+def read(path):
+    with open(path, "r", encoding="utf-8", errors="surrogateescape") as fh:
+        return fh.read()
+
+
+def backup(path):
+    bak = path + ".selinux_hide.bak"
+    if os.path.exists(path) and not os.path.exists(bak):
+        shutil.copy2(path, bak)
+
+
+def write(path, text):
+    backup(path)
+    mode = os.stat(path).st_mode & 0o7777 if os.path.exists(path) else None
+    tmp = path + ".selinux_hide.tmp"
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
+        fh.write(text)
+    if mode is not None:
+        os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def plan_kbuild_apply(text):
+    lines = text.splitlines(keepends=True)
+    dirty_idx = None
+    dirty_re = re.compile(r"^[ \t]*KSU_COMMIT_SHA[ \t]*:=[ \t]*\$\(KSU_COMMIT_SHA\)-dirty[ \t]*$")
+    for i, line in enumerate(lines):
+        if dirty_re.match(line.rstrip("\r\n")):
+            dirty_idx = i
+            break
+    if dirty_idx is None:
+        if "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND" in text:
+            return text, "already applied"
+        raise RuntimeError("cannot find KSU_COMMIT_SHA dirty block in kernel/Kbuild")
+    if dirty_idx > 0 and lines[dirty_idx - 1].strip() == "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND":
+        return text, "already applied"
+    if dirty_idx == 0 or not lines[dirty_idx - 1].lstrip().startswith("ifneq "):
+        raise RuntimeError("unexpected Kbuild layout around KSU_COMMIT_SHA dirty block")
+    if dirty_idx + 1 >= len(lines) or lines[dirty_idx + 1].strip() != "endif":
+        raise RuntimeError("unexpected Kbuild layout around KSU_COMMIT_SHA dirty block")
+    lines.insert(dirty_idx, "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND\n")
+    lines.insert(dirty_idx + 3, "endif\n")
+    return "".join(lines), "patched"
+
+
+def plan_kbuild_revert(text):
+    lines = text.splitlines(keepends=True)
+    dirty_re = re.compile(r"^[ \t]*KSU_COMMIT_SHA[ \t]*:=[ \t]*\$\(KSU_COMMIT_SHA\)-dirty[ \t]*$")
+    for i, line in enumerate(lines):
+        if line.strip() != "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND":
+            continue
+        if (i + 3 < len(lines) and dirty_re.match(lines[i + 1].rstrip("\r\n")) and
+                lines[i + 2].strip() == "endif" and lines[i + 3].strip() == "endif"):
+            del lines[i + 3]
+            del lines[i]
+            return "".join(lines), "reverted"
+        raise RuntimeError("Kbuild has an unexpected CONFIG_KSU_SELINUX_HIDE_EXPAND block")
+    return text, "not applied"
+
+
+def plan_auto_apply(text):
+    changed = False
+    if "CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND" in text:
+        text = text.replace("CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND", "CONFIG_KSU_SELINUX_HIDE_EXPAND")
+        changed = True
+
+    helper_anchor = (
+        "// clang-format on\n\n"
+        "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"
+    )
+    if HELPERS_BLOCK not in text:
+        if text.count(helper_anchor) != 1:
+            raise RuntimeError("cannot find my_write_context insertion point in selinux_hide_auto.c")
+        text = text.replace(
+            helper_anchor,
+            "// clang-format on\n\n" + HELPERS_BLOCK + "\n"
+            "static ssize_t my_write_context(struct file *file, char *buf, size_t size)",
+            1,
+        )
+        changed = True
+
+    context_count = text.count(CONTEXT_CALL_BLOCK)
+    if context_count == 0:
+        context_anchors = (
+            "    length = security_sid_to_context_with_policy(backup_sepolicy, sid, &canon, &len);",
+            "    length = ksu_security_sid_to_context(backup_policydb, backup_sidtab, sid, &canon, &len);",
+        )
+        for anchor in context_anchors:
+            if text.count(anchor) != 1:
+                raise RuntimeError("cannot find my_write_context guard insertion point")
+            text = text.replace(anchor, CONTEXT_CALL_BLOCK + "\n" + anchor, 1)
+        changed = True
+    elif context_count != 2:
+        raise RuntimeError("selinux_hide_auto.c looks partially patched (write_context guards)")
+
+    if ACCESS_CALL_BLOCK not in text:
+        access_anchor = (
+            "    length = ksu_avc_has_perm_compat(current_sid(), SECINITSID_SECURITY, "
+            "SECCLASS_SECURITY, SECURITY__COMPUTE_AV, NULL);"
+        )
+        if text.count(access_anchor) != 1:
+            raise RuntimeError("cannot find my_write_access guard insertion point")
+        text = text.replace(access_anchor, ACCESS_CALL_BLOCK + "\n" + access_anchor, 1)
+        changed = True
+
+    setproc_prefix = (
+        "        error = security_context_to_sid_live(value, size, &sid);\n"
+        "        if (error) {\n"
+        "            return error;\n"
+        "        }\n"
+    )
+    setproc_patched = setproc_prefix + SETPROC_CALL_BLOCK + "    }\n"
+    if SETPROC_CALL_BLOCK not in text:
+        original = setproc_prefix + "    }\n"
+        if text.count(original) != 1:
+            raise RuntimeError("cannot find setprocattr guard insertion point")
+        text = text.replace(original, setproc_patched, 1)
+        changed = True
+
+    inode_anchor = "    sbsec = ksu_selinux_superblock(inode->i_sb);"
+    if INODE_CALL_BLOCK not in text:
+        if text.count(inode_anchor) != 1:
+            raise RuntimeError("cannot find inode_setxattr guard insertion point")
+        text = text.replace(inode_anchor, INODE_CALL_BLOCK + "\n" + inode_anchor, 1)
+        changed = True
+
+    return text, "patched" if changed else "already applied"
+
+
+def plan_auto_revert(text):
+    changed = False
+    if "CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND" in text:
+        text = text.replace("CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND", "CONFIG_KSU_SELINUX_HIDE_EXPAND")
+    helper_patched = (
+        "// clang-format on\n\n" + HELPERS_BLOCK + "\n"
+        "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"
+    )
+    helper_original = (
+        "// clang-format on\n\n"
+        "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"
+    )
+    if helper_patched in text:
+        text = text.replace(helper_patched, helper_original, 1)
+        changed = True
+    if CONTEXT_CALL_BLOCK in text:
+        text = text.replace(CONTEXT_CALL_BLOCK + "\n", "")
+        changed = True
+    if ACCESS_CALL_BLOCK in text:
+        text = text.replace(ACCESS_CALL_BLOCK + "\n", "", 1)
+        changed = True
+    setproc_prefix = (
+        "        error = security_context_to_sid_live(value, size, &sid);\n"
+        "        if (error) {\n"
+        "            return error;\n"
+        "        }\n"
+    )
+    if SETPROC_CALL_BLOCK in text:
+        text = text.replace(setproc_prefix + SETPROC_CALL_BLOCK + "    }\n", setproc_prefix + "    }\n", 1)
+        changed = True
+    if INODE_CALL_BLOCK in text:
+        text = text.replace(INODE_CALL_BLOCK + "\n", "", 1)
+        changed = True
+    return text, "reverted" if changed else "not applied"
+
+
+def kconfig_entry_bounds(lines, symbol):
     start = None
     for i, line in enumerate(lines):
         if line.rstrip("\r\n").strip() == "config " + symbol:
@@ -315,153 +411,146 @@ def entry_bounds():
     return start, end
 
 
-bounds = entry_bounds()
-if bounds is not None:
-    entry = "".join(lines[bounds[0]:bounds[1]]).strip("\n")
-    state = "present" if entry == block else "different"
-else:
-    state = "missing"
+def kconfig_entry_text(lines, symbol):
+    bounds = kconfig_entry_bounds(lines, symbol)
+    if bounds is None:
+        return None
+    return "".join(lines[bounds[0]:bounds[1]]).strip("\n")
 
-if action == "check":
-    print(state)
-    sys.exit(0)
 
-block_lines = [line + "\n" for line in block.splitlines()]
-if action == "add":
-    if state == "present":
-        print(state)
-        sys.exit(0)
+def plan_kconfig_apply(text):
+    lines = text.splitlines(keepends=True)
+    current = kconfig_entry_text(lines, KCONFIG_SYMBOL)
+    expected = KCONFIG_BLOCK.strip("\n")
+    if current is not None and current == expected:
+        return text, "already applied"
+    block_lines = [line + "\n" for line in KCONFIG_BLOCK.splitlines()]
+    bounds = kconfig_entry_bounds(lines, KCONFIG_SYMBOL)
     if bounds is not None:
         old = lines[bounds[0]:bounds[1]]
         trailing = []
         while old and not old[-1].strip():
             trailing.insert(0, old.pop())
         lines[bounds[0]:bounds[1]] = block_lines + (trailing or ["\n"])
-    else:
-        menu_idx = None
-        for i, line in enumerate(lines):
-            if line.strip() == 'menu "KernelSU"':
-                menu_idx = i
-                break
-        if menu_idx is None:
-            print('error: menu "KernelSU" not found in KernelSU/kernel/Kconfig', file=sys.stderr)
-            sys.exit(1)
-        insert_idx = None
-        for i in range(menu_idx + 1, len(lines)):
-            if lines[i].strip() == "choice":
-                insert_idx = i
-                break
-        if insert_idx is None:
-            print('error: choice section not found in KernelSU menu', file=sys.stderr)
-            sys.exit(1)
-        insertion = block_lines + ["\n"]
-        if insert_idx > 0 and lines[insert_idx - 1].strip():
-            insertion = ["\n"] + insertion
-        lines[insert_idx:insert_idx] = insertion
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write("".join(lines))
-    print("present")
-elif action == "remove":
+        return "".join(lines), "patched"
+    menu_idx = None
+    for i, line in enumerate(lines):
+        if line.strip() == 'menu "KernelSU"':
+            menu_idx = i
+            break
+    if menu_idx is None:
+        raise RuntimeError('menu "KernelSU" not found in kernel/Kconfig')
+    insert_idx = None
+    for i in range(menu_idx + 1, len(lines)):
+        if lines[i].strip() == "choice":
+            insert_idx = i
+            break
+    if insert_idx is None:
+        raise RuntimeError('choice section not found in KernelSU menu')
+    insertion = block_lines + ["\n"]
+    if insert_idx > 0 and lines[insert_idx - 1].strip():
+        insertion = ["\n"] + insertion
+    lines[insert_idx:insert_idx] = insertion
+    return "".join(lines), "patched"
+
+
+def plan_kconfig_revert(text):
+    lines = text.splitlines(keepends=True)
+    bounds = kconfig_entry_bounds(lines, KCONFIG_SYMBOL)
     if bounds is None:
-        print("missing")
-        sys.exit(0)
+        return text, "not applied"
     del lines[bounds[0]:bounds[1]]
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write("".join(lines))
-    print("missing")
-else:
-    print("error: unknown kconfig action: %s" % action, file=sys.stderr)
+    return "".join(lines), "reverted"
+
+
+results = []
+try:
+    for path in (KBUILD, AUTO, KCONFIG):
+        if not os.path.isfile(path):
+            raise RuntimeError("%s is missing" % os.path.relpath(path, KSU_ROOT))
+    kbuild_text = read(KBUILD)
+    auto_text = read(AUTO)
+    kconfig_text = read(KCONFIG)
+
+    if MODE == "apply":
+        new_kbuild, status_kbuild = plan_kbuild_apply(kbuild_text)
+        new_auto, status_auto = plan_auto_apply(auto_text)
+        new_kconfig, status_kconfig = plan_kconfig_apply(kconfig_text)
+        if (
+            status_kbuild == "already applied"
+            and status_auto == "already applied"
+            and status_kconfig == "already applied"
+        ):
+            print("already applied; nothing to do")
+            sys.exit(0)
+        if status_kbuild == "patched":
+            write(KBUILD, new_kbuild)
+        if status_auto == "patched":
+            write(AUTO, new_auto)
+        if status_kconfig == "patched":
+            write(KCONFIG, new_kconfig)
+        results = [
+            ("kernel/Kbuild", status_kbuild),
+            ("kernel/feature/selinux_hide/selinux_hide_auto.c", status_auto),
+            ("kernel/Kconfig", status_kconfig),
+        ]
+    elif MODE == "revert":
+        new_kbuild, status_kbuild = plan_kbuild_revert(kbuild_text)
+        new_auto, status_auto = plan_auto_revert(auto_text)
+        new_kconfig, status_kconfig = plan_kconfig_revert(kconfig_text)
+        if (
+            status_kbuild == "not applied"
+            and status_auto == "not applied"
+            and status_kconfig == "not applied"
+        ):
+            print("not applied; nothing to do")
+            sys.exit(0)
+        if status_kbuild == "reverted":
+            write(KBUILD, new_kbuild)
+        if status_auto == "reverted":
+            write(AUTO, new_auto)
+        if status_kconfig == "reverted":
+            write(KCONFIG, new_kconfig)
+        results = [
+            ("kernel/Kbuild", status_kbuild),
+            ("kernel/feature/selinux_hide/selinux_hide_auto.c", status_auto),
+            ("kernel/Kconfig", status_kconfig),
+        ]
+    elif MODE == "check":
+        _, status_kbuild = plan_kbuild_apply(kbuild_text)
+        _, status_auto = plan_auto_apply(auto_text)
+        _, status_kconfig = plan_kconfig_apply(kconfig_text)
+        results = [
+            ("kernel/Kbuild", status_kbuild),
+            ("kernel/feature/selinux_hide/selinux_hide_auto.c", status_auto),
+            ("kernel/Kconfig", status_kconfig),
+        ]
+        print("check %s" % KSU_ROOT)
+        for name, status in results:
+            print("  %-46s %s" % (name, status))
+        if (
+            status_kbuild == "already applied"
+            and status_auto == "already applied"
+            and status_kconfig == "already applied"
+        ):
+            print("check: guards are fully applied in %s" % KSU_ROOT)
+            sys.exit(0)
+        print("check: guards are not fully applied in %s" % KSU_ROOT)
+        sys.exit(1)
+    else:
+        raise RuntimeError("unknown mode %s" % MODE)
+except RuntimeError as exc:
+    print("error: %s" % exc, file=sys.stderr)
     sys.exit(1)
+
+if MODE == "apply":
+    print("apply %s" % KSU_ROOT)
+elif MODE == "revert":
+    print("revert %s" % KSU_ROOT)
+for name, status in results:
+    print("  %-46s %s" % (name, status))
+if MODE == "apply":
+    print("applied; rebuild the kernel and flash it")
+else:
+    print("reverted; rebuild the kernel and flash it")
 PY
-}
-
-kconfig_backup() {
-    if [ -f "$KCONFIG_FILE" ] && [ ! -e "$KCONFIG_FILE.selinux_hide.bak" ]; then
-        cp -p "$KCONFIG_FILE" "$KCONFIG_FILE.selinux_hide.bak"
-    fi
-}
-
-dry_run() {
-    local direction=$1
-    if [ "$direction" = reverse ]; then
-        patch -R -p1 -d "$KSU_ROOT" --batch --fuzz=0 --forward --dry-run < "$PATCH_FILE" >/dev/null 2>&1
-    else
-        patch -p1 -d "$KSU_ROOT" --batch --fuzz=0 --forward --dry-run < "$PATCH_FILE" >/dev/null 2>&1
-    fi
-}
-
-backup_opts=(-b -z .selinux_hide.bak)
-if [ ! -f "$KCONFIG_FILE" ]; then
-    echo "error: KernelSU/kernel/Kconfig is missing" >&2
-    exit 1
-fi
-
-if [ "$MODE" = check ]; then
-    if dry_run reverse; then
-        patch_state=applied
-    elif dry_run forward; then
-        patch_state=missing
-    else
-        patch_state=unexpected
-    fi
-    kconfig_state=$(kconfig_run check)
-    if [ "$patch_state" = applied ] && [ "$kconfig_state" = present ]; then
-        echo "check: guards are fully applied in $KSU_ROOT"
-        exit 0
-    fi
-    if [ "$patch_state" = missing ] && [ "$kconfig_state" = missing ]; then
-        echo "check: guards are not applied in $KSU_ROOT"
-        exit 1
-    fi
-    echo "check: patch state is $patch_state, CONFIG_$KCONFIG_SYMBOL is $kconfig_state" >&2
-    echo "check: tree does not match the expected patched or unpatched state" >&2
-    exit 1
-fi
-
-if [ "$MODE" = apply ]; then
-    if dry_run reverse; then
-        patch_state=applied
-    elif dry_run forward; then
-        patch_state=missing
-    else
-        echo "error: patch does not apply cleanly; the tree may already be partially patched" >&2
-        exit 1
-    fi
-    kconfig_state=$(kconfig_run check)
-    if [ "$patch_state" = applied ] && [ "$kconfig_state" = present ]; then
-        echo "already applied; nothing to do"
-        exit 0
-    fi
-    if [ "$patch_state" = missing ]; then
-        patch -p1 -d "$KSU_ROOT" --batch --fuzz=0 --forward "${backup_opts[@]}" < "$PATCH_FILE"
-    fi
-    if [ "$kconfig_state" != present ]; then
-        kconfig_backup
-        kconfig_run add >/dev/null
-    fi
-    echo "applied; rebuild the kernel and flash it"
-    exit 0
-fi
-
-if dry_run reverse; then
-    patch_state=applied
-elif dry_run forward; then
-    patch_state=missing
-else
-    echo "error: patch cannot be reverted cleanly; the tree may have local changes" >&2
-    exit 1
-fi
-kconfig_state=$(kconfig_run check)
-if [ "$patch_state" = missing ] && [ "$kconfig_state" = missing ]; then
-    echo "not applied; nothing to do"
-    exit 0
-fi
-if [ "$patch_state" = applied ]; then
-    patch -R -p1 -d "$KSU_ROOT" --batch --fuzz=0 --forward "${backup_opts[@]}" < "$PATCH_FILE"
-fi
-if [ "$kconfig_state" != missing ]; then
-    kconfig_backup
-    kconfig_run remove >/dev/null
-fi
-echo "reverted; rebuild the kernel and flash it"
-exit 0
