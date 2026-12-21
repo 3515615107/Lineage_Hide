@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Lineage Hide · WebUI</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --md-source: #6750A4;
+
+    /* Material 3 Tonal Spot baseline (light) */
+    --md-primary: #6750A4;
+    --md-on-primary: #FFFFFF;
+    --md-primary-container: #EADDFF;
+    --md-on-primary-container: #21005D;
+    --md-secondary: #625B71;
+    --md-on-secondary: #FFFFFF;
+    --md-secondary-container: #E8DEF8;
+    --md-on-secondary-container: #1D192B;
+    --md-tertiary: #7D5260;
+    --md-on-tertiary: #FFFFFF;
+    --md-tertiary-container: #FFD8E4;
+    --md-on-tertiary-container: #31111D;
+    --md-error: #B3261E;
+    --md-on-error: #FFFFFF;
+    --md-error-container: #F9DEDC;
+    --md-on-error-container: #410E0B;
+    --md-surface: #FEF7FF;
+    --md-surface-bright: #FEF7FF;
+    --md-surface-container-lowest: #FFFFFF;
+    --md-surface-container-low: #F7F2FA;
+    --md-surface-container: #F3EDF7;
+    --md-surface-container-high: #ECE6F0;
+    --md-surface-container-highest: #E6E0E9;
+    --md-on-surface: #1D1B20;
+    --md-on-surface-variant: #49454F;
+    --md-outline: #79747E;
+    --md-outline-variant: #CAC4D0;
+    --md-inverse-surface: #322F35;
+    --md-inverse-on-surface: #F5EFF7;
+    --md-shadow: #000000;
+
+    --shape-xs: 12px;
+    --shape-sm: 16px;
+    --shape-md: 20px;
+    --shape-lg: 24px;
+    --shape-xl: 28px;
+    --shape-2xl: 36px;
+    --shape-full: 999px;
+
+    --motion-expressive: 420ms cubic-bezier(0.2, 0, 0, 1);
+    --motion-spring: 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    --font-sans: "Roboto", "Noto Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --md-primary: #D0BCFF;
+      --md-on-primary: #381E72;
+      --md-primary-container: #4F378B;
+      --md-on-primary-container: #EADDFF;
+      --md-secondary: #CCC2DC;
+      --md-on-secondary: #332D41;
+      --md-secondary-container: #4A4458;
+      --md-on-secondary-container: #E8DEF8;
+      --md-tertiary: #EFB8C8;
+      --md-on-tertiary: #492532;
+      --md-tertiary-container: #633B48;
+      --md-on-tertiary-container: #FFD8E4;
+      --md-error: #F2B8B5;
+      --md-on-error: #601410;
+      --md-error-container: #8C1D18;
+      --md-on-error-container: #F9DEDC;
+      --md-surface: #141218;
+      --md-surface-bright: #3B383E;
+      --md-surface-container-lowest: #0F0D13;
+      --md-surface-container-low: #1D1B20;
+      --md-surface-container: #211F26;
+      --md-surface-container-high: #2B2930;
+      --md-surface-container-highest: #36343B;
+      --md-on-surface: #E6E0E9;
+      --md-on-surface-variant: #CAC4D0;
+      --md-outline: #938F99;
+      --md-outline-variant: #49454F;
+      --md-inverse-surface: #E6E0E9;
+      --md-inverse-on-surface: #322F35;
+    }
+  }
+
+  /* Dynamic tonal palette: derive primary roles from system AccentColor when available. */
+  @supports (color: color-mix(in oklab, red, blue)) {
+    :root {
+      --md-primary: color-mix(in oklab, var(--md-source) 85%, #000);
+      --md-on-primary: #FFFFFF;
+      --md-primary-container: color-mix(in oklab, var(--md-source) 22%, #FFFFFF);
+      --md-on-primary-container: color-mix(in oklab, var(--md-source) 55%, #000);
+      --md-surface: color-mix(in oklab, #FEF7FF, var(--md-source) 4%);
+      --md-surface-container-low: color-mix(in oklab, #F7F2FA, var(--md-source) 5%);
+      --md-surface-container: color-mix(in oklab, #F3EDF7, var(--md-source) 7%);
+      --md-surface-container-high: color-mix(in oklab, #ECE6F0, var(--md-source) 8%);
+      --md-surface-container-highest: color-mix(in oklab, #E6E0E9, var(--md-source) 10%);
+      --md-on-surface: color-mix(in oklab, #1D1B20, var(--md-source) 8%);
+      --md-on-surface-variant: color-mix(in oklab, #49454F, var(--md-source) 10%);
+      --md-outline: color-mix(in oklab, var(--md-source) 20%, #79747E);
+      --md-outline-variant: color-mix(in oklab, #FFFFFF, var(--md-source) 22%);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --md-primary: color-mix(in oklab, var(--md-source) 45%, #FFFFFF);
+        --md-on-primary: color-mix(in oklab, var(--md-source) 35%, #000);
+        --md-primary-container: color-mix(in oklab, var(--md-source) 55%, #000);
+        --md-on-primary-container: color-mix(in oklab, var(--md-source) 20%, #FFFFFF);
+        --md-surface: color-mix(in oklab, #141218, var(--md-source) 5%);
+        --md-surface-container-lowest: color-mix(in oklab, #0F0D13, var(--md-source) 3%);
+        --md-surface-container-low: color-mix(in oklab, #1D1B20, var(--md-source) 5%);
+        --md-surface-container: color-mix(in oklab, #211F26, var(--md-source) 6%);
+        --md-surface-container-high: color-mix(in oklab, #2B2930, var(--md-source) 7%);
+        --md-surface-container-highest: color-mix(in oklab, #36343B, var(--md-source) 8%);
+        --md-on-surface: color-mix(in oklab, #E6E0E9, var(--md-source) 5%);
+        --md-on-surface-variant: color-mix(in oklab, #CAC4D0, var(--md-source) 8%);
+        --md-outline: color-mix(in oklab, var(--md-source) 20%, #938F99);
+        --md-outline-variant: color-mix(in oklab, #49454F, var(--md-source) 16%);
+      }
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html { background: var(--md-surface); }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 20px 16px 40px;
+    background: var(--md-surface);
+    background:
+      radial-gradient(120% 70% at 100% 0%, color-mix(in oklab, var(--md-primary-container) 78%, transparent) 0%, transparent 58%),
+      radial-gradient(90% 50% at 0% 100%, color-mix(in oklab, var(--md-secondary-container) 65%, transparent) 0%, transparent 55%),
+      var(--md-surface);
+    color: var(--md-on-surface);
+    font: 14px/1.55 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    top: -90px;
+    right: -80px;
+    width: 260px;
+    height: 240px;
+    border-radius: 46% 54% 62% 38% / 48% 38% 62% 52%;
+    background: color-mix(in oklab, var(--md-primary-container) 80%, transparent);
+    pointer-events: none;
+  }
+
+  .wrap {
+    max-width: 920px;
+    margin: 0 auto;
+  }
+
+  header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 8px 4px 20px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(30px, 7vw, 42px);
+    line-height: 1.05;
+    font-weight: 760;
+    letter-spacing: -0.04em;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .card {
+    position: relative;
+    background: var(--md-surface-container);
+    border-radius: var(--shape-xl);
+    padding: 20px;
+    margin-bottom: 14px;
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--md-shadow) 14%, transparent),
+      0 8px 24px color-mix(in oklab, var(--md-shadow) 6%, transparent);
+    transition: background var(--motion-expressive), transform var(--motion-spring), box-shadow var(--motion-expressive);
+    animation: rise var(--motion-expressive) both;
+  }
+
+  .card:nth-child(2) { animation-delay: 25ms; }
+  .card:nth-child(3) { animation-delay: 50ms; }
+  .card:nth-child(4) { animation-delay: 75ms; }
+  .card:nth-child(5) { animation-delay: 100ms; }
+  .card:nth-child(6) { animation-delay: 125ms; }
+
+  .card:focus-within {
+    background: var(--md-surface-container-high);
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--md-shadow) 14%, transparent),
+      0 12px 30px color-mix(in oklab, var(--md-shadow) 10%, transparent);
+  }
+
+  .card h2 {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 4px;
+    font-size: 18px;
+    line-height: 1.3;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .hint {
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+    margin: 0 0 12px;
+  }
+
+  code {
+    display: inline-block;
+    font: 600 11.5px/1.4 var(--font-mono);
+    color: var(--md-on-primary-container);
+    background: var(--md-primary-container);
+    border-radius: var(--shape-xs);
+    padding: 2px 8px;
+    letter-spacing: 0.01em;
+  }
+
+  textarea {
+    width: 100%;
+    min-height: 132px;
+    resize: vertical;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border: 1.5px solid var(--md-outline-variant);
+    border-radius: var(--shape-lg);
+    padding: 12px 14px;
+    font: 12.5px/1.55 var(--font-mono);
+    caret-color: var(--md-primary);
+    outline: none;
+    transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  }
+
+  textarea:hover {
+    border-color: color-mix(in oklab, var(--md-outline) 70%, transparent);
+  }
+
+  textarea:focus {
+    background: var(--md-surface-container-highest);
+    border-color: var(--md-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--md-primary) 20%, transparent);
+  }
+
+  textarea.logs {
+    min-height: 230px;
+    background: var(--md-surface-container-lowest);
+    color: var(--md-on-surface);
+  }
+
+  button {
+    position: relative;
+    overflow: hidden;
+    min-height: 42px;
+    border: none;
+    border-radius: var(--shape-full);
+    padding: 0 22px;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font: 650 13.5px/1 var(--font-sans);
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: transform var(--motion-spring), background 180ms ease, box-shadow var(--motion-expressive);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 160ms ease;
+    pointer-events: none;
+  }
+
+  button:hover::after { opacity: 0.08; }
+  button:active { transform: scale(0.95); }
+  button:active::after { opacity: 0.14; }
+
+  button:focus-visible {
+    outline: 3px solid var(--md-primary);
+    outline-offset: 2px;
+  }
+
+  button.primary {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    box-shadow: 0 2px 8px color-mix(in oklab, var(--md-primary) 36%, transparent);
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  input[type="text"] {
+    flex: 1 1 240px;
+    min-height: 42px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border: 1.5px solid var(--md-outline-variant);
+    border-radius: var(--shape-full);
+    padding: 0 16px;
+    font: 13px var(--font-mono);
+    outline: none;
+    transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+  }
+
+  input[type="text"]:focus {
+    background: var(--md-surface-container-highest);
+    border-color: var(--md-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--md-primary) 20%, transparent);
+  }
+
+  .icon-btn {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .icon-btn svg {
+    width: 22px;
+    height: 22px;
+    display: block;
+  }
+
+  input[type="checkbox"].check {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    position: relative;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    border-radius: 8px;
+    border: 2px solid var(--md-outline);
+    background: transparent;
+    cursor: pointer;
+    transition: background 180ms ease, border-color 180ms ease, transform var(--motion-spring);
+  }
+
+  input[type="checkbox"].check:active {
+    transform: scale(0.88);
+  }
+
+  input[type="checkbox"].check:checked {
+    background: var(--md-primary);
+    border-color: var(--md-primary);
+  }
+
+  input[type="checkbox"].check:checked::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 2px;
+    width: 7px;
+    height: 12px;
+    border: solid var(--md-on-primary);
+    border-width: 0 2.5px 2.5px 0;
+    transform: rotate(42deg);
+  }
+
+  .app-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 420px;
+    overflow-y: auto;
+    padding: 2px;
+  }
+
+  .app-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+    cursor: pointer;
+    transition: background 160ms ease, transform var(--motion-spring);
+  }
+
+  .app-row:hover {
+    background: var(--md-surface-container-highest);
+  }
+
+  .app-row:active {
+    transform: scale(0.992);
+  }
+
+  .app-icon {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--shape-sm);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .app-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .app-icon-fallback {
+    display: none;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    font: 700 16px/1 var(--font-sans);
+  }
+
+  .app-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .app-name {
+    font: 600 13px/1.35 var(--font-mono);
+    color: var(--md-on-surface);
+    word-break: break-all;
+  }
+
+  .app-meta {
+    font-size: 11.5px;
+    color: var(--md-on-surface-variant);
+  }
+
+  .empty-state {
+    padding: 24px 12px;
+    text-align: center;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+  }
+
+  .count {
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+
+  .status {
+    min-height: 24px;
+    margin: 0 2px 14px;
+    padding: 10px 16px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+    transition: background 200ms ease, color 200ms ease;
+  }
+
+  .status.ok {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .status.err {
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 4px 0 12px;
+  }
+
+  .grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @media (max-width: 680px) {
+    body { padding: 16px 12px 32px; }
+    .card { padding: 18px; border-radius: var(--shape-2xl); }
+    .grid2 { grid-template-columns: 1fr; }
+    header { align-items: flex-start; padding-bottom: 16px; }
+    header .row { width: 100%; }
+    header .row button { flex: 1 1 auto; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Lineage Hide</h1>
+    <div class="row">
+      <button id="reload-btn" class="icon-btn" title="重新载入" aria-label="重新载入">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+      <button id="save-btn" class="icon-btn primary" title="保存配置" aria-label="保存配置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="status" class="status">正在连接模块 WebUI...</div>
+
+  <div class="card">
+    <h2>系统应用列表</h2>
+    <p class="hint">安装时自动生成，也可以从系统刷新列表；取消勾选后保存即可从列表移除。</p>
+    <div class="actions">
+      <button id="refresh-system-btn">从系统刷新列表</button>
+    </div>
+    <div class="count" id="system-count"></div>
+    <div id="system-list" class="app-list"></div>
+  </div>
+
+  <div class="card">
+    <h2>排除的三方应用</h2>
+    <p class="hint">添加后这些三方应用不会被注入；不存在的包名也可以预先填写，每行一个。</p>
+    <div class="row" style="margin-bottom:10px">
+      <input id="exclude-input" type="text" placeholder="例如 com.example.app" autocomplete="off" spellcheck="false">
+      <button id="exclude-add-btn">添加排除</button>
+    </div>
+    <div class="count" id="exclude-count"></div>
+    <textarea id="exclude_packages" spellcheck="false" placeholder="每行一个包名"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>SUSFS 路径扫描</h2>
+    <p class="hint">boot-completed.sh 会读取这些配置并按文件名通配符扫描注册 sus_path_loop。</p>
+    <div class="grid2">
+      <div>
+        <div class="count" id="roots-count"></div>
+        <textarea id="susfs_find_roots" spellcheck="false" placeholder="每行一个根目录"></textarea>
+      </div>
+      <div>
+        <div class="count" id="patterns-count"></div>
+        <textarea id="susfs_find_patterns" spellcheck="false" placeholder="每行一个通配符，例如 *lineage*"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>SUSFS 隐藏路径</h2>
+    <p class="hint">boot-completed.sh 会直接对这些路径注册 sus_path_loop。</p>
+    <div class="count" id="hide-count"></div>
+    <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
+  </div>
+
+  <div class="card logs-card">
+    <h2>模块日志</h2>
+    <div class="count" id="logs-count" style="margin:0 0 8px"></div>
+    <textarea id="logs" class="logs" readonly spellcheck="false"></textarea>
+  </div>
+</div>
+
+<script>
+(() => {
+  const MODDIR = '/data/adb/modules/lineage_hide';
+  const CONFIG_PATH = MODDIR + '/config.json';
+  const KEYS = [
+    'system_packages',
+    'exclude_packages',
+    'susfs_find_roots',
+    'susfs_find_patterns',
+    'susfs_hide_paths'
+  ];
+  const COUNT_IDS = {
+    system_packages: 'system-count',
+    exclude_packages: 'exclude-count',
+    susfs_find_roots: 'roots-count',
+    susfs_find_patterns: 'patterns-count',
+    susfs_hide_paths: 'hide-count'
+  };
+  let state = {
+    config: {
+      system_packages: [],
+      exclude_packages: [],
+      susfs_find_roots: [],
+      susfs_find_patterns: [],
+      susfs_hide_paths: []
+    },
+    busy: false,
+    systemEntries: [],
+    systemSelected: new Set(),
+    logsBusy: false
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function setStatus(text, kind) {
+    const el = $('status');
+    el.textContent = text;
+    el.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function applySystemAccent() {
+    try {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;color:AccentColor';
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      if (color && color !== 'rgb(0, 0, 0)' && color !== 'rgb(255, 255, 255)') {
+        document.documentElement.style.setProperty('--md-source', color);
+      }
+    } catch (_) {}
+  }
+
+  function ksuExec(command) {
+    return new Promise((resolve, reject) => {
+      if (!window.ksu || typeof window.ksu.exec !== 'function') {
+        reject(new Error('未检测到 KernelSU/BakaSU WebUI 桥接（window.ksu.exec）'));
+        return;
+      }
+      const name = '__lh_cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      window[name] = (errno, stdout, stderr) => {
+        try { delete window[name]; } catch (_) {}
+        resolve({
+          errno: Number(errno) || 0,
+          stdout: stdout == null ? '' : String(stdout),
+          stderr: stderr == null ? '' : String(stderr)
+        });
+      };
+      try {
+        window.ksu.exec(command, '{}', name);
+      } catch (err) {
+        try { delete window[name]; } catch (_) {}
+        reject(err);
+      }
+    });
+  }
+
+  function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'";
+  }
+
+  function linesFrom(value) {
+    return String(value || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+
+  function uniqueLines(value) {
+    const seen = new Set();
+    const out = [];
+    for (const item of linesFrom(value)) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function normalizeArray(value) {
+    if (!Array.isArray(value)) return [];
+    return uniqueLines(value.filter((v) => typeof v === 'string').join('\n'));
+  }
+
+  function setTextarea(key, value) {
+    $(key).value = Array.isArray(value) ? value.join('\n') : '';
+    updateCount(key);
+  }
+
+  function updateCount(key) {
+    const countEl = $(COUNT_IDS[key]);
+    if (!countEl) return;
+    if (key === 'system_packages') {
+      countEl.textContent = '已选 ' + state.systemSelected.size +
+        ' / 共 ' + state.systemEntries.length + ' 项';
+      return;
+    }
+    const count = uniqueLines($(key).value).length;
+    countEl.textContent = '共 ' + count + ' 项';
+  }
+
+  function getPackageLabels() {
+    const labels = {};
+    try {
+      if (window.ksu && typeof window.ksu.pm === 'function') {
+        const raw = window.ksu.pm().getPackagesInfo(JSON.stringify(state.systemEntries));
+        const list = JSON.parse(raw || '[]');
+        for (const item of list) {
+          if (item && item.packageName && item.appLabel) {
+            labels[item.packageName] = item.appLabel;
+          }
+        }
+      }
+    } catch (_) {}
+    return labels;
+  }
+
+  function renderSystemList() {
+    const list = $('system-list');
+    list.textContent = '';
+    if (!state.systemEntries.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = '暂无系统应用列表';
+      list.appendChild(empty);
+      return;
+    }
+
+    const labels = getPackageLabels();
+    for (const pkg of state.systemEntries) {
+      const row = document.createElement('label');
+      row.className = 'app-row';
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'app-icon';
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.alt = '';
+      img.src = 'ksu://icon/' + pkg;
+      const fallback = document.createElement('span');
+      fallback.className = 'app-icon-fallback';
+      fallback.textContent = (pkg[0] || '?').toUpperCase();
+      img.addEventListener('error', () => {
+        img.remove();
+        fallback.style.display = 'flex';
+      }, { once: true });
+      iconWrap.append(img, fallback);
+
+      const info = document.createElement('span');
+      info.className = 'app-info';
+      const name = document.createElement('span');
+      name.className = 'app-name';
+      name.textContent = pkg;
+      const meta = document.createElement('span');
+      meta.className = 'app-meta';
+      meta.textContent = labels[pkg] && labels[pkg] !== pkg ? labels[pkg] : '系统应用';
+      info.append(name, meta);
+
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'check';
+      check.checked = state.systemSelected.has(pkg);
+      check.addEventListener('change', () => {
+        if (check.checked) state.systemSelected.add(pkg);
+        else state.systemSelected.delete(pkg);
+        updateCount('system_packages');
+      });
+
+      row.append(iconWrap, info, check);
+      list.appendChild(row);
+    }
+  }
+
+  function fillConfig(config) {
+    state.config = config && typeof config === 'object' ? config : {};
+    for (const key of KEYS) {
+      if (key === 'system_packages') {
+        const packages = normalizeArray(state.config[key]);
+        state.systemEntries = packages.slice();
+        state.systemSelected = new Set(packages);
+        renderSystemList();
+        updateCount(key);
+      } else {
+        setTextarea(key, normalizeArray(state.config[key]));
+      }
+    }
+  }
+
+  function collectConfig() {
+    const next = Object.assign({}, state.config);
+    next.system_packages = state.systemEntries.filter((pkg) => state.systemSelected.has(pkg));
+    next.exclude_packages = uniqueLines($('exclude_packages').value);
+    next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
+    next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
+    next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
+    return next;
+  }
+
+  async function loadConfig() {
+    setStatus('正在读取 config.json...');
+    const res = await ksuExec('cat ' + shellQuote(CONFIG_PATH));
+    if (res.errno !== 0) {
+      throw new Error(res.stderr || '读取 config.json 失败');
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(res.stdout);
+    } catch (err) {
+      throw new Error('config.json 不是有效的 JSON：' + err.message);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('config.json 顶层必须是对象');
+    }
+    fillConfig(parsed);
+    setStatus('配置已载入', 'ok');
+  }
+
+  async function saveConfig() {
+    const config = collectConfig();
+    const json = JSON.stringify(config, null, 2) + '\n';
+    const tmp = CONFIG_PATH + '.tmp';
+    const cmd = 'printf %s ' + shellQuote(json) +
+      ' > ' + shellQuote(tmp) +
+      ' && mv ' + shellQuote(tmp) + ' ' + shellQuote(CONFIG_PATH);
+    setStatus('正在保存配置...');
+    const res = await ksuExec(cmd);
+    if (res.errno !== 0) {
+      throw new Error(res.stderr || '保存 config.json 失败');
+    }
+    state.config = config;
+    fillConfig(config);
+    setStatus('配置已保存', 'ok');
+  }
+
+  async function refreshSystemPackages() {
+    setStatus('正在执行 pm list packages -s ...');
+    const res = await ksuExec("pm list packages -s | sed 's/^package://' | sort -u");
+    if (res.errno !== 0) {
+      throw new Error(res.stderr || '获取系统应用列表失败');
+    }
+    const packages = linesFrom(res.stdout);
+    state.systemEntries = packages;
+    state.systemSelected = new Set(packages);
+    renderSystemList();
+    updateCount('system_packages');
+    setStatus('系统应用列表已刷新，请点击保存配置写入', 'ok');
+  }
+
+  async function refreshLogs() {
+    if (state.logsBusy) return;
+    state.logsBusy = true;
+    try {
+      const res = await ksuExec('logcat -d -s lineage_hide | tail -n 400');
+      const box = $('logs');
+      if (res.errno !== 0) {
+        box.value = res.stderr || '读取日志失败';
+        return;
+      }
+      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+      const text = res.stdout.trimEnd();
+      box.value = text || '暂无 lineage_hide 日志';
+      if (atBottom) box.scrollTop = box.scrollHeight;
+      $('logs-count').textContent = '共 ' + (text ? text.split(/\r?\n/).length : 0) + ' 行';
+    } catch (_) {
+    } finally {
+      state.logsBusy = false;
+    }
+  }
+
+  function guard(button, fn) {
+    button.addEventListener('click', async () => {
+      if (state.busy) return;
+      state.busy = true;
+      button.disabled = true;
+      try {
+        await fn();
+      } catch (err) {
+        setStatus(err && err.message ? err.message : String(err), 'err');
+      } finally {
+        state.busy = false;
+        button.disabled = false;
+      }
+    });
+  }
+
+  function init() {
+    applySystemAccent();
+    for (const key of KEYS) {
+      if (key !== 'system_packages') {
+        $(key).addEventListener('input', () => updateCount(key));
+      }
+    }
+    guard($('reload-btn'), async () => {
+      await loadConfig();
+    });
+    guard($('save-btn'), saveConfig);
+    guard($('refresh-system-btn'), refreshSystemPackages);
+
+    $('exclude-add-btn').addEventListener('click', () => {
+      const input = $('exclude-input');
+      const pkg = input.value.trim();
+      if (!pkg) return;
+      const current = linesFrom($('exclude_packages').value);
+      if (!current.includes(pkg)) {
+        current.push(pkg);
+        setTextarea('exclude_packages', current);
+      }
+      input.value = '';
+    });
+    $('exclude-input').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        $('exclude-add-btn').click();
+      }
+    });
+
+    loadConfig().catch((err) => {
+      setStatus((err && err.message) ? err.message : String(err), 'err');
+    });
+    refreshLogs();
+    setInterval(refreshLogs, 1500);
+  }
+
+  window.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>

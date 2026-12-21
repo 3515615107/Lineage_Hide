@@ -6,14 +6,14 @@
 ## 为什么 Zygisk Next 提示 module(s) with issue: lineage_hide？
 旧版本为运行期日志长期保留了 `connectCompanion()` socket，Zygisk Next 1.3.4+ 会把它识别为 FD 泄漏。3.0 起模块在 `preAppSpecialize` 返回前关闭 companion socket，正常安装新版后不应再报警。
 
-## 日志里的 `E/LineageHide: field hook Class.getDeclaredFields0 unavailable` 是什么？
-这是可选反射 hook 的兼容诊断；3.0 起降级为 info，只有所有字段 hook 都不可用时才记录 error。旧日志可清空：
+## 日志里的 `E/lineage_hide: field hook Class.getDeclaredFields0 unavailable` 是什么？
+这是可选反射 hook 的兼容诊断；3.0 起降级为 info，只有所有字段 hook 都不可用时才记录 error。模块日志经 root companion 输出到 logcat，可用以下命令筛选：
 ```sh
-su -c ': > /data/adb/modules/lineage_hide/lineage_hide.log'
+su -c 'logcat -s lineage_hide'
 ```
 
 ## 为什么 `libstagefright.so` 仍然可见？
-隐藏核心媒体库会破坏流媒体播放和 Termux:X11 等应用，因此模块改为安装时由内置 Python 运行时与 `scripts/rename_symbol.py` 原地等长重命名特征符号；库本身保持可见，只有改写失败时才回退到 SUSFS path-loop 隐藏。
+隐藏核心媒体库会破坏流媒体播放和 Termux:X11 等应用，因此模块改为安装时由内置 C++ `rename_symbol` 工具原地等长重命名特征符号；库本身保持可见，只有改写失败时才回退到 SUSFS path-loop 隐藏。
 
 ## 为什么内存扫描仍可能搜到 `lineage`？
 系统框架本身（`framework.jar`、`libandroidfw.so`、overlay 资源等）以及 Zygisk Next 的匿名分配器区域可能保留 `lineage`/`org.lineageos` 字符串；模块 hook 不会清除已映射的系统框架内容。SUSFS 主要隐藏 procfs 路径与映射条目。

@@ -1,7 +1,5 @@
 *.o
 *.so
-# Bundled portable Python runtime libraries must be tracked.
-!module/python_*/lib/**/*.so
 *.zip
 build/
 .cxx/

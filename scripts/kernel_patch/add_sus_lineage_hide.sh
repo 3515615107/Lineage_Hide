@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0
 #
-# lineage-hide-add_sus_lineage_hide.sh - hide LineageOS names from procfs path output.
+# lineage_hide - add_sus_lineage_hide.sh - hide LineageOS names from procfs path output.
 #
 # The change rewrites "lineage" -> "unknown" and "Lineage" -> "Unknown" in the
 # path strings that procfs prints to processes that SUSFS hides paths from:
@@ -661,5 +661,5 @@ print("%s %s" % (MODE, KDIR))
 for name, status in results:
     print("  %-34s %s" % (name, status))
 if MODE == "apply":
-    print("rebuild the kernel and flash it; the Lineage Hide module needs no change")
+    print("rebuild the kernel and flash it; the lineage_hide module needs no change")
 PY

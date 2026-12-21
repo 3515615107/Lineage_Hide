@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LineageHide"
-include(":module")
+rootProject.name = "lineage_hide"
+include(":modules")

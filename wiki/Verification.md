@@ -2,11 +2,11 @@
 
 ## Quick checks / 快速检查
 
-1. **日志**：三方应用启动后，root 查看模块日志：
+1. **日志**：三方应用启动后，root 查看 logcat 中的 `lineage_hide` tag：
    ```sh
-   su -c 'tail -n 20 /data/adb/modules/lineage_hide/lineage_hide.log'
+   su -c 'logcat -d -s lineage_hide | tail -n 20'
    ```
-   应出现 `enabled uid=<uid> process=<进程名>`；系统应用（Settings、SystemUI、`org.lineageos.*`）不应被注入。
+   应出现 `enabled uid=<uid> process=<进程名>`；系统应用（Settings、SystemUI、`org.lineageos.*`）不应被注入。日志由 root companion 输出，普通应用无权读取。
 2. **Zygisk Next 状态**：
    ```sh
    su -c '/data/adb/modules/zygisksu/bin/zygiskd status'

@@ -9,7 +9,6 @@ on:
     paths-ignore:
       - '**.md'
       - 'images/**'
-      - 'docs/**'
       - 'wiki/**'
   pull_request:
     branches:
@@ -17,7 +16,6 @@ on:
     paths-ignore:
       - '**.md'
       - 'images/**'
-      - 'docs/**'
       - 'wiki/**'
   workflow_dispatch:
 
@@ -25,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: lineage-hide-${{ github.workflow }}-${{ github.ref }}
+  group: lineage_hide-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -94,7 +92,7 @@ jobs:
           run_number="${GITHUB_RUN_NUMBER}"
           # Branch builds derive the version from module.prop so it never goes
           # stale; tag builds use the tag itself.
-          base_version="$(grep '^version=' module/module.prop | cut -d= -f2-)"
+          base_version="$(grep '^version=' modules/module.prop | cut -d= -f2-)"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
           elif [[ "${GITHUB_REF_NAME}" == "Dev" || "${GITHUB_REF_NAME}" == "dev" ]]; then
@@ -104,17 +102,17 @@ jobs:
           fi
           # versionCode is maintained in module.prop and increments on every
           # release, so manager update checks stay monotonic.
-          sed -i "s/^version=.*/version=${version}/" module/module.prop
+          sed -i "s/^version=.*/version=${version}/" modules/module.prop
           echo "Ref: ${GITHUB_REF}"
-          echo "Version: $(grep '^version=' module/module.prop)"
-          echo "Version code: $(grep '^versionCode=' module/module.prop)"
+          echo "Version: $(grep '^version=' modules/module.prop)"
+          echo "Version code: $(grep '^versionCode=' modules/module.prop)"
 
       - name: Compile release APK/native library
         shell: bash
         run: |
           set -euo pipefail
-          echo '[build] ./gradlew :module:assembleRelease'
-          ./gradlew :module:assembleRelease --stacktrace --no-daemon
+          echo '[build] ./gradlew :modules:assembleRelease'
+          ./gradlew :modules:assembleRelease --stacktrace --no-daemon
 
       - name: Package Magisk module
         shell: bash
@@ -130,33 +128,32 @@ jobs:
           test -s out/Lineage_Hide.zip
           unzip -t out/Lineage_Hide.zip >/dev/null
           unzip -l out/Lineage_Hide.zip
-          python3 -m py_compile scripts/rename_symbol.py scripts/patch_osversion.py
           entries="$(unzip -Z1 out/Lineage_Hide.zip)"
           for required in \
             module.prop \
             LICENSE \
             README.md \
             README.zh-CN.md \
-            binary_source.md \
+            local/README.md \
+            local/README.zh-CN.md \
+            config.json \
+            webroot/index.html \
             changelog.md \
             customize.sh \
             post-mount.sh \
             boot-completed.sh \
-            docs/prop_fixed.md \
             system/bin/pm \
             system/bin/service \
-            bin/curl_arm \
-            bin/jq_arm \
-            bin/yq_arm \
-            bin/curl_arm64 \
-            bin/jq_arm64 \
-            bin/yq_arm64 \
-            python_arm/bin/python \
-            python_arm/bin/python3.14-real \
-            python_arm64/bin/python \
-            python_arm64/bin/python3.14-real \
-            scripts/rename_symbol.py \
-            scripts/patch_osversion.py \
+            local/bin/curl_arm \
+            local/bin/jq_arm \
+            local/bin/yq_arm \
+            local/bin/curl_arm64 \
+            local/bin/jq_arm64 \
+            local/bin/yq_arm64 \
+            local/bin/rename_symbol_arm \
+            local/bin/rename_symbol_arm64 \
+            local/bin/patch_osversion_arm \
+            local/bin/patch_osversion_arm64 \
             scripts/kernel_patch/add_sus_lineage_hide.sh \
             scripts/kernel_patch/selinux_hide_expand.sh \
             zygisk/arm64-v8a.so \
@@ -173,6 +170,10 @@ jobs:
           fi
           if grep -Fxq "scripts/package.sh" <<< "$entries" || grep -Fxq "scripts/verify_stealth.sh" <<< "$entries"; then
             echo "[verify] development scripts must not be packaged" >&2
+            exit 1
+          fi
+          if grep -Eq '^local/src(/|$)' <<< "$entries"; then
+            echo "[verify] local C++ tool sources must not be packaged" >&2
             exit 1
           fi
           python3 - <<'PY'
@@ -195,8 +196,8 @@ jobs:
           PY
           unzip -p out/Lineage_Hide.zip module.prop | grep -q '^version='
           for binary in \
-            bin/curl_arm bin/jq_arm bin/yq_arm \
-            python_arm/bin/python3.14-real
+            local/bin/curl_arm local/bin/jq_arm local/bin/yq_arm \
+            local/bin/rename_symbol_arm local/bin/patch_osversion_arm
           do
             name="$(tr '/' '_' <<< "$binary")"
             unzip -p out/Lineage_Hide.zip "$binary" > "/tmp/lineage_hide_$name"
@@ -204,13 +205,23 @@ jobs:
             readelf -h "/tmp/lineage_hide_$name" | grep -Eq 'Machine:[[:space:]]+ARM[[:space:]]*$'
           done
           for binary in \
-            bin/curl_arm64 bin/jq_arm64 bin/yq_arm64 \
-            python_arm64/bin/python3.14-real
+            local/bin/curl_arm64 local/bin/jq_arm64 local/bin/yq_arm64 \
+            local/bin/rename_symbol_arm64 local/bin/patch_osversion_arm64
           do
             name="$(tr '/' '_' <<< "$binary")"
             unzip -p out/Lineage_Hide.zip "$binary" > "/tmp/lineage_hide_$name"
             readelf -h "/tmp/lineage_hide_$name" | grep -q 'ELF64'
             readelf -h "/tmp/lineage_hide_$name" | grep -Eq 'Machine:[[:space:]]+AArch64'
+          done
+          for tool in \
+            local/bin/rename_symbol_arm local/bin/rename_symbol_arm64 \
+            local/bin/patch_osversion_arm local/bin/patch_osversion_arm64
+          do
+            name="$(tr '/' '_' <<< "$tool")"
+            if readelf -d "/tmp/lineage_hide_$name" | grep -q 'libc++_shared'; then
+              echo "[verify] $tool must link libc++ statically" >&2
+              exit 1
+            fi
           done
           for abi in arm64-v8a armeabi-v7a; do
             unzip -p out/Lineage_Hide.zip "zygisk/$abi.so" > "/tmp/lineage_hide_$abi.so"
@@ -268,8 +279,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(grep '^version=' module/module.prop | cut -d= -f2-)"
-          version_code="$(grep '^versionCode=' module/module.prop | cut -d= -f2-)"
+          version="$(grep '^version=' modules/module.prop | cut -d= -f2-)"
+          version_code="$(grep '^versionCode=' modules/module.prop | cut -d= -f2-)"
           tag="${GITHUB_REF_NAME}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -298,8 +309,8 @@ jobs:
         with:
           name: Lineage_Hide-diagnostics-${{ github.run_id }}
           path: |
-            module/build/outputs/
-            module/build/intermediates/cxx/
-            module/build/intermediates/stripped_native_libs/
+            modules/build/outputs/
+            modules/build/intermediates/cxx/
+            modules/build/intermediates/stripped_native_libs/
           if-no-files-found: ignore
           retention-days: 7

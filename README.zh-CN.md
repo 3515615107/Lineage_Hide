@@ -58,10 +58,11 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
     `default_mode = "vfs"` 写入 `/data/adb/hybrid-mount/config.toml`；
   - 集成内核时建议选择 BakaSU 的 **`main`** 分支，以获得最大兼容性支持；
 - 同时支持 **`arm64-v8a`**（64 位 ARM）与 **`armeabi-v7a`**（32 位 ARM）。
-  安装器按 `$ARCH` 选择对应资源：`arm` 使用 `bin/{curl,jq,yq}_arm` 与
-  `python_arm/` 便携 Python 3.14 运行时，`arm64` 使用
-  `bin/{curl,jq,yq}_arm64` 与 `python_arm64/`；来源与校验值见
-  [module/binary_source.md](module/binary_source.md)；
+  安装器按 `$ARCH` 选择对应资源：`arm` 使用 `local/bin/curl_arm`、`local/bin/jq_arm`、
+  `local/bin/yq_arm`、`local/bin/rename_symbol_arm`、`local/bin/patch_osversion_arm`，`arm64`
+  使用对应的 `*_arm64` 二进制；外部二进制来源与校验值见
+  [modules/local/README.zh-CN.md](modules/local/README.zh-CN.md)，C++ 工具由
+  `assembleRelease` 从 `modules/local/src/*.cpp` 构建；
 - 要求 **Android 15（API 35）及以上**；理论上支持 LineageOS 23.2 及以上版本；
   测试通过：OnePlus 8T，LineageOS 24（Android 17）；
 - **安装器会修改系统文件并配置 VFS**：
@@ -73,21 +74,18 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
     重建为
     `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`，
     并把 `ro.product.product.device` 设为 `ro.lineage.device`；
-  - 使用内置 Python 运行时和 `scripts/rename_symbol.py` 生成
+  - 使用内置 C++ `rename_symbol` 工具生成
     `/system/lib64/libstagefright.so`、`/system/lib/libstagefright.so` 与对应
     `/apex/com.android.media/lib64/libstagefright.so`、
     `/apex/com.android.media/lib/libstagefright.so` 的符号改写副本；
     `post-mount.sh` 通过 Hybrid Mount VFS 规则注册 APEX 副本；
   - 成功改写的库会从 `boot-completed.sh` 的 SUSFS 路径列表中删除，保持可见；
     如果改写失败，则保留该库的 SUSFS path-loop 回退；
-  - 如果存在 `/data/adb/modules/tricky_store/classes.dex`，安装器会用
-    `scripts/patch_osversion.py` 原地把 TEESimulator-RS 的 Tag 705
+  - 如果存在 `/data/adb/modules/tricky_store/classes.dex`，安装器会用内置
+    C++ `patch_osversion` 工具原地把 TEESimulator-RS 的 Tag 705
     `osVersion` 回退值改为 `<Android 大版本>0000`（保留 `classes.dex.orig`
     备份）；
-  - 禁用 `org.lineageos.jelly`，并把系统应用清单导出到模块目录下的
-    `system_packages.txt`；
-- 设备相关的属性 / `build.prop` 示例见
-  [docs/prop_fixed.md](docs/prop_fixed.md)；
+  - 禁用 `org.lineageos.jelly`；
 - 安装模块后如果模块挂载或 `/system/bin/service` / `/system/bin/pm` 路径仍暴露，
   需要安装元模块（MetaModule）：
   <https://kernelsu.org/guide/metamodule.html>；
@@ -195,23 +193,30 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 1. uid 属于应用范围（`>= 10000`）；
 2. 其包名不在系统包清单中。
 
-`customize.sh` 在安装时用 `pm list packages -s` 生成系统包清单
-（`/data/adb/modules/lineage_hide/system_packages.txt`），因此**只有三方应用**
-会被注入；清单生成前（刚安装后的首次开机）有一段硬编码回退保护，覆盖
-SystemUI、Settings、权限控制器、核心 providers、核心服务与 `org.lineageos.*`
-应用。`FORCE_DENYLIST_UNMOUNT` 始终开启。
+系统应用列表与用户排除项保存在模块根目录的 `config.json`：
 
-如需放过某个三方应用，把它的包名临时加进 `system_packages.txt` 即可（重新安装时
-该文件会被重新生成覆盖）。
+- `system_packages`：安装时由 `pm list packages -s` 生成，列表中的包视为系统应用；
+- `exclude_packages`：额外排除、不注入的三方应用包名；
+- `susfs_find_roots`、`susfs_find_patterns`、`susfs_hide_paths`：供
+  `boot-completed.sh` 使用的 SUSFS 路径扫描与隐藏配置。
+
+如果 `config.json` 缺失、无效或 `system_packages` 为空，则使用硬编码回退保护，
+覆盖 SystemUI、Settings、权限控制器、核心 providers、核心服务与
+`org.lineageos.*` 应用。`FORCE_DENYLIST_UNMOUNT` 始终开启。
+
+模块内置 WebUI（`webroot/index.html`），可管理 `config.json` 全部数组、添加
+`exclude_packages`、从 `pm list packages -s` 刷新 `system_packages`、查看
+`lineage_hide` logcat 日志。运行时 `jq` 会直接安装到模块目录中，供
+`boot-completed.sh` 与 WebUI 相关功能使用。
 
 ## 安装与启动集成
 
 持久化的系统文件修改在安装阶段（`customize.sh`）完成：校验 SUSFS / Hybrid Mount
-VFS 与内核配置项、检查更新、卸载旧挂载规则、释放 wrapper / 脚本 / Zygisk 库 /
-Python 运行时、备份 `/system/bin/service` 为 `service.orig`、改写
+VFS 与内核配置项、检查更新、卸载旧挂载规则、释放 wrapper / 工具 / Zygisk 库、
+备份 `/system/bin/service` 为 `service.orig`、改写
 `libstagefright.so`、把模块的 Hybrid Mount 挂载模式设置为 `vfs`、修复四个
-`build.prop`、可选修补 Tricky Store 的 `classes.dex`、禁用
-`org.lineageos.jelly` 并导出 `system_packages.txt`。开机后由
+`build.prop`、可选修补 Tricky Store 的 `classes.dex`、安装 `config.json` /
+WebUI 资源与运行时 `jq`、禁用 `org.lineageos.jelly`。开机后由
 `boot-completed.sh` 处理运行时状态：
 
 1. 覆盖 `pm`：模块内置 `system/bin/pm`，把调用转给 `cmd package`；对应用
@@ -322,30 +327,32 @@ scripts/kernel_patch/selinux_hide_expand.sh --revert /path/to/kernel # 撤销
 上的 Gradle。
 
 ```bash
-./gradlew :module:assembleRelease
+./gradlew :modules:assembleRelease
 bash scripts/package.sh
 ```
 
-`assembleRelease` 从 `module/zygisk/main/cpp`（manifest 位于
-`module/zygisk/main/AndroidManifest.xml`）为 `arm64-v8a` 与 `armeabi-v7a` 构建
-Zygisk 库。`package.sh` 会把整个 `module/` 目录（解引用 `module/docs`、
-`module/scripts` 及文档软链接）连同构建出的 `zygisk/arm64-v8a.so`、
-`zygisk/armeabi-v7a.so` 一起打包进 ZIP，排除 `build.gradle.kts`、生成的构建目录
-（`build/`、`.cxx/`、`.gradle/`）以及仅用于开发的脚本
+`assembleRelease` 从 `modules/zygisk/main/cpp`（manifest 位于
+`modules/zygisk/main/AndroidManifest.xml`）为 `arm64-v8a` 与 `armeabi-v7a` 构建
+Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓库根目录带入的
+`LICENSE`、`README.md`、`README.zh-CN.md`、`changelog.md` 与 `scripts/`，以及
+构建出的 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 以及 C++ 工具
+`local/bin/rename_symbol_{arm,arm64}`、`local/bin/patch_osversion_{arm,arm64}` 一起打包进 ZIP，
+排除 `build.gradle.kts`、生成的构建目录（`build/`、`.cxx/`、`.gradle/`）以及仅用于
+开发的源码/脚本 `modules/local/src/rename_symbol.cpp`、`modules/local/src/patch_osversion.cpp`、
 `scripts/package.sh` 与 `scripts/verify_stealth.sh`。ZIP 中每个文件都会附带同名
 `<file>.sha256`（64 位 SHA-256 十六进制摘要，无换行）；`customize.sh` 在安装时
 从 ZIP 中取出对应校验文件并用 `sha256sum` 逐项校验，缺失或校验失败会中止安装。
-随附二进制来源与校验值见 [module/binary_source.md](module/binary_source.md)。
+随附二进制来源与校验值见 [modules/local/README.zh-CN.md](modules/local/README.zh-CN.md)。
 
 `v*` 标签由 GitHub Actions 构建，发布 `Lineage_Hide.zip` 并把根目录
 `update.json` 同步到 `main`，因此 Magisk/KernelSU 管理器可以从 Release 检查更新。
 
 ## 分阶段验证
 
-1. **模块加载**：三方应用启动后模块根目录的
-   `/data/adb/modules/lineage_hide/lineage_hide.log` 应出现
-   `enabled uid=<uid> process=<进程名>`（hook 日志只写入该文件，不进入
-   logcat）；系统应用（Settings、SystemUI、`org.lineageos.*`）不应出现该行；
+1. **模块加载**：三方应用启动后通过 root 查看 logcat（tag `lineage_hide`）应出现
+   `enabled uid=<uid> process=<进程名>`（hook 日志经 root companion 输出到
+   logcat，不写入模块目录）；系统应用（Settings、SystemUI、`org.lineageos.*`）
+   不应出现该行；
 2. **ServiceManager**：三方应用内枚举服务列表不应出现关键词服务；
    Settings 等系统应用仍能看到；
 3. **资源包**：三方应用内
@@ -409,11 +416,12 @@ Zygisk 库。`package.sh` 会把整个 `module/` 目录（解引用 `module/docs
   `connectCompanion()` 返回后未在回调结束前关闭的 fd 判为模块 FD 泄漏，在
   `zygisksu` 状态中标记 `module(s) with issue` 并自动关闭该 fd。模块因此在
   `preAppSpecialize` 结束前调用 `log_detach()` 关闭日志 socket，日志只记录该回调
-  期间发生的 hook 安装信息；`postAppSpecialize` 之后的运行时日志不会写入文件；
-- **改写 `libstagefright.so` 而不是隐藏它。** 安装器释放内置 Python 3.14 运行时
-  与 `scripts/rename_symbol.py` 原地等长重命名检测特征符号（保持 ELF 布局不变，
-  同步更新 GNU/SysV 哈希表与 bloom filter，替换名每次安装由 `/dev/urandom` 随机
-  生成，保留权限、xattr 与时间戳，未匹配到目标符号时不覆盖原库），并覆盖
+  期间发生的 hook 安装信息；`postAppSpecialize` 之后的运行时日志不会记录；
+- **改写 `libstagefright.so` 而不是隐藏它。** 安装器使用内置 C++ `rename_symbol`
+  工具（源码 `modules/local/src/rename_symbol.cpp`）原地等长重命名检测特征符号（保持 ELF
+  布局不变，同步更新 GNU/SysV 哈希表与 bloom filter，替换名每次安装由
+  `/dev/urandom` 随机生成，保留权限、xattr 与时间戳，未匹配到目标符号时不覆盖
+  原库），并覆盖
   64 位与 32 位的 system 和 APEX 副本；`post-mount.sh` 通过 Hybrid Mount VFS
   规则接管 APEX 副本。库对应用和 SUSFS 保持可见，避免隐藏导致的流媒体与
   Termux:X11 故障；改写失败时保留原始的 SUSFS path-loop 回退；
@@ -426,29 +434,36 @@ Zygisk 库。`package.sh` 会把整个 `module/` 目录（解引用 `module/docs
   uid 执行原始二进制，无法对该 uid 隐藏这个备份；知道路径的检测器可以直接
   调用它。静态 `service list` 路径与输出清洗覆盖常规探针，原始路径只应视为
   残余暴露，而不是秘密。
-- **内置工具离线可用。** `curl`、`jq`、`yq` 与 Python 随模块 ZIP 同时分发
-  `_arm` / `_arm64` 两套资源，安装器按 `$ARCH` 选择对应组合，安装与打补丁不依赖
-  设备端工具；来源与校验值记录在 `module/binary_source.md`。
+- **内置工具离线可用。** `curl`、`jq`、`yq` 以及 C++ 构建工具
+  （`rename_symbol`、`patch_osversion`）随模块 ZIP 同时分发 `_arm` / `_arm64`
+  两套资源，安装器按 `$ARCH` 选择对应组合，安装与打补丁不依赖设备端工具；
+  外部二进制来源与校验值记录在 `modules/local/README.zh-CN.md`。
 - **未打内核补丁时**，native 扫描器仍可能从应用进程观察到 ROM 文件、映射与属性。
 
 ## 目录结构
 
 ```
-module/                      Magisk/KernelSU 模块源码
+modules/                     Magisk/KernelSU 模块源码
   module.prop                模块标识（id=lineage_hide）
+  config.json                WebUI/安装器管理的配置（系统包、排除包、SUSFS 数组）
+  webroot/index.html         模块 WebUI 管理页面
   build.gradle.kts           Gradle 构建；指向 zygisk/main/cpp
   customize.sh               安装脚本（校验、VFS 配置、wrapper、build.prop、stagefright、Tricky Store）
   post-mount.sh              挂载后脚本：通过 Hybrid Mount VFS 注册 APEX libstagefright 副本
   boot-completed.sh          启动完成阶段：属性伪装 + ksu_susfs path/map 注册
   system/bin/pm              pm wrapper（应用输出去特征）
   system/bin/service         service wrapper（OnePlus 8T 静态列表 + 输出去特征）
-  bin/{curl,jq,yq}_{arm,arm64}  安装器使用的 ARM / ARM64 辅助二进制
-  python_arm/                内置便携 Python 3.14 运行时（32 位 ARM）
-  python_arm64/              内置便携 Python 3.14 运行时（64 位 ARM）
+  local/README.md            辅助二进制来源与校验值（英文）
+  local/README.zh-CN.md      辅助二进制来源与校验值（中文）
+  local/bin/{curl,jq,yq}_{arm,arm64}  安装器使用的 ARM / ARM64 外部辅助二进制
+  local/src/
+    rename_symbol.cpp        安装时 ELF 符号改写工具的 C++ 源码（构建为 local/bin/rename_symbol_{arm,arm64}）
+    patch_osversion.cpp      Tricky Store classes.dex osVersion 补丁的 C++ 源码（构建为 local/bin/patch_osversion_{arm,arm64}）
   zygisk/main/
     AndroidManifest.xml      Gradle 模块使用的 manifest
     cpp/                     Zygisk native 代码
-      entry.cpp              注入判定（uid + 系统包清单）与 specialization 入口
+      entry.cpp              注入判定（uid + config.json 包列表）与 specialization 入口
+      config.{h,cpp}         读取 system_packages/exclude_packages 的轻量 config.json 解析器
       binder_hook.{h,cpp}    ServiceManager BinderProxy JNI 钩子与过滤
       service_filter.{h,cpp} 服务名匹配
       service_cache.{h,cpp}  sCache 清理
@@ -456,18 +471,13 @@ module/                      Magisk/KernelSU 模块源码
       feature_filter.{h,cpp} 系统 feature
       broadcast_filter.{h,cpp} 受保护广播
       reflection_filter.{h,cpp} LINEAGE_APK_PATH 反射
-      log.{h,cpp}            日志（经 root companion 写入模块根目录，不进入 logcat）
-  docs -> ../docs            指向仓库 docs 的软链接
-  scripts -> ../scripts      指向仓库 scripts 的软链接
+      log.{h,cpp}            日志（经 root companion 输出到 logcat，tag 为 lineage_hide）
 scripts/
   package.sh                 打包 Lineage_Hide.zip（仅开发用，不打包进 ZIP）
-  rename_symbol.py           安装时 ELF 符号改写工具（兼容 GNU/SysV 哈希表，Python）
-  patch_osversion.py         Tricky Store TEESimulator-RS classes.dex osVersion 补丁
   verify_stealth.sh          ELF 符号与 /proc maps 辅助验证（仅开发用，不打包进 ZIP）
   kernel_patch/
     add_sus_lineage_hide.sh  内核 procfs 路径与 -dirty 后缀清理补丁
     selinux_hide_expand.sh   KernelSU selinux_hide 特权上下文与 setxattr 探针防护
-docs/                        属性修复示例（docs/prop_fixed.md）
 images/                      README 截图（演示、测试结果）
 ```
 
