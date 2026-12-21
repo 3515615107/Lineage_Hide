@@ -4,6 +4,13 @@ MODDIR=${0%/*}
 CONFIG="$MODDIR/config.json"
 JQ="$MODDIR/local/bin/jq"
 
+pm list packages -s | sed 's/^package://' | sort -u |
+    "$JQ" -Rs --slurpfile cfg "$CONFIG" \
+        '. as $raw | $cfg[0] | .system_packages = ($raw | split("\n") | map(select(length > 0)))' \
+        > "$MODDIR/config.json.tmp" &&
+    mv "$MODDIR/config.json.tmp" "$CONFIG"
+rm -f "$MODDIR/config.json.tmp"
+
 check_reset_prop() {
     [ $# -ne 2 ] && return 1
     local NAME=$1

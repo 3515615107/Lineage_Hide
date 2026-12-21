@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Lineage Hide · WebUI</title>
 <style>
@@ -40,6 +40,10 @@
     --md-outline-variant: #CAC4D0;
     --md-inverse-surface: #322F35;
     --md-inverse-on-surface: #F5EFF7;
+    --md-inverse-primary: #D0BCFF;
+    --md-surface-variant: #E7E0EC;
+    --md-background: #FEF7FF;
+    --md-on-background: #1D1B20;
     --md-shadow: #000000;
 
     --shape-xs: 12px;
@@ -55,6 +59,9 @@
     --font-sans: "Roboto", "Noto Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+
+  html[data-theme="light"] { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
 
   @media (prefers-color-scheme: dark) {
     :root {
@@ -87,10 +94,14 @@
       --md-outline-variant: #49454F;
       --md-inverse-surface: #E6E0E9;
       --md-inverse-on-surface: #322F35;
+      --md-inverse-primary: #381E72;
+      --md-surface-variant: #49454F;
+      --md-background: #141218;
+      --md-on-background: #E6E0E9;
     }
   }
 
-  /* Dynamic tonal palette: derive primary roles from system AccentColor when available. */
+  /* Dynamic tonal palette fallback before JS applies the Monet/custom palette. */
   @supports (color: color-mix(in oklab, red, blue)) {
     :root {
       --md-primary: color-mix(in oklab, var(--md-source) 85%, #000);
@@ -135,7 +146,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    padding: 20px 16px 40px;
+    padding: 20px 16px calc(112px + env(safe-area-inset-bottom));
     background: var(--md-surface);
     background:
       radial-gradient(120% 70% at 100% 0%, color-mix(in oklab, var(--md-primary-container) 78%, transparent) 0%, transparent 58%),
@@ -315,6 +326,11 @@
     box-shadow: 0 2px 8px color-mix(in oklab, var(--md-primary) 36%, transparent);
   }
 
+  button.tonal {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
   button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -338,22 +354,6 @@
     background: var(--md-surface-container-highest);
     border-color: var(--md-primary);
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--md-primary) 20%, transparent);
-  }
-
-  .icon-btn {
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-  }
-
-  .icon-btn svg {
-    width: 22px;
-    height: 22px;
-    display: block;
   }
 
   input[type="checkbox"].check {
@@ -474,31 +474,70 @@
     font-size: 12.5px;
   }
 
+  [hidden] { display: none !important; }
+
+  .dialog-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: color-mix(in srgb, var(--md-shadow) 52%, transparent);
+    backdrop-filter: blur(3px);
+  }
+
+  .dialog-card {
+    width: min(100%, 540px);
+    max-height: calc(100vh - 32px);
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    border-radius: var(--shape-xl);
+    background: var(--md-surface-container-high);
+    box-shadow:
+      0 4px 12px color-mix(in oklab, var(--md-shadow) 24%, transparent),
+      0 20px 50px color-mix(in oklab, var(--md-shadow) 28%, transparent);
+    animation: dialog-in var(--motion-expressive) both;
+  }
+
+  .dialog-card h2 {
+    margin-bottom: 4px;
+  }
+
+  .dialog-card input[type="text"] {
+    flex: none;
+    width: 100%;
+    margin-bottom: 10px;
+  }
+
+  .picker-list {
+    max-height: 44vh;
+    overflow-y: auto;
+  }
+
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(16px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
   .count {
     color: var(--md-on-surface-variant);
     font-size: 12px;
     margin-bottom: 8px;
-  }
-
-  .status {
-    min-height: 24px;
-    margin: 0 2px 14px;
-    padding: 10px 16px;
-    border-radius: var(--shape-md);
-    background: var(--md-surface-container-high);
-    color: var(--md-on-surface-variant);
-    font-size: 12.5px;
-    transition: background 200ms ease, color 200ms ease;
-  }
-
-  .status.ok {
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
-  }
-
-  .status.err {
-    background: var(--md-error-container);
-    color: var(--md-on-error-container);
   }
 
   .actions {
@@ -514,6 +553,420 @@
     gap: 12px;
   }
 
+  .panel-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 2px 12px;
+  }
+
+  .panel-actions .count {
+    margin: 0;
+  }
+
+  .panel-actions button {
+    min-height: 38px;
+    padding: 0 18px;
+    font-size: 12.5px;
+  }
+
+  .info-list,
+  .status-list {
+    margin-top: 8px;
+  }
+
+  .info-row {
+    display: grid;
+    grid-template-columns: 98px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    padding: 9px 0;
+    border-top: 1px solid color-mix(in oklab, var(--md-outline-variant) 55%, transparent);
+  }
+
+  .info-row:first-child,
+  .status-row:first-child {
+    border-top: none;
+    padding-top: 2px;
+  }
+
+  .info-label {
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .info-value {
+    font-size: 12.5px;
+    font-weight: 550;
+    word-break: break-word;
+  }
+
+  .info-value.mono {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    word-break: break-all;
+  }
+
+  .status-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 0;
+    border-top: 1px solid color-mix(in oklab, var(--md-outline-variant) 55%, transparent);
+  }
+
+  .status-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .status-title {
+    font-size: 13.5px;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  .status-detail {
+    margin-top: 2px;
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+
+  .badge {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    padding: 4px 10px;
+    border-radius: var(--shape-full);
+    font: 650 11px/1 var(--font-sans);
+    white-space: nowrap;
+    letter-spacing: 0.01em;
+  }
+
+  .badge.pass {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .badge.warn {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+  }
+
+  .badge.fail {
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+  }
+
+  .badge.skip,
+  .badge.info {
+    background: var(--md-surface-container-highest);
+    color: var(--md-on-surface-variant);
+  }
+
+  .sub-details {
+    margin-top: 7px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+    padding: 8px 10px;
+  }
+
+  .sub-details summary {
+    cursor: pointer;
+    color: var(--md-on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 600;
+    list-style: none;
+    user-select: none;
+  }
+
+  .sub-details summary::-webkit-details-marker { display: none; }
+
+  .sub-details summary::before {
+    content: "›";
+    display: inline-block;
+    margin-right: 6px;
+    transition: transform 180ms ease;
+  }
+
+  .sub-details[open] summary::before {
+    transform: rotate(90deg);
+  }
+
+  .sub-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding-top: 7px;
+    margin-top: 7px;
+    border-top: 1px solid color-mix(in oklab, var(--md-outline-variant) 45%, transparent);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .sub-mark {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 50%;
+    font: 700 11px/1 var(--font-sans);
+  }
+
+  .sub-mark.pass {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .sub-mark.warn {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+  }
+
+  .sub-mark.fail {
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+  }
+
+  .sub-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--md-on-surface);
+    word-break: break-word;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 12px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: var(--shape-full);
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    font: 600 11px/1.2 var(--font-mono);
+    letter-spacing: 0.01em;
+  }
+
+  .chip.primary {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .check-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 10px 0 2px;
+  }
+
+  .theme-group {
+    margin-top: 16px;
+  }
+
+  .theme-group:first-of-type {
+    margin-top: 8px;
+  }
+
+  .theme-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 9px;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .seg-btn {
+    min-height: 38px;
+    padding: 0 16px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+    box-shadow: none;
+  }
+
+  .seg-btn.active {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    box-shadow: 0 1px 3px color-mix(in oklab, var(--md-shadow) 16%, transparent);
+  }
+
+  .seed-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  input[type="color"] {
+    flex: 0 0 auto;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch {
+    border: 2px solid var(--md-outline-variant);
+    border-radius: 50%;
+  }
+
+  input[type="text"].seed-hex {
+    flex: 0 1 126px;
+    min-height: 44px;
+    text-align: center;
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 12px;
+  }
+
+  .swatch {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--md-shadow) 24%, transparent);
+  }
+
+  .swatch.active {
+    border-color: var(--md-surface);
+    box-shadow:
+      0 0 0 2px var(--md-primary),
+      inset 0 0 0 1px color-mix(in oklab, var(--md-shadow) 20%, transparent);
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--md-primary);
+    min-height: 32px;
+  }
+
+  .palette-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 9px;
+    margin-top: 10px;
+  }
+
+  .palette-chip {
+    overflow: hidden;
+    border-radius: var(--shape-md);
+    border: 1px solid color-mix(in oklab, var(--md-outline-variant) 70%, transparent);
+    background: var(--md-surface-container-high);
+  }
+
+  .palette-color {
+    height: 42px;
+    border-bottom: 1px solid color-mix(in oklab, var(--md-outline-variant) 55%, transparent);
+  }
+
+  .palette-name {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 8px;
+    color: var(--md-on-surface-variant);
+    font: 600 10px/1.3 var(--font-mono);
+  }
+
+  .palette-name span:last-child {
+    opacity: 0.72;
+  }
+
+  .bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    padding: 0 12px calc(10px + env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+
+  .nav-inner {
+    pointer-events: auto;
+    max-width: 560px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px;
+    border-radius: 30px;
+    background: color-mix(in oklab, var(--md-surface-container-high) 88%, transparent);
+    border: 1px solid color-mix(in oklab, var(--md-outline-variant) 55%, transparent);
+    box-shadow:
+      0 4px 14px color-mix(in oklab, var(--md-shadow) 18%, transparent),
+      0 16px 42px color-mix(in oklab, var(--md-shadow) 16%, transparent);
+    backdrop-filter: blur(18px) saturate(1.15);
+  }
+
+  .nav-btn {
+    min-height: 56px;
+    padding: 6px 4px;
+    border-radius: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    box-shadow: none;
+    font: 650 11px/1.1 var(--font-sans);
+    letter-spacing: 0.01em;
+  }
+
+  .nav-btn svg {
+    width: 22px;
+    height: 22px;
+    display: block;
+  }
+
+  .nav-btn.active {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .nav-btn:hover::after { opacity: 0.06; }
+
   @keyframes rise {
     from {
       opacity: 0;
@@ -526,12 +979,13 @@
   }
 
   @media (max-width: 680px) {
-    body { padding: 16px 12px 32px; }
+    body { padding: 16px 12px calc(108px + env(safe-area-inset-bottom)); }
     .card { padding: 18px; border-radius: var(--shape-2xl); }
     .grid2 { grid-template-columns: 1fr; }
     header { align-items: flex-start; padding-bottom: 16px; }
     header .row { width: 100%; }
     header .row button { flex: 1 1 auto; }
+    .info-row { grid-template-columns: 88px minmax(0, 1fr); }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -547,65 +1001,189 @@
 <div class="wrap">
   <header>
     <h1>Lineage Hide</h1>
-    <div class="row">
-      <button id="reload-btn" class="icon-btn" title="重新载入" aria-label="重新载入">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-      </button>
-      <button id="save-btn" class="icon-btn primary" title="保存配置" aria-label="保存配置">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
-      </button>
-    </div>
   </header>
 
-  <div id="status" class="status">正在连接模块 WebUI...</div>
-
-  <div class="card">
-    <h2>系统应用列表</h2>
-    <p class="hint">安装时自动生成，也可以从系统刷新列表；取消勾选后保存即可从列表移除。</p>
-    <div class="actions">
-      <button id="refresh-system-btn">从系统刷新列表</button>
-    </div>
-    <div class="count" id="system-count"></div>
-    <div id="system-list" class="app-list"></div>
-  </div>
-
-  <div class="card">
-    <h2>排除的三方应用</h2>
-    <p class="hint">添加后这些三方应用不会被注入；不存在的包名也可以预先填写，每行一个。</p>
-    <div class="row" style="margin-bottom:10px">
-      <input id="exclude-input" type="text" placeholder="例如 com.example.app" autocomplete="off" spellcheck="false">
-      <button id="exclude-add-btn">添加排除</button>
-    </div>
-    <div class="count" id="exclude-count"></div>
-    <textarea id="exclude_packages" spellcheck="false" placeholder="每行一个包名"></textarea>
-  </div>
-
-  <div class="card">
-    <h2>SUSFS 路径扫描</h2>
-    <p class="hint">boot-completed.sh 会读取这些配置并按文件名通配符扫描注册 sus_path_loop。</p>
-    <div class="grid2">
-      <div>
-        <div class="count" id="roots-count"></div>
-        <textarea id="susfs_find_roots" spellcheck="false" placeholder="每行一个根目录"></textarea>
+  <main>
+    <section id="panel-overview" class="tab-panel">
+      <div class="panel-actions">
+        <span class="count" id="overview-updated"></span>
+        <button id="overview-refresh-btn" class="tonal">刷新概览</button>
       </div>
-      <div>
-        <div class="count" id="patterns-count"></div>
-        <textarea id="susfs_find_patterns" spellcheck="false" placeholder="每行一个通配符，例如 *lineage*"></textarea>
+
+      <div class="card">
+        <h2>系统信息</h2>
+        <div id="overview-system" class="info-list">
+          <div class="empty-state">正在读取系统信息...</div>
+        </div>
       </div>
+
+      <div class="card">
+        <h2>安装结果与实现</h2>
+        <p class="hint">安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和命令劫持结果。</p>
+        <div id="overview-status" class="status-list">
+          <div class="empty-state">正在检查安装结果...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>SUSFS 信息</h2>
+        <div id="overview-susfs" class="info-list">
+          <div class="empty-state">正在读取 SUSFS 信息...</div>
+        </div>
+        <div id="overview-susfs-features" class="chip-list"></div>
+      </div>
+    </section>
+
+    <section id="panel-config" class="tab-panel" hidden>
+      <div class="card">
+        <h2>排除的三方应用</h2>
+        <p class="hint">点击按钮选择要排除的三方应用；取消勾选后离开页面自动保存。</p>
+        <div class="actions">
+          <button id="open-picker-btn" class="primary">添加排除应用</button>
+        </div>
+        <div class="count" id="exclude-count"></div>
+        <div id="exclude-list" class="app-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>SUSFS 路径扫描</h2>
+        <p class="hint">开机脚本会读取这些配置并按文件名通配符扫描注册 sus_path_loop。</p>
+        <div class="grid2">
+          <div>
+            <div class="count" id="roots-count"></div>
+            <textarea id="susfs_find_roots" spellcheck="false" placeholder="每行一个根目录"></textarea>
+          </div>
+          <div>
+            <div class="count" id="patterns-count"></div>
+            <textarea id="susfs_find_patterns" spellcheck="false" placeholder="每行一个通配符，例如 *lineage*"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>SUSFS 隐藏路径</h2>
+        <p class="hint">开机脚本会直接对这些路径注册 sus_path_loop。</p>
+        <div class="count" id="hide-count"></div>
+        <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
+      </div>
+    </section>
+
+    <section id="panel-logs" class="tab-panel" hidden>
+      <div class="card">
+        <h2>开机规则复查</h2>
+        <p class="hint">检查当前状态是否符合 boot-completed.sh 的开机规则；只读取状态，不会修改系统或重复执行脚本。</p>
+        <div class="panel-actions">
+          <span class="count" id="boot-checks-updated"></span>
+          <button id="boot-recheck-btn" class="tonal">复查</button>
+        </div>
+        <div id="boot-summary" class="check-summary"></div>
+        <div id="boot-checks" class="status-list">
+          <div class="empty-state">打开日志页后开始复查...</div>
+        </div>
+      </div>
+
+      <div class="card logs-card">
+        <h2>模块日志</h2>
+        <div class="count" id="logs-count" style="margin:0 0 8px"></div>
+        <textarea id="logs" class="logs" readonly spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <section id="panel-theme" class="tab-panel" hidden>
+      <div class="card">
+        <h2>外观与取色</h2>
+        <p class="hint">主题设置保存在本机 WebView 中；自定义种子颜色会实时生成整套 Material 调色板。</p>
+
+        <div class="theme-group">
+          <div class="theme-label">外观模式</div>
+          <div id="theme-mode-group" class="segmented" role="radiogroup" aria-label="外观模式">
+            <button class="seg-btn" data-theme-mode="system">跟随系统</button>
+            <button class="seg-btn" data-theme-mode="light">浅色</button>
+            <button class="seg-btn" data-theme-mode="dark">深色</button>
+          </div>
+        </div>
+
+        <div class="theme-group">
+          <div class="theme-label">取色来源</div>
+          <div id="theme-source-group" class="segmented" role="radiogroup" aria-label="取色来源">
+            <button class="seg-btn" data-theme-source="system">系统 Monet</button>
+            <button class="seg-btn" data-theme-source="custom">自定义颜色</button>
+          </div>
+          <p class="hint" id="monet-status" style="margin:9px 0 0"></p>
+        </div>
+
+        <div class="theme-group">
+          <div class="theme-label">种子颜色</div>
+          <div class="seed-row">
+            <input type="color" id="theme-seed-picker" value="#6750A4" aria-label="选择种子颜色">
+            <input type="text" id="theme-seed-hex" class="seed-hex" maxlength="7" value="#6750A4" autocomplete="off" spellcheck="false" aria-label="种子颜色十六进制">
+          </div>
+          <div id="theme-swatches" class="swatches"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>对比度与圆角</h2>
+        <div class="theme-group">
+          <div class="theme-label">对比度</div>
+          <div id="theme-contrast-group" class="segmented" role="radiogroup" aria-label="对比度">
+            <button class="seg-btn" data-theme-contrast="standard">标准</button>
+            <button class="seg-btn" data-theme-contrast="medium">中</button>
+            <button class="seg-btn" data-theme-contrast="high">高</button>
+          </div>
+        </div>
+
+        <div class="theme-group">
+          <div class="theme-label">圆角缩放 <span id="theme-shape-value">100%</span></div>
+          <input type="range" id="theme-shape-range" min="0.75" max="1.25" step="0.05" value="1">
+        </div>
+
+        <div class="actions" style="margin-bottom:0">
+          <button id="theme-reset-btn">恢复默认主题</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>调色板预览</h2>
+        <p class="hint">当前外观下主要色彩角色（含系统 Monet / 自定义种子 / 对比度调整后的结果）。</p>
+        <div id="theme-palette" class="palette-grid"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="主导航">
+  <div class="nav-inner">
+    <button class="nav-btn active" data-tab="overview" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 13h6V4H4v9zm0 7h6v-5H4v5zm10 0h6v-9h-6v9zm0-16v5h6V4h-6z"/></svg>
+      <span>概览</span>
+    </button>
+    <button class="nav-btn" data-tab="config">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .05-.94 7.07 7.07 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.2 7.2 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58A7.07 7.07 0 0 0 4.8 12c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.58-.24 1.12-.56 1.62-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+      <span>配置</span>
+    </button>
+    <button class="nav-btn" data-tab="logs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm4 3v2h8V8H8zm0 4v2h8v-2H8zm0 4v2h5v-2H8z"/></svg>
+      <span>日志</span>
+    </button>
+    <button class="nav-btn" data-tab="theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.53-.21-1.01-.55-1.36-.33-.34-.53-.78-.53-1.27 0-1.1.9-2 2-2h2.37c1.6 0 2.9-1.3 2.9-2.9C20.19 7.01 16.53 3 12 3zm-4.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
+      <span>主题</span>
+    </button>
+  </div>
+</nav>
+
+<div id="picker-overlay" class="dialog-scrim" hidden>
+  <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <h2 id="picker-title">选择三方应用</h2>
+    <p class="hint">勾选要排除的三方应用，确认后将加入排除列表。</p>
+    <input id="picker-search" type="text" placeholder="搜索包名或应用名" autocomplete="off" spellcheck="false">
+    <div class="count" id="picker-count"></div>
+    <div id="picker-list" class="app-list picker-list"></div>
+    <div class="dialog-actions">
+      <button id="picker-cancel-btn">取消</button>
+      <button id="picker-confirm-btn" class="primary">添加</button>
     </div>
-  </div>
-
-  <div class="card">
-    <h2>SUSFS 隐藏路径</h2>
-    <p class="hint">boot-completed.sh 会直接对这些路径注册 sus_path_loop。</p>
-    <div class="count" id="hide-count"></div>
-    <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
-  </div>
-
-  <div class="card logs-card">
-    <h2>模块日志</h2>
-    <div class="count" id="logs-count" style="margin:0 0 8px"></div>
-    <textarea id="logs" class="logs" readonly spellcheck="false"></textarea>
   </div>
 </div>
 
@@ -613,20 +1191,84 @@
 (() => {
   const MODDIR = '/data/adb/modules/lineage_hide';
   const CONFIG_PATH = MODDIR + '/config.json';
-  const KEYS = [
-    'system_packages',
-    'exclude_packages',
+  const EDITABLE_KEYS = [
     'susfs_find_roots',
     'susfs_find_patterns',
     'susfs_hide_paths'
   ];
   const COUNT_IDS = {
-    system_packages: 'system-count',
     exclude_packages: 'exclude-count',
     susfs_find_roots: 'roots-count',
     susfs_find_patterns: 'patterns-count',
     susfs_hide_paths: 'hide-count'
   };
+  const MONET_VARS = {
+    '--md-primary': 'primary',
+    '--md-on-primary': 'on_primary',
+    '--md-primary-container': 'primary_container',
+    '--md-on-primary-container': 'on_primary_container',
+    '--md-secondary': 'secondary',
+    '--md-on-secondary': 'on_secondary',
+    '--md-secondary-container': 'secondary_container',
+    '--md-on-secondary-container': 'on_secondary_container',
+    '--md-tertiary': 'tertiary',
+    '--md-on-tertiary': 'on_tertiary',
+    '--md-tertiary-container': 'tertiary_container',
+    '--md-on-tertiary-container': 'on_tertiary_container',
+    '--md-error': 'error',
+    '--md-on-error': 'on_error',
+    '--md-error-container': 'error_container',
+    '--md-on-error-container': 'on_error_container',
+    '--md-surface': 'surface',
+    '--md-surface-bright': 'surface_bright',
+    '--md-surface-container-lowest': 'surface_container_lowest',
+    '--md-surface-container-low': 'surface_container_low',
+    '--md-surface-container': 'surface_container',
+    '--md-surface-container-high': 'surface_container_high',
+    '--md-surface-container-highest': 'surface_container_highest',
+    '--md-on-surface': 'on_surface',
+    '--md-on-surface-variant': 'on_surface_variant',
+    '--md-outline': 'outline',
+    '--md-outline-variant': 'outline_variant',
+    '--md-inverse-surface': 'inverse_surface',
+    '--md-inverse-on-surface': 'inverse_on_surface',
+    '--md-inverse-primary': 'inverse_primary',
+    '--md-surface-variant': 'surface_variant',
+    '--md-background': 'background',
+    '--md-on-background': 'on_background',
+    '--md-shadow': 'shadow'
+  };
+
+  const THEME_KEY = 'lineage_hide.theme.v1';
+  const DEFAULT_THEME = {
+    mode: 'system',
+    source: 'system',
+    seed: '#6750A4',
+    contrast: 'standard',
+    shape: 1
+  };
+  const SEED_PRESETS = [
+    '#6750A4',
+    '#0B57D0',
+    '#006A6A',
+    '#4C662B',
+    '#7D5260',
+    '#8B5000',
+    '#B3261E',
+    '#5F6368'
+  ];
+  const PALETTE_PREVIEW = [
+    ['Primary', 'primary'],
+    ['On Primary', 'on_primary'],
+    ['Primary Container', 'primary_container'],
+    ['Secondary', 'secondary'],
+    ['Tertiary', 'tertiary'],
+    ['Error', 'error'],
+    ['Surface', 'surface'],
+    ['Surface Container', 'surface_container'],
+    ['Outline', 'outline']
+  ];
+
   let state = {
     config: {
       system_packages: [],
@@ -636,51 +1278,89 @@
       susfs_hide_paths: []
     },
     busy: false,
-    systemEntries: [],
-    systemSelected: new Set(),
-    logsBusy: false
+    loaded: false,
+    excludeEntries: [],
+    excludeSelected: new Set(),
+    pickerPackages: [],
+    pickerSelected: new Set(),
+    pickerLabels: {},
+    logsBusy: false,
+    logLines: [],
+    logText: '',
+    logAtBottom: true,
+    leaveSaveBusy: false,
+    overviewBusy: false,
+    overviewLoaded: false,
+    bootBusy: false,
+    bootLoaded: false
   };
+  let theme = loadThemeSettings();
+  let monetColors = { light: {}, dark: {} };
+  let monetLoaded = false;
+  let systemAccent = '';
 
   const $ = (id) => document.getElementById(id);
 
-  function setStatus(text, kind) {
-    const el = $('status');
-    el.textContent = text;
-    el.className = 'status' + (kind ? ' ' + kind : '');
+  function h(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text != null) el.textContent = text;
+    return el;
   }
 
-  function applySystemAccent() {
+  function clear(el) {
+    if (el) el.textContent = '';
+  }
+
+  function notifyError(err) {
+    const message = err && err.message ? err.message : String(err);
+    console.error(message);
     try {
-      const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;color:AccentColor';
-      document.body.appendChild(probe);
-      const color = getComputedStyle(probe).color;
-      probe.remove();
-      if (color && color !== 'rgb(0, 0, 0)' && color !== 'rgb(255, 255, 255)') {
-        document.documentElement.style.setProperty('--md-source', color);
+      if (window.ksu && typeof window.ksu.toast === 'function') {
+        window.ksu.toast(message);
       }
     } catch (_) {}
   }
 
-  function ksuExec(command) {
+  function formatTime(date) {
+    try {
+      return date.toLocaleTimeString('zh-CN', { hour12: false });
+    } catch (_) {
+      return date.toTimeString().slice(0, 8);
+    }
+  }
+
+  function ksuExec(command, timeoutMs) {
     return new Promise((resolve, reject) => {
       if (!window.ksu || typeof window.ksu.exec !== 'function') {
         reject(new Error('未检测到 KernelSU/BakaSU WebUI 桥接（window.ksu.exec）'));
         return;
       }
       const name = '__lh_cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-      window[name] = (errno, stdout, stderr) => {
+      let timer = 0;
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        timer = 0;
         try { delete window[name]; } catch (_) {}
+      };
+      window[name] = (errno, stdout, stderr) => {
+        cleanup();
         resolve({
           errno: Number(errno) || 0,
           stdout: stdout == null ? '' : String(stdout),
           stderr: stderr == null ? '' : String(stderr)
         });
       };
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('命令执行超时'));
+        }, timeoutMs);
+      }
       try {
         window.ksu.exec(command, '{}', name);
       } catch (err) {
-        try { delete window[name]; } catch (_) {}
+        cleanup();
         reject(err);
       }
     });
@@ -713,6 +1393,438 @@
     return uniqueLines(value.filter((v) => typeof v === 'string').join('\n'));
   }
 
+  function clamp01(v) {
+    return Math.min(1, Math.max(0, v));
+  }
+
+  function clampTone(v) {
+    return Math.min(100, Math.max(0, v));
+  }
+
+  function normalizeHex(value) {
+    const str = String(value || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(str)) return str.toUpperCase();
+    if (/^[0-9a-fA-F]{6}$/.test(str)) return ('#' + str).toUpperCase();
+    return '';
+  }
+
+  function cssColorToHex(value) {
+    const str = String(value || '').trim();
+    const hex = normalizeHex(str);
+    if (hex) return hex;
+    const match = str.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+    if (!match) return '';
+    const toHex = (n) => Math.min(255, Math.max(0, Number(n) || 0)).toString(16).padStart(2, '0');
+    return ('#' + toHex(match[1]) + toHex(match[2]) + toHex(match[3])).toUpperCase();
+  }
+
+  function hexToRgb(hex) {
+    const normalized = normalizeHex(hex) || '#6750A4';
+    return [
+      parseInt(normalized.slice(1, 3), 16) / 255,
+      parseInt(normalized.slice(3, 5), 16) / 255,
+      parseInt(normalized.slice(5, 7), 16) / 255
+    ];
+  }
+
+  function rgbToHex(r, g, b) {
+    const toHex = (v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0');
+    return ('#' + toHex(r) + toHex(g) + toHex(b)).toUpperCase();
+  }
+
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function linearToSrgb(c) {
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  }
+
+  function hexToOklch(hex) {
+    const [r, g, b] = hexToRgb(hex).map(srgbToLinear);
+    const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+    const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+    const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+    const l_ = Math.cbrt(l);
+    const m_ = Math.cbrt(m);
+    const s_ = Math.cbrt(s);
+    const L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+    const a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+    const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+    const C = Math.hypot(a, bb);
+    let H = Math.atan2(bb, a) * 180 / Math.PI;
+    if (H < 0) H += 360;
+    return { L, C, H };
+  }
+
+  function oklchToHex(L, C, H) {
+    const rad = H * Math.PI / 180;
+    const a = C * Math.cos(rad);
+    const bb = C * Math.sin(rad);
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * bb;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * bb;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * bb;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return rgbToHex(linearToSrgb(clamp01(lr)), linearToSrgb(clamp01(lg)), linearToSrgb(clamp01(lb)));
+  }
+
+  function loadThemeSettings() {
+    const next = Object.assign({}, DEFAULT_THEME);
+    try {
+      const stored = JSON.parse(localStorage.getItem(THEME_KEY) || 'null');
+      if (stored && typeof stored === 'object') {
+        if (['system', 'light', 'dark'].includes(stored.mode)) next.mode = stored.mode;
+        if (['system', 'custom'].includes(stored.source)) next.source = stored.source;
+        if (['standard', 'medium', 'high'].includes(stored.contrast)) next.contrast = stored.contrast;
+        const seed = normalizeHex(stored.seed);
+        if (seed) next.seed = seed;
+        const shape = Number(stored.shape);
+        if (Number.isFinite(shape)) next.shape = Math.min(1.25, Math.max(0.75, shape));
+      }
+    } catch (_) {}
+    return next;
+  }
+
+  function saveThemeSettings() {
+    try {
+      localStorage.setItem(THEME_KEY, JSON.stringify(theme));
+    } catch (_) {}
+  }
+
+  function generatePalette(seedHex, dark, contrast) {
+    const seed = hexToOklch(seedHex || DEFAULT_THEME.seed);
+    const seedC = Math.max(seed.C, 0.035);
+    const k = contrast === 'high' ? 2 : contrast === 'medium' ? 1 : 0;
+    const palettes = {
+      primary: { H: seed.H, C: Math.min(0.19, Math.max(0.06, seedC)) },
+      secondary: { H: seed.H, C: Math.min(0.065, Math.max(0.018, seedC * 0.35)) },
+      tertiary: { H: (seed.H + 60) % 360, C: Math.min(0.13, Math.max(0.03, seedC * 0.65)) },
+      neutral: { H: seed.H, C: Math.min(0.014, Math.max(0.004, seedC * 0.10)) },
+      neutralVariant: { H: seed.H, C: Math.min(0.032, Math.max(0.008, seedC * 0.20)) },
+      error: { H: 27.5, C: 0.19 }
+    };
+    const tone = (name, value) => {
+      const pal = palettes[name];
+      const t = clampTone(value);
+      const rolloff = Math.max(0.16, Math.min(1, (t + 4) / 24, (104 - t) / 24));
+      return oklchToHex(clamp01(t / 100), pal.C * rolloff, pal.H);
+    };
+    const light = !dark;
+    const accentTone = light ? 40 - 7 * k : 80 + 7 * k;
+    const onAccentTone = light ? 100 : 20 - 2 * k;
+    const containerTone = light ? 90 + 4 * k : 30 - 5 * k;
+    const onContainerTone = light ? 10 - 5 * k : 90 + 5 * k;
+    const onSurfaceTone = light ? 10 - 5 * k : 90 + 5 * k;
+    const onSurfaceVariantTone = light ? 30 - 9 * k : 80 + 9 * k;
+    const outlineTone = light ? 50 - 10 * k : 60 + 10 * k;
+    const outlineVariantTone = light ? 80 - 10 * k : 30 + 10 * k;
+    const surfaceTone = light ? 98 : 6;
+    const surfaceBrightTone = light ? 98 : 24;
+    const surfaceLowestTone = light ? 100 : 4;
+    const surfaceLowTone = light ? 96 : 10;
+    const surfaceContainerTone = light ? 94 : 12;
+    const surfaceHighTone = light ? 92 : 17;
+    const surfaceHighestTone = light ? 90 : 22;
+    const surfaceVariantTone = light ? 90 : 30;
+    const inverseSurfaceTone = light ? 20 : 90;
+    const inverseOnSurfaceTone = light ? 95 : 20;
+    const inversePrimaryTone = light ? 80 : 40;
+
+    return {
+      primary: tone('primary', accentTone),
+      on_primary: tone('primary', onAccentTone),
+      primary_container: tone('primary', containerTone),
+      on_primary_container: tone('primary', onContainerTone),
+      secondary: tone('secondary', accentTone),
+      on_secondary: tone('secondary', onAccentTone),
+      secondary_container: tone('secondary', containerTone),
+      on_secondary_container: tone('secondary', onContainerTone),
+      tertiary: tone('tertiary', accentTone),
+      on_tertiary: tone('tertiary', onAccentTone),
+      tertiary_container: tone('tertiary', containerTone),
+      on_tertiary_container: tone('tertiary', onContainerTone),
+      error: tone('error', accentTone),
+      on_error: tone('error', onAccentTone),
+      error_container: tone('error', containerTone),
+      on_error_container: tone('error', onContainerTone),
+      background: tone('neutral', surfaceTone),
+      on_background: tone('neutral', onSurfaceTone),
+      surface: tone('neutral', surfaceTone),
+      surface_bright: tone('neutral', surfaceBrightTone),
+      surface_container_lowest: tone('neutral', surfaceLowestTone),
+      surface_container_low: tone('neutral', surfaceLowTone),
+      surface_container: tone('neutral', surfaceContainerTone),
+      surface_container_high: tone('neutral', surfaceHighTone),
+      surface_container_highest: tone('neutral', surfaceHighestTone),
+      surface_variant: tone('neutralVariant', surfaceVariantTone),
+      on_surface: tone('neutral', onSurfaceTone),
+      on_surface_variant: tone('neutralVariant', onSurfaceVariantTone),
+      outline: tone('neutralVariant', outlineTone),
+      outline_variant: tone('neutralVariant', outlineVariantTone),
+      inverse_surface: tone('neutral', inverseSurfaceTone),
+      inverse_on_surface: tone('neutral', inverseOnSurfaceTone),
+      inverse_primary: tone('primary', inversePrimaryTone),
+      shadow: '#000000'
+    };
+  }
+
+  function applyContrastToSystemPalette(palette, dark, contrast) {
+    if (contrast === 'standard') return palette;
+    const delta = contrast === 'high' ? 0.14 : 0.07;
+    const accent = new Set(['primary', 'secondary', 'tertiary', 'error', 'inverse_primary']);
+    const onAccent = new Set(['on_primary', 'on_secondary', 'on_tertiary', 'on_error']);
+    const container = new Set(['primary_container', 'secondary_container', 'tertiary_container', 'error_container']);
+    const onContainer = new Set(['on_primary_container', 'on_secondary_container', 'on_tertiary_container', 'on_error_container']);
+    const onSurface = new Set(['on_surface', 'on_surface_variant', 'on_background']);
+    const outline = new Set(['outline', 'outline_variant']);
+    const next = {};
+    for (const [key, value] of Object.entries(palette)) {
+      const hex = normalizeHex(value);
+      if (!hex) {
+        next[key] = value;
+        continue;
+      }
+      if (!accent.has(key) && !onAccent.has(key) && !container.has(key) && !onContainer.has(key)
+        && !onSurface.has(key) && !outline.has(key)) {
+        next[key] = hex;
+        continue;
+      }
+      const color = hexToOklch(hex);
+      let shift = 0;
+      if (accent.has(key)) shift = dark ? delta : -delta;
+      else if (onAccent.has(key)) shift = dark ? -delta * 0.8 : delta * 0.8;
+      else if (container.has(key)) shift = dark ? -delta * 0.7 : delta * 0.6;
+      else if (onContainer.has(key)) shift = dark ? delta : -delta * 0.8;
+      else if (onSurface.has(key)) shift = dark ? delta : -delta;
+      else if (outline.has(key)) shift = dark ? delta * 0.9 : -delta * 0.9;
+      const L = Math.min(0.98, Math.max(0.02, color.L + shift));
+      const C = accent.has(key) ? Math.min(0.22, color.C * 1.06) : color.C;
+      next[key] = oklchToHex(L, C, color.H);
+    }
+    return next;
+  }
+
+  function buildPalette(dark) {
+    if (theme.source === 'system' && monetLoaded) {
+      const source = dark ? monetColors.dark : monetColors.light;
+      const fallback = generatePalette(systemAccent || theme.seed, dark, 'standard');
+      const palette = {};
+      for (const token of Object.values(MONET_VARS)) {
+        const value = normalizeHex(source[token]) || fallback[token];
+        if (value) palette[token] = value;
+      }
+      return applyContrastToSystemPalette(palette, dark, theme.contrast);
+    }
+    const seed = theme.source === 'system' ? (systemAccent || theme.seed) : theme.seed;
+    return generatePalette(seed, dark, theme.contrast);
+  }
+
+  function applyShape(shape) {
+    const factor = Number(shape) || 1;
+    const shapes = {
+      '--shape-xs': 12,
+      '--shape-sm': 16,
+      '--shape-md': 20,
+      '--shape-lg': 24,
+      '--shape-xl': 28,
+      '--shape-2xl': 36
+    };
+    const root = document.documentElement;
+    for (const [name, value] of Object.entries(shapes)) {
+      root.style.setProperty(name, Math.round(value * factor) + 'px');
+    }
+  }
+
+  function applyTheme() {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const dark = theme.mode === 'dark' || (theme.mode === 'system' && prefersDark);
+    const root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    const palette = buildPalette(dark);
+    for (const [cssVar, token] of Object.entries(MONET_VARS)) {
+      const value = palette[token];
+      if (value) root.style.setProperty(cssVar, value);
+    }
+    root.style.setProperty('--md-source', theme.source === 'custom' ? theme.seed : (systemAccent || theme.seed));
+    applyShape(theme.shape);
+    renderPalettePreview(palette);
+    syncThemeControls();
+  }
+
+  function renderPalettePreview(palette) {
+    const box = $('theme-palette');
+    if (!box) return;
+    clear(box);
+    for (const [label, token] of PALETTE_PREVIEW) {
+      const value = palette[token] || '';
+      const chip = h('div', 'palette-chip');
+      const color = h('div', 'palette-color');
+      color.style.background = value || 'transparent';
+      const name = h('div', 'palette-name');
+      name.append(h('span', null, label), h('span', null, value.replace('#', '') || '—'));
+      chip.append(color, name);
+      box.appendChild(chip);
+    }
+  }
+
+  function renderThemeSwatches() {
+    const box = $('theme-swatches');
+    if (!box) return;
+    clear(box);
+    for (const color of SEED_PRESETS) {
+      const btn = h('button', 'swatch');
+      btn.type = 'button';
+      btn.style.background = color;
+      btn.title = color;
+      btn.setAttribute('aria-label', '使用种子颜色 ' + color);
+      btn.dataset.seed = color;
+      box.appendChild(btn);
+    }
+  }
+
+  function syncThemeControls() {
+    document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+      const active = btn.dataset.themeMode === theme.mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-theme-source]').forEach((btn) => {
+      const active = btn.dataset.themeSource === theme.source;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-theme-contrast]').forEach((btn) => {
+      const active = btn.dataset.themeContrast === theme.contrast;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('#theme-swatches .swatch').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.seed === theme.seed);
+    });
+    const hex = $('theme-seed-hex');
+    if (hex && document.activeElement !== hex) hex.value = theme.seed;
+    const picker = $('theme-seed-picker');
+    if (picker && picker.value.toUpperCase() !== theme.seed) picker.value = theme.seed.toLowerCase();
+    const range = $('theme-shape-range');
+    if (range) range.value = String(theme.shape);
+    const shapeLabel = $('theme-shape-value');
+    if (shapeLabel) shapeLabel.textContent = Math.round(theme.shape * 100) + '%';
+    const status = $('monet-status');
+    if (status) {
+      if (theme.source === 'system') {
+        status.textContent = monetLoaded
+          ? '已读取系统动态调色板（Monet），外观跟随当前系统取色。'
+          : '系统动态调色板不可用或读取中，当前使用备用颜色。';
+      } else {
+        status.textContent = '使用自定义种子颜色 ' + theme.seed + ' 生成调色板。';
+      }
+    }
+  }
+
+  function bindThemeEvents() {
+    document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        theme.mode = btn.dataset.themeMode;
+        saveThemeSettings();
+        applyTheme();
+      });
+    });
+    document.querySelectorAll('[data-theme-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        theme.source = btn.dataset.themeSource;
+        saveThemeSettings();
+        applyTheme();
+      });
+    });
+    document.querySelectorAll('[data-theme-contrast]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        theme.contrast = btn.dataset.themeContrast;
+        saveThemeSettings();
+        applyTheme();
+      });
+    });
+    $('theme-seed-picker').addEventListener('input', (ev) => {
+      const seed = normalizeHex(ev.target.value);
+      if (!seed) return;
+      theme.seed = seed;
+      theme.source = 'custom';
+      saveThemeSettings();
+      applyTheme();
+    });
+    $('theme-seed-hex').addEventListener('input', (ev) => {
+      const seed = normalizeHex(ev.target.value);
+      if (!seed) return;
+      theme.seed = seed;
+      theme.source = 'custom';
+      saveThemeSettings();
+      applyTheme();
+    });
+    $('theme-seed-hex').addEventListener('blur', (ev) => {
+      ev.target.value = theme.seed;
+    });
+    $('theme-seed-hex').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') ev.target.blur();
+    });
+    $('theme-swatches').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-seed]');
+      if (!btn) return;
+      theme.seed = btn.dataset.seed;
+      theme.source = 'custom';
+      saveThemeSettings();
+      applyTheme();
+    });
+    $('theme-shape-range').addEventListener('input', (ev) => {
+      theme.shape = Number(ev.target.value) || 1;
+      saveThemeSettings();
+      applyShape(theme.shape);
+      $('theme-shape-value').textContent = Math.round(theme.shape * 100) + '%';
+    });
+    $('theme-reset-btn').addEventListener('click', () => {
+      theme = Object.assign({}, DEFAULT_THEME);
+      saveThemeSettings();
+      applyTheme();
+    });
+  }
+
+  function applySystemAccent() {
+    try {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;color:AccentColor';
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      const hex = cssColorToHex(color);
+      if (hex && hex !== '#000000' && hex !== '#FFFFFF') systemAccent = hex;
+    } catch (_) {}
+  }
+
+  async function loadMonetColors() {
+    try {
+      const res = await ksuExec('/system/bin/cmd overlay dump --user 0 com.android.systemui:dynamic');
+      if (res.errno !== 0) return;
+      const light = {};
+      const dark = {};
+      const re = /->\s*color\s+0x[0-9a-fA-F]{2}([0-9a-fA-F]{6})\s+\(color\/system_([a-z0-9_]+)_(light|dark)\)/g;
+      let match;
+      while ((match = re.exec(res.stdout)) !== null) {
+        const value = '#' + match[1].toUpperCase();
+        const token = match[2];
+        if (match[3] === 'dark') dark[token] = value;
+        else light[token] = value;
+      }
+      if (!Object.keys(light).length && !Object.keys(dark).length) return;
+      monetColors = { light, dark };
+      monetLoaded = true;
+      applyTheme();
+    } catch (_) {}
+  }
+
   function setTextarea(key, value) {
     $(key).value = Array.isArray(value) ? value.join('\n') : '';
     updateCount(key);
@@ -721,20 +1833,18 @@
   function updateCount(key) {
     const countEl = $(COUNT_IDS[key]);
     if (!countEl) return;
-    if (key === 'system_packages') {
-      countEl.textContent = '已选 ' + state.systemSelected.size +
-        ' / 共 ' + state.systemEntries.length + ' 项';
+    if (key === 'exclude_packages') {
+      countEl.textContent = '共 ' + state.excludeSelected.size + ' 项';
       return;
     }
-    const count = uniqueLines($(key).value).length;
-    countEl.textContent = '共 ' + count + ' 项';
+    countEl.textContent = '共 ' + uniqueLines($(key).value).length + ' 项';
   }
 
-  function getPackageLabels() {
+  function getPackageLabels(packages) {
     const labels = {};
     try {
-      if (window.ksu && typeof window.ksu.pm === 'function') {
-        const raw = window.ksu.pm().getPackagesInfo(JSON.stringify(state.systemEntries));
+      if (packages.length && window.ksu && typeof window.ksu.pm === 'function') {
+        const raw = window.ksu.pm().getPackagesInfo(JSON.stringify(packages));
         const list = JSON.parse(raw || '[]');
         for (const item of list) {
           if (item && item.packageName && item.appLabel) {
@@ -746,81 +1856,140 @@
     return labels;
   }
 
-  function renderSystemList() {
-    const list = $('system-list');
-    list.textContent = '';
-    if (!state.systemEntries.length) {
+  function createAppRow(pkg, checked, labels, onToggle) {
+    const row = document.createElement('label');
+    row.className = 'app-row';
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'app-icon';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = '';
+    img.src = 'ksu://icon/' + pkg;
+    const fallback = document.createElement('span');
+    fallback.className = 'app-icon-fallback';
+    fallback.textContent = (pkg[0] || '?').toUpperCase();
+    img.addEventListener('error', () => {
+      img.remove();
+      fallback.style.display = 'flex';
+    }, { once: true });
+    iconWrap.append(img, fallback);
+
+    const info = document.createElement('span');
+    info.className = 'app-info';
+    const name = document.createElement('span');
+    name.className = 'app-name';
+    name.textContent = pkg;
+    const meta = document.createElement('span');
+    meta.className = 'app-meta';
+    meta.textContent = labels[pkg] && labels[pkg] !== pkg ? labels[pkg] : '三方应用';
+    info.append(name, meta);
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'check';
+    check.checked = checked;
+    check.addEventListener('change', () => onToggle(pkg, check.checked));
+
+    row.append(iconWrap, info, check);
+    return row;
+  }
+
+  function renderAppList(container, entries, selected, labels, onToggle, emptyText) {
+    container.textContent = '';
+    if (!entries.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = '暂无系统应用列表';
-      list.appendChild(empty);
+      empty.textContent = emptyText;
+      container.appendChild(empty);
       return;
     }
-
-    const labels = getPackageLabels();
-    for (const pkg of state.systemEntries) {
-      const row = document.createElement('label');
-      row.className = 'app-row';
-
-      const iconWrap = document.createElement('span');
-      iconWrap.className = 'app-icon';
-      const img = document.createElement('img');
-      img.loading = 'lazy';
-      img.alt = '';
-      img.src = 'ksu://icon/' + pkg;
-      const fallback = document.createElement('span');
-      fallback.className = 'app-icon-fallback';
-      fallback.textContent = (pkg[0] || '?').toUpperCase();
-      img.addEventListener('error', () => {
-        img.remove();
-        fallback.style.display = 'flex';
-      }, { once: true });
-      iconWrap.append(img, fallback);
-
-      const info = document.createElement('span');
-      info.className = 'app-info';
-      const name = document.createElement('span');
-      name.className = 'app-name';
-      name.textContent = pkg;
-      const meta = document.createElement('span');
-      meta.className = 'app-meta';
-      meta.textContent = labels[pkg] && labels[pkg] !== pkg ? labels[pkg] : '系统应用';
-      info.append(name, meta);
-
-      const check = document.createElement('input');
-      check.type = 'checkbox';
-      check.className = 'check';
-      check.checked = state.systemSelected.has(pkg);
-      check.addEventListener('change', () => {
-        if (check.checked) state.systemSelected.add(pkg);
-        else state.systemSelected.delete(pkg);
-        updateCount('system_packages');
-      });
-
-      row.append(iconWrap, info, check);
-      list.appendChild(row);
+    for (const pkg of entries) {
+      container.appendChild(createAppRow(pkg, selected.has(pkg), labels, onToggle));
     }
+  }
+
+  function renderExcludeList() {
+    const labels = getPackageLabels(state.excludeEntries);
+    renderAppList(
+      $('exclude-list'),
+      state.excludeEntries,
+      state.excludeSelected,
+      labels,
+      (pkg, checked) => {
+        if (checked) state.excludeSelected.add(pkg);
+        else state.excludeSelected.delete(pkg);
+        updateCount('exclude_packages');
+      },
+      '暂无排除应用'
+    );
+    updateCount('exclude_packages');
+  }
+
+  function renderPickerList() {
+    const query = $('picker-search').value.trim().toLowerCase();
+    const entries = state.pickerPackages.filter((pkg) => {
+      if (!query) return true;
+      const label = (state.pickerLabels[pkg] || '').toLowerCase();
+      return pkg.toLowerCase().includes(query) || label.includes(query);
+    });
+    renderAppList(
+      $('picker-list'),
+      entries,
+      state.pickerSelected,
+      state.pickerLabels,
+      (pkg, checked) => {
+        if (checked) state.pickerSelected.add(pkg);
+        else state.pickerSelected.delete(pkg);
+        $('picker-count').textContent = '已选 ' + state.pickerSelected.size + ' 项';
+      },
+      '没有可选的三方应用'
+    );
+    $('picker-count').textContent = '已选 ' + state.pickerSelected.size + ' 项';
+  }
+
+  function closePicker() {
+    $('picker-overlay').hidden = true;
+  }
+
+  async function openPicker() {
+    const res = await ksuExec("pm list packages -3 | sed 's/^package://' | sort -u");
+    if (res.errno !== 0) {
+      throw new Error(res.stderr || '获取三方应用列表失败');
+    }
+    const installed = linesFrom(res.stdout);
+    state.pickerPackages = installed.filter((pkg) => !state.excludeEntries.includes(pkg));
+    state.pickerSelected = new Set();
+    state.pickerLabels = getPackageLabels(state.pickerPackages);
+    $('picker-search').value = '';
+    renderPickerList();
+    $('picker-overlay').hidden = false;
+  }
+
+  function confirmPicker() {
+    for (const pkg of state.pickerPackages) {
+      if (!state.pickerSelected.has(pkg)) continue;
+      if (!state.excludeEntries.includes(pkg)) state.excludeEntries.push(pkg);
+      state.excludeSelected.add(pkg);
+    }
+    renderExcludeList();
+    closePicker();
   }
 
   function fillConfig(config) {
     state.config = config && typeof config === 'object' ? config : {};
-    for (const key of KEYS) {
-      if (key === 'system_packages') {
-        const packages = normalizeArray(state.config[key]);
-        state.systemEntries = packages.slice();
-        state.systemSelected = new Set(packages);
-        renderSystemList();
-        updateCount(key);
-      } else {
-        setTextarea(key, normalizeArray(state.config[key]));
-      }
+    const excluded = normalizeArray(state.config.exclude_packages);
+    state.excludeEntries = excluded.slice();
+    state.excludeSelected = new Set(excluded);
+    renderExcludeList();
+    for (const key of EDITABLE_KEYS) {
+      setTextarea(key, normalizeArray(state.config[key]));
     }
   }
 
   function collectConfig() {
     const next = Object.assign({}, state.config);
-    next.system_packages = state.systemEntries.filter((pkg) => state.systemSelected.has(pkg));
-    next.exclude_packages = uniqueLines($('exclude_packages').value);
+    next.exclude_packages = state.excludeEntries.filter((pkg) => state.excludeSelected.has(pkg));
     next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
     next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
     next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
@@ -828,7 +1997,6 @@
   }
 
   async function loadConfig() {
-    setStatus('正在读取 config.json...');
     const res = await ksuExec('cat ' + shellQuote(CONFIG_PATH));
     if (res.errno !== 0) {
       throw new Error(res.stderr || '读取 config.json 失败');
@@ -843,7 +2011,7 @@
       throw new Error('config.json 顶层必须是对象');
     }
     fillConfig(parsed);
-    setStatus('配置已载入', 'ok');
+    state.loaded = true;
   }
 
   async function saveConfig() {
@@ -853,103 +2021,913 @@
     const cmd = 'printf %s ' + shellQuote(json) +
       ' > ' + shellQuote(tmp) +
       ' && mv ' + shellQuote(tmp) + ' ' + shellQuote(CONFIG_PATH);
-    setStatus('正在保存配置...');
     const res = await ksuExec(cmd);
     if (res.errno !== 0) {
       throw new Error(res.stderr || '保存 config.json 失败');
     }
     state.config = config;
-    fillConfig(config);
-    setStatus('配置已保存', 'ok');
   }
 
-  async function refreshSystemPackages() {
-    setStatus('正在执行 pm list packages -s ...');
-    const res = await ksuExec("pm list packages -s | sed 's/^package://' | sort -u");
-    if (res.errno !== 0) {
-      throw new Error(res.stderr || '获取系统应用列表失败');
+  async function autoSaveOnLeave() {
+    if (!state.loaded || state.leaveSaveBusy) return;
+    state.leaveSaveBusy = true;
+    try {
+      await saveConfig();
+    } catch (_) {
+    } finally {
+      state.leaveSaveBusy = false;
     }
-    const packages = linesFrom(res.stdout);
-    state.systemEntries = packages;
-    state.systemSelected = new Set(packages);
-    renderSystemList();
-    updateCount('system_packages');
-    setStatus('系统应用列表已刷新，请点击保存配置写入', 'ok');
+  }
+
+  const LOG_TAIL_LINES = 800;
+  const LOG_MAX_LINES = 3000;
+
+  function mergeLogLines(existing, incoming) {
+    if (!incoming.length) return existing;
+    if (!existing.length) return incoming.slice(-LOG_MAX_LINES);
+    const maxOverlap = Math.min(existing.length, incoming.length);
+    let overlap = 0;
+    for (let k = maxOverlap; k > 0; k--) {
+      const start = existing.length - k;
+      if (existing[start] !== incoming[0]) continue;
+      let matched = true;
+      for (let i = 1; i < k; i++) {
+        if (existing[start + i] !== incoming[i]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
+        overlap = k;
+        break;
+      }
+    }
+    if (overlap === incoming.length) return existing;
+    const merged = existing.concat(incoming.slice(overlap));
+    return merged.length > LOG_MAX_LINES ? merged.slice(-LOG_MAX_LINES) : merged;
+  }
+
+  function renderLogs() {
+    const box = $('logs');
+    const text = state.logLines.length
+      ? state.logLines.join('\n')
+      : '暂无 lineage_hide 日志';
+    if (text === state.logText) return;
+    if (box.clientHeight > 0) {
+      state.logAtBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+    }
+    const oldTop = box.scrollTop;
+    state.logText = text;
+    box.value = text;
+    if (box.clientHeight > 0) {
+      if (state.logAtBottom) box.scrollTop = box.scrollHeight;
+      else box.scrollTop = oldTop;
+    }
+    $('logs-count').textContent = '共 ' + state.logLines.length + ' 行';
   }
 
   async function refreshLogs() {
     if (state.logsBusy) return;
     state.logsBusy = true;
     try {
-      const res = await ksuExec('logcat -d -s lineage_hide | tail -n 400');
-      const box = $('logs');
-      if (res.errno !== 0) {
-        box.value = res.stderr || '读取日志失败';
-        return;
+      const res = await ksuExec(
+        '/system/bin/logcat -d -s lineage_hide | tail -n ' + LOG_TAIL_LINES,
+        5000
+      );
+      if (res.errno !== 0) return;
+      const incoming = String(res.stdout || '')
+        .split(/\r?\n/)
+        .map((line) => line.replace(/\r$/, ''))
+        .filter((line) => line.length > 0 && !line.startsWith('--------- '));
+      if (incoming.length) {
+        state.logLines = mergeLogLines(state.logLines, incoming);
       }
-      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
-      const text = res.stdout.trimEnd();
-      box.value = text || '暂无 lineage_hide 日志';
-      if (atBottom) box.scrollTop = box.scrollHeight;
-      $('logs-count').textContent = '共 ' + (text ? text.split(/\r?\n/).length : 0) + ' 行';
+      renderLogs();
     } catch (_) {
     } finally {
       state.logsBusy = false;
     }
   }
 
-  function guard(button, fn) {
-    button.addEventListener('click', async () => {
+  function parseSectionedOutput(text) {
+    const kv = {};
+    const sections = {};
+    let current = null;
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = raw.replace(/\r$/, '');
+      const marker = line.match(/^<<<([A-Z0-9_]+)>>>$/);
+      if (marker) {
+        const name = marker[1];
+        if (name.endsWith('_BEGIN')) {
+          current = name.slice(0, -6);
+          sections[current] = [];
+        } else if (name.endsWith('_END')) {
+          current = null;
+        }
+        continue;
+      }
+      if (current) {
+        sections[current].push(line);
+        continue;
+      }
+      const tab = line.indexOf('\t');
+      if (tab > 0) kv[line.slice(0, tab)] = line.slice(tab + 1);
+    }
+    for (const key of Object.keys(sections)) {
+      sections[key] = sections[key].join('\n').trim();
+    }
+    return { kv, sections };
+  }
+
+  function splitSections(lines) {
+    const blocks = [[]];
+    for (const line of lines) {
+      if (line.trim() === '---') blocks.push([]);
+      else blocks[blocks.length - 1].push(line);
+    }
+    return blocks.map((block) => block.join('\n').trim());
+  }
+
+  function makeInfoRow(label, value, mono) {
+    const row = h('div', 'info-row');
+    row.append(h('div', 'info-label', label));
+    row.append(h('div', 'info-value' + (mono ? ' mono' : ''), value || '—'));
+    return row;
+  }
+
+  function statusLabel(status) {
+    if (status === 'pass') return '通过';
+    if (status === 'warn') return '警告';
+    if (status === 'fail') return '失败';
+    return '跳过';
+  }
+
+  function makeStatusRow(item) {
+    const row = h('div', 'status-row');
+    const main = h('div', 'status-main');
+    main.append(h('div', 'status-title', item.title));
+    if (item.detail) main.append(h('div', 'status-detail', item.detail));
+    if (item.items && item.items.length) {
+      const details = h('details', 'sub-details');
+      details.append(h('summary', null, '查看明细'));
+      for (const sub of item.items) {
+        const line = h('div', 'sub-check');
+        const status = sub.status || (sub.ok ? 'pass' : 'fail');
+        const mark = h('span', 'sub-mark ' + status, status === 'pass' ? '✓' : status === 'warn' ? '!' : '✗');
+        line.append(mark, h('span', 'sub-text', sub.text));
+        details.append(line);
+      }
+      main.append(details);
+    }
+    row.append(main, h('span', 'badge ' + item.status, statusLabel(item.status)));
+    return row;
+  }
+
+  const OVERVIEW_SCRIPT = String.raw`
+M=/data/adb/modules/lineage_hide
+C=$M/config.json
+JQ=$M/local/bin/jq
+kv() { printf '%s\t%s\n' "$1" "$2"; }
+kv sys.model "$(getprop ro.product.model)"
+kv sys.brand "$(getprop ro.product.brand)"
+kv sys.name "$(getprop ro.product.name)"
+kv sys.device "$(getprop ro.product.device)"
+kv sys.android "$(getprop ro.build.version.release)"
+kv sys.sdk "$(getprop ro.build.version.sdk)"
+kv sys.build_id "$(getprop ro.build.id)"
+kv sys.incremental "$(getprop ro.build.version.incremental)"
+kv sys.security_patch "$(getprop ro.build.version.security_patch)"
+kv sys.fingerprint "$(getprop ro.build.fingerprint)"
+kv sys.arch "$(uname -m)"
+kv sys.kernel "$(uname -r)"
+kv sys.selinux "$(getenforce 2>/dev/null)"
+kv sys.module_version "$(sed -n 's/^version=//p' "$M/module.prop" 2>/dev/null | head -n 1)"
+kv sys.module_version_code "$(sed -n 's/^versionCode=//p' "$M/module.prop" 2>/dev/null | head -n 1)"
+kv sys.ksu_version "$(/data/adb/ksud -V 2>&1 | head -n 1)"
+kv bp.device "$(sed -n 's/^ro\.lineage\.device=//p' /system/build.prop 2>/dev/null | head -n 1)"
+if [ -x "$JQ" ] && [ -f "$C" ]; then
+  kv cfg.system_packages "$("$JQ" -r '(.system_packages // []) | length' "$C" 2>/dev/null)"
+  kv cfg.exclude_packages "$("$JQ" -r '(.exclude_packages // []) | length' "$C" 2>/dev/null)"
+  kv cfg.susfs_find_roots "$("$JQ" -r '(.susfs_find_roots // []) | length' "$C" 2>/dev/null)"
+  kv cfg.susfs_find_patterns "$("$JQ" -r '(.susfs_find_patterns // []) | length' "$C" 2>/dev/null)"
+  kv cfg.susfs_hide_paths "$("$JQ" -r '(.susfs_hide_paths // []) | length' "$C" 2>/dev/null)"
+fi
+if zcat /proc/config.gz 2>/dev/null | grep -qx 'CONFIG_KSU_SUSFS_LINEAGE_HIDE=y'; then kv kcfg.lineage 1; elif [ -r /proc/config.gz ]; then kv kcfg.lineage 0; else kv kcfg.lineage na; fi
+if zcat /proc/config.gz 2>/dev/null | grep -qx 'CONFIG_KSU_SELINUX_HIDE_EXPAND=y'; then kv kcfg.selinux 1; elif [ -r /proc/config.gz ]; then kv kcfg.selinux 0; else kv kcfg.selinux na; fi
+if [ -f "$M/zygisk/arm64-v8a.so" ]; then kv zygisk.arm64 "$(stat -c %s "$M/zygisk/arm64-v8a.so" 2>/dev/null)"; else kv zygisk.arm64 0; fi
+if [ -f "$M/zygisk/armeabi-v7a.so" ]; then kv zygisk.armv7 "$(stat -c %s "$M/zygisk/armeabi-v7a.so" 2>/dev/null)"; else kv zygisk.armv7 0; fi
+kv zygisk.next_version "$(sed -n 's/^version=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
+kv zygisk.next_desc "$(sed -n 's/^description=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
+loaded=$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)
+[ -n "$loaded" ] || loaded=0
+kv zygisk.loaded_entries "$loaded"
+if [ -f "$M/system/bin/pm" ]; then kv wrap.pm "$(stat -c %a "$M/system/bin/pm" 2>/dev/null)"; else kv wrap.pm missing; fi
+if [ -f "$M/system/bin/service" ]; then kv wrap.service "$(stat -c %a "$M/system/bin/service" 2>/dev/null)"; else kv wrap.service missing; fi
+if [ -f "$M/system/bin/service.orig" ]; then kv wrap.service_orig "$(stat -c %a "$M/system/bin/service.orig" 2>/dev/null)"; else kv wrap.service_orig missing; fi
+if [ -f /data/adb/modules/tricky_store/classes.dex ]; then kv tee.dex 1; else kv tee.dex 0; fi
+if [ -f /data/adb/modules/tricky_store/classes.dex.orig ]; then kv tee.orig 1; else kv tee.orig 0; fi
+if [ -f /data/adb/modules/tricky_store/classes.dex ] && [ -f /data/adb/modules/tricky_store/classes.dex.orig ] && ! cmp -s /data/adb/modules/tricky_store/classes.dex /data/adb/modules/tricky_store/classes.dex.orig; then kv tee.diff 1; else kv tee.diff 0; fi
+if [ -f /data/adb/ksu/bin/ksu_susfs ]; then kv susfs.binary 1; else kv susfs.binary 0; fi
+if [ -e /sys/module/susfs_guard_lkm ]; then kv susfs.lkm 1; else kv susfs.lkm 0; fi
+printf '<<<VFS_BEGIN>>>\n'
+/data/adb/metamodule/hybrid-mount vfs-doctor 2>/dev/null
+printf '\n<<<VFS_END>>>\n'
+printf '<<<TOML_BEGIN>>>\n'
+cat /data/adb/hybrid-mount/config.toml 2>/dev/null
+printf '\n<<<TOML_END>>>\n'
+printf '<<<SUSFS_BEGIN>>>\n'
+/data/adb/ksu/bin/ksu_susfs show version 2>/dev/null
+printf '\n---\n'
+/data/adb/ksu/bin/ksu_susfs show variant 2>/dev/null
+printf '\n---\n'
+/data/adb/ksu/bin/ksu_susfs show enabled_features 2>/dev/null
+printf '\n<<<SUSFS_END>>>\n'
+printf '<<<BP_BEGIN>>>\n'
+for f in /system/build.prop /product/etc/build.prop /vendor/build.prop /system_ext/build.prop /odm/build.prop; do
+  [ -f "$f" ] || continue
+  printf 'file\t%s\n' "$f"
+  n=$(grep -c 'userdebug' "$f" 2>/dev/null || true)
+  [ -n "$n" ] || n=0
+  printf 'userdebug\t%s\t%s\n' "$f" "$n"
+  grep -E '^(ro\.product\..*\.model|ro\.build\.fingerprint|ro\.build\.description|ro\.product\.product\.device|ro\.lineage\.device|ro\.vendor\.build\.security_patch)=' "$f" 2>/dev/null | while IFS= read -r line; do
+    printf 'propline\t%s\t%s\n' "$f" "$line"
+  done
+done
+printf '<<<BP_END>>>\n'
+printf '<<<SF_BEGIN>>>\n'
+for so in /apex/com.android.media/lib64/libstagefright.so /apex/com.android.media/lib/libstagefright.so /system/lib64/libstagefright.so /system/lib/libstagefright.so; do
+  [ -e "$so" ] || continue
+  mod="$M$so"
+  state=unpatched
+  if [ -f "$mod" ]; then
+    if grep -aq '_ZN7android15ANetworkSession10threadLoopEv' "$mod" 2>/dev/null; then state=symbol_present; else state=patched; fi
+  else
+    if [ -x "$JQ" ] && "$JQ" -e --arg p "$so" '(.susfs_hide_paths // []) | index($p) != null' "$C" >/dev/null 2>&1; then
+      state=fallback
+    fi
+  fi
+  printf 'lib\t%s\t%s\n' "$so" "$state"
+done
+printf '<<<SF_END>>>\n'
+`;
+
+  function computeBuildPropChecks(kv, sections) {
+    const bp = { files: new Set(), userdebug: {}, props: [] };
+    for (const line of (sections.BP || '').split('\n')) {
+      const parts = line.split('\t');
+      if (parts[0] === 'file' && parts[1]) bp.files.add(parts[1]);
+      else if (parts[0] === 'userdebug' && parts[1]) bp.userdebug[parts[1]] = Number(parts[2] || 0);
+      else if (parts[0] === 'propline' && parts[1] && parts.length >= 3) {
+        const rawProp = parts.slice(2).join('\t');
+        const eq = rawProp.indexOf('=');
+        if (eq > 0) {
+          bp.props.push({ file: parts[1], key: rawProp.slice(0, eq), value: rawProp.slice(eq + 1) });
+        }
+      }
+    }
+    const sys = {
+      model: kv['sys.model'] || '',
+      brand: kv['sys.brand'] || '',
+      name: kv['sys.name'] || '',
+      device: kv['bp.device'] || kv['sys.device'] || '',
+      release: kv['sys.android'] || '',
+      id: kv['sys.build_id'] || '',
+      incremental: kv['sys.incremental'] || '',
+      securityPatch: kv['sys.security_patch'] || ''
+    };
+    const expectedFingerprint = sys.brand + '/' + sys.name + '/' + sys.device + ':' +
+      sys.release + '/' + sys.id + '/' + sys.incremental + ':user/release-keys';
+    const expectedDescription = sys.device + '-user ' + sys.release + ' ' + sys.id + ' ' + sys.incremental + ' release-keys';
+    const checks = [];
+    const badUserdebug = Object.entries(bp.userdebug).filter(([, count]) => count > 0);
+    checks.push({
+      name: 'userdebug 清理',
+      ok: badUserdebug.length === 0,
+      text: badUserdebug.length === 0
+        ? '所有 build.prop 已去除 userdebug 标记'
+        : '仍含 userdebug：' + badUserdebug.map(([file]) => file).join('、')
+    });
+    const modelLines = bp.props.filter((item) => /^ro\.product\..*\.model$/.test(item.key));
+    const badModels = modelLines.filter((item) => item.value !== sys.model);
+    checks.push({
+      name: '机型修正',
+      ok: modelLines.length > 0 && badModels.length === 0,
+      text: modelLines.length === 0
+        ? '未找到机型属性'
+        : (badModels.length === 0
+          ? '机型字段均为 ' + sys.model
+          : '与当前机型不一致：' + badModels.map((item) => item.file).join('、'))
+    });
+    const fingerprints = bp.props.filter((item) => item.key === 'ro.build.fingerprint');
+    const badFingerprints = fingerprints.filter((item) => item.value !== expectedFingerprint);
+    checks.push({
+      name: '指纹修正',
+      ok: fingerprints.length > 0 && badFingerprints.length === 0,
+      text: fingerprints.length === 0
+        ? '未找到系统指纹字段'
+        : (badFingerprints.length === 0
+          ? '指纹均为 ' + expectedFingerprint
+          : '指纹未修正：' + badFingerprints.map((item) => item.file).join('、'))
+    });
+    const productFile = '/product/etc/build.prop';
+    if (bp.files.has(productFile)) {
+      const productProps = bp.props.filter((item) => item.file === productFile);
+      const deviceProp = productProps.find((item) => item.key === 'ro.product.product.device');
+      const descProp = productProps.find((item) => item.key === 'ro.build.description');
+      const ok = !!deviceProp && deviceProp.value === sys.device &&
+        !!descProp && descProp.value === expectedDescription;
+      checks.push({
+        name: 'product 描述与设备',
+        ok,
+        text: ok ? '设备名与描述已修正' : '设备名或描述未修正（期望 ' + sys.device + ' / ' + expectedDescription + '）'
+      });
+    }
+    const vendorFile = '/vendor/build.prop';
+    if (bp.files.has(vendorFile)) {
+      const vendorPatch = bp.props.filter((item) => item.file === vendorFile && item.key === 'ro.vendor.build.security_patch');
+      if (vendorPatch.length) {
+        const ok = vendorPatch.every((item) => item.value === sys.securityPatch);
+        checks.push({
+          name: 'vendor 补丁日期',
+          ok,
+          text: ok ? '补丁日期为 ' + sys.securityPatch : '与当前安全补丁日期不一致'
+        });
+      }
+    }
+    const failed = checks.filter((item) => !item.ok);
+    const allOk = bp.files.size > 0 && failed.length === 0;
+    return {
+      status: allOk ? 'pass' : 'fail',
+      detail: bp.files.size === 0
+        ? '未找到 build.prop 文件'
+        : (allOk
+          ? '已检查 ' + bp.files.size + ' 个文件，字段均符合安装脚本结果'
+          : '未通过：' + failed.map((item) => item.name).join('、')),
+      items: checks.map((item) => ({ status: item.ok ? 'pass' : 'fail', text: item.name + '：' + item.text }))
+    };
+  }
+
+  function renderOverview(data) {
+    const kv = data.kv;
+    const sections = data.sections;
+    const systemBox = $('overview-system');
+    clear(systemBox);
+    const sysRows = [
+      ['设备', (kv['sys.brand'] || '') + ' ' + (kv['sys.model'] || '未知') +
+        ' (' + (kv['sys.name'] || '—') + (kv['sys.device'] ? ' / ' + kv['sys.device'] : '') + ')', false],
+      ['Android', (kv['sys.android'] || '未知') + ' · API ' + (kv['sys.sdk'] || '?'), false],
+      ['构建版本', (kv['sys.build_id'] || '—') + ' · ' + (kv['sys.incremental'] || '—'), true],
+      ['安全补丁', kv['sys.security_patch'] || '—', false],
+      ['系统指纹', kv['sys.fingerprint'] || '—', true],
+      ['内核', (kv['sys.kernel'] || '—') + ' · ' + (kv['sys.arch'] || '—'), true],
+      ['SELinux', kv['sys.selinux'] || '—', false],
+      ['Root 实现', kv['sys.ksu_version'] || '—', true],
+      ['模块版本', (kv['sys.module_version'] || '—') + ' (' + (kv['sys.module_version_code'] || '—') + ')', false]
+    ];
+    for (const [label, value, mono] of sysRows) {
+      systemBox.append(makeInfoRow(label, value, mono));
+    }
+
+    let vfs = null;
+    try {
+      vfs = JSON.parse(sections.VFS || '');
+    } catch (_) {}
+    const vfsOk = !!(vfs && vfs.responds === true && vfs.probe_error == null && vfs.list_error == null);
+    const toml = sections.TOML || '';
+    const ruleBlock = toml.match(/\[rules\.lineage_hide\][\s\S]*?(?=\n\[|$)/);
+    let vfsMode = '';
+    if (ruleBlock) {
+      const modeMatch = ruleBlock[0].match(/default_mode\s*=\s*"([^"]+)"/);
+      if (modeMatch) vfsMode = modeMatch[1];
+    }
+    const rules = vfs && Array.isArray(vfs.rules) ? vfs.rules : [];
+    const moduleRules = rules.filter((rule) => String(rule.real_path || '').startsWith(MODDIR + '/'));
+    const hasRule = (virtualPath, realPath) => rules.some((rule) =>
+      rule.virtual_path === virtualPath && (!realPath || rule.real_path === realPath));
+
+    const statusRows = [];
+    const vfsStatus = vfsOk && vfsMode === 'vfs' ? 'pass' : (vfsOk ? 'warn' : 'fail');
+    const vfsProvider = vfs && vfs.provider === 'hm' ? 'Hybrid Mount' : ((vfs && vfs.provider) || 'Hybrid Mount');
+    const vfsDetail = vfsOk
+      ? ((vfsProvider + ' ' + (vfs.version || '') +
+        (vfs.presence === 'built_in' ? '（内核内置）' : '') +
+        ' · 挂载模式 ' + (vfsMode || '未知') + ' · ' + moduleRules.length + ' 条模块规则').replace(/\s+/g, ' ').trim())
+      : 'hybrid-mount vfs-doctor 检查失败或不可用';
+    statusRows.push({ title: 'VFS 实现（Hybrid Mount）', status: vfsStatus, detail: vfsDetail });
+
+    const nextVersion = kv['zygisk.next_version'] || '';
+    const libArm64 = Number(kv['zygisk.arm64'] || 0) > 0;
+    const libArm = Number(kv['zygisk.armv7'] || 0) > 0;
+    const zgLoaded = Number(kv['zygisk.loaded_entries'] || 0);
+    const zygiskStatus = !nextVersion ? 'fail' : ((libArm64 && libArm && zgLoaded > 0) ? 'pass' : 'warn');
+    const zygiskDetail = nextVersion
+      ? ('Zygisk Next ' + nextVersion + ' · ' +
+        (zgLoaded > 0 ? 'lineage_hide 已加载' : '未检测到模块加载记录') +
+        ' · arm64 ' + (libArm64 ? '✓' : '✗') + ' / armv7 ' + (libArm ? '✓' : '✗'))
+      : '未检测到 Zygisk Next 模块';
+    statusRows.push({
+      title: 'Zygisk 实现（Zygisk Next）',
+      status: zygiskStatus,
+      detail: zygiskDetail,
+      items: [
+        { status: libArm64 ? 'pass' : 'fail', text: 'arm64-v8a 模块库：' + (libArm64 ? kv['zygisk.arm64'] + ' 字节' : '缺失') },
+        { status: libArm ? 'pass' : 'fail', text: 'armeabi-v7a 模块库：' + (libArm ? kv['zygisk.armv7'] + ' 字节' : '缺失') },
+        { status: zgLoaded > 0 ? 'pass' : 'warn', text: 'Zygisk Next 加载记录：' + zgLoaded + ' 条' }
+      ]
+    });
+
+    const kernelRow = (title, value, hint) => {
+      const stateValue = String(value || 'na');
+      const status = stateValue === '1' ? 'pass' : stateValue === '0' ? 'fail' : 'warn';
+      const detail = stateValue === '1'
+        ? (title + '=y（' + hint + '）')
+        : stateValue === '0'
+          ? (title + ' 未启用')
+          : '无法读取 /proc/config.gz';
+      return { title: '内核配置 · ' + title, status, detail };
+    };
+    statusRows.push(kernelRow('CONFIG_KSU_SUSFS_LINEAGE_HIDE', kv['kcfg.lineage'], 'procfs 路径清洗已启用'));
+    statusRows.push(kernelRow('CONFIG_KSU_SELINUX_HIDE_EXPAND', kv['kcfg.selinux'], 'SELinux 探针防护已启用'));
+
+    const teeDex = Number(kv['tee.dex'] || 0) > 0;
+    const teeOrig = Number(kv['tee.orig'] || 0) > 0;
+    const teeDiff = kv['tee.diff'] === '1';
+    let teeStatus = 'skip';
+    let teeDetail = '未安装 Tricky Store，安装器跳过 TEE OSVersion 修补';
+    if (teeDex) {
+      if (teeOrig && teeDiff) {
+        teeStatus = 'pass';
+        teeDetail = 'TEESimulator classes.dex 已修补，并保留 classes.dex.orig 备份';
+      } else if (!teeOrig) {
+        teeStatus = 'warn';
+        teeDetail = '检测到 Tricky Store，但缺少 classes.dex.orig 备份';
+      } else {
+        teeStatus = 'warn';
+        teeDetail = 'classes.dex 与原始备份一致，可能尚未修补';
+      }
+    }
+    statusRows.push({ title: 'TEE patch', status: teeStatus, detail: teeDetail });
+
+    const bpResult = computeBuildPropChecks(kv, sections);
+    statusRows.push({ title: 'build.prop 修复', status: bpResult.status, detail: bpResult.detail, items: bpResult.items });
+
+    const sfLibs = [];
+    for (const line of (sections.SF || '').split('\n')) {
+      const parts = line.split('\t');
+      if (parts[0] === 'lib' && parts[1]) sfLibs.push({ path: parts[1], state: parts[2] || 'unpatched' });
+    }
+    const sfItems = sfLibs.map((lib) => {
+      let status = 'fail';
+      let text = lib.path + '：未修补';
+      if (lib.state === 'patched') {
+        status = 'pass';
+        text = lib.path + '：符号已改写';
+      } else if (lib.state === 'fallback') {
+        status = 'warn';
+        text = lib.path + '：path_loop 回退';
+      } else if (lib.state === 'symbol_present') {
+        status = 'fail';
+        text = lib.path + '：模块副本仍包含目标符号';
+      }
+      return { status, text };
+    });
+    const sfPatched = sfItems.filter((item) => item.status === 'pass').length;
+    const sfFallback = sfItems.filter((item) => item.status === 'warn').length;
+    const sfFail = sfItems.filter((item) => item.status === 'fail').length;
+    let sfStatus = 'skip';
+    let sfDetail = '未找到 libstagefright.so';
+    if (sfLibs.length) {
+      sfStatus = sfFail > 0 ? 'fail' : (sfFallback > 0 ? 'warn' : 'pass');
+      sfDetail = '已改写 ' + sfPatched + '/' + sfLibs.length + ' 个库' +
+        (sfFallback > 0 ? ' · path_loop 回退 ' + sfFallback + ' 个' : '') +
+        (sfFail > 0 ? ' · 未修补 ' + sfFail + ' 个' : '');
+    }
+    statusRows.push({ title: 'stagefright 脱敏', status: sfStatus, detail: sfDetail, items: sfItems });
+
+    const modeExecutable = (mode) => mode !== 'missing' && mode !== '' &&
+      (parseInt(String(mode), 8) & 0o111) !== 0;
+    const pmMode = kv['wrap.pm'] || 'missing';
+    const serviceMode = kv['wrap.service'] || 'missing';
+    const origMode = kv['wrap.service_orig'] || 'missing';
+    const pmRuleOk = hasRule('/system/bin/pm', MODDIR + '/system/bin/pm');
+    const serviceRuleOk = hasRule('/system/bin/service', MODDIR + '/system/bin/service');
+    const wrapFilesOk = modeExecutable(pmMode) && modeExecutable(serviceMode) && modeExecutable(origMode);
+    const hijackStatus = wrapFilesOk && pmRuleOk && serviceRuleOk ? 'pass' : (wrapFilesOk ? 'warn' : 'fail');
+    const hijackDetail = wrapFilesOk
+      ? ('pm ' + (pmRuleOk ? 'VFS 已劫持' : '规则缺失') + ' · service ' +
+        (serviceRuleOk ? 'VFS 已劫持' : '规则缺失') +
+        (modeExecutable(origMode) ? ' · service.orig 已备份' : ''))
+      : 'pm/service wrapper 或 service.orig 缺失';
+    statusRows.push({
+      title: 'hijack command',
+      status: hijackStatus,
+      detail: hijackDetail,
+      items: [
+        { status: modeExecutable(pmMode) ? 'pass' : 'fail', text: 'wrapper pm：' + pmMode },
+        { status: modeExecutable(serviceMode) ? 'pass' : 'fail', text: 'wrapper service：' + serviceMode },
+        { status: modeExecutable(origMode) ? 'pass' : 'fail', text: '原始备份 service.orig：' + origMode },
+        { status: pmRuleOk ? 'pass' : 'warn', text: '/system/bin/pm → 模块 wrapper' },
+        { status: serviceRuleOk ? 'pass' : 'warn', text: '/system/bin/service → 模块 wrapper' }
+      ]
+    });
+
+    const susfsBlocks = splitSections((sections.SUSFS || '').split('\n'));
+    const susfsVersion = susfsBlocks[0] || '';
+    const susfsVariant = susfsBlocks[1] || '';
+    const susfsFeatures = (susfsBlocks[2] || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const susfsAvailable = kv['susfs.binary'] === '1' || kv['susfs.lkm'] === '1';
+    const hasSusPath = susfsFeatures.includes('CONFIG_KSU_SUSFS_SUS_PATH');
+    const hasSusMap = susfsFeatures.includes('CONFIG_KSU_SUSFS_SUS_MAP');
+    let susfsStatus = 'fail';
+    let susfsDetail = '未找到 ksu_susfs 或 SUSFS LKM 标记';
+    if (susfsAvailable) {
+      susfsStatus = hasSusPath && hasSusMap ? 'pass' : 'warn';
+      susfsDetail = (susfsVersion || 'SUSFS') + ' · ' + (susfsVariant || '未知变体') + ' · ' +
+        (kv['susfs.lkm'] === '1' ? 'LKM 模式' : '内核内置') + ' · ' + susfsFeatures.length + ' 项特性' +
+        (hasSusPath && hasSusMap ? '' : ' · 缺少 SUS_PATH 或 SUS_MAP');
+    }
+    statusRows.push({ title: 'SUSFS 集成', status: susfsStatus, detail: susfsDetail });
+
+    const statusBox = $('overview-status');
+    clear(statusBox);
+    for (const item of statusRows) statusBox.append(makeStatusRow(item));
+
+    const susfsBox = $('overview-susfs');
+    clear(susfsBox);
+    susfsBox.append(
+      makeInfoRow('SUSFS 版本', susfsVersion || '未检测到', true),
+      makeInfoRow('变体', susfsVariant || '—', true),
+      makeInfoRow('实现方式', kv['susfs.lkm'] === '1' ? 'LKM 内核模块' : '内核内置', false),
+      makeInfoRow('配置计数',
+        '扫描根目录 ' + (kv['cfg.susfs_find_roots'] || '0') + ' 个 · 通配符 ' +
+        (kv['cfg.susfs_find_patterns'] || '0') + ' 个 · 隐藏路径 ' +
+        (kv['cfg.susfs_hide_paths'] || '0') + ' 条', false)
+    );
+    const featureBox = $('overview-susfs-features');
+    clear(featureBox);
+    if (!susfsFeatures.length) {
+      featureBox.append(h('div', 'empty-state', '未读取到已启用的 SUSFS 特性'));
+    } else {
+      for (const feature of susfsFeatures) {
+        const shortName = feature.replace(/^CONFIG_KSU_SUSFS_/, '');
+        const chip = h('span', 'chip' + (/SUS_PATH|SUS_MAP/.test(feature) ? ' primary' : ''), shortName);
+        chip.title = feature;
+        featureBox.append(chip);
+      }
+    }
+  }
+
+  async function refreshOverview() {
+    if (state.overviewBusy) return;
+    state.overviewBusy = true;
+    const button = $('overview-refresh-btn');
+    if (button) button.disabled = true;
+    try {
+      const res = await ksuExec(OVERVIEW_SCRIPT, 20000);
+      if (res.errno !== 0) {
+        throw new Error(res.stderr || '读取概览信息失败');
+      }
+      const data = parseSectionedOutput(res.stdout);
+      renderOverview(data);
+      state.overviewLoaded = true;
+      $('overview-updated').textContent = '更新于 ' + formatTime(new Date());
+    } catch (err) {
+      if (!state.overviewLoaded) {
+        const box = $('overview-system');
+        clear(box);
+        box.append(h('div', 'empty-state', err && err.message ? err.message : '读取概览信息失败'));
+      }
+      notifyError(err);
+    } finally {
+      state.overviewBusy = false;
+      if (button) button.disabled = false;
+    }
+  }
+
+  const BOOT_CHECKS_SCRIPT = String.raw`
+M=/data/adb/modules/lineage_hide
+C=$M/config.json
+JQ=$M/local/bin/jq
+kv() { printf '%s\t%s\n' "$1" "$2"; }
+now=$(date +%s)
+up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+[ -n "$up" ] || up=0
+kv boot_time "$((now - up))"
+if [ -f "$C" ]; then kv config_mtime "$(stat -c %Y "$C" 2>/dev/null)"; else kv config_mtime 0; fi
+if [ -f "$M/boot-completed.sh" ]; then kv script_exists 1; else kv script_exists 0; fi
+if [ -x "$JQ" ] && [ -f "$C" ]; then
+  kv sp_count "$("$JQ" -r '(.system_packages // []) | length' "$C" 2>/dev/null)"
+  kv roots_count "$("$JQ" -r '(.susfs_find_roots // []) | length' "$C" 2>/dev/null)"
+  kv patterns_count "$("$JQ" -r '(.susfs_find_patterns // []) | length' "$C" 2>/dev/null)"
+  kv hide_count "$("$JQ" -r '(.susfs_hide_paths // []) | length' "$C" 2>/dev/null)"
+else
+  kv sp_count 0
+  kv roots_count 0
+  kv patterns_count 0
+  kv hide_count 0
+fi
+prop() { printf 'prop\t%s\t%s\t%s\n' "$1" "$2" "$(getprop "$1")"; }
+prop ro.boot.verifiedbootstate green
+prop ro.debuggable 0
+prop ro.force.debuggable 0
+prop ro.secure 1
+prop ro.adb.secure 1
+prop ro.build.type user
+prop ro.build.tags release-keys
+prop init.svc.adb_root ""
+prop ro.boot.flash.locked 1
+prop ro.config.ringtone unknown
+prop ro.boot.vbmeta.device_state locked
+prop ro.boot.vbmeta.avb_version 1.4
+prop ro.boot.vbmeta.hash_alg sha256
+prop ro.boot.vbmeta.size 4096
+printf 'bootmode\t%s\n' "$(getprop ro.bootmode)"
+lcount=$(getprop | grep -ci lineage 2>/dev/null)
+[ -n "$lcount" ] || lcount=0
+lprev=$(getprop | grep -i lineage 2>/dev/null | head -n 5 | tr '\n' ';' | tr '\t' ' ')
+printf 'lineage_props\t%s\t%s\n' "$lcount" "$lprev"
+if [ -f /data/adb/ksu/bin/ksu_susfs ]; then kv susfs_binary 1; else kv susfs_binary 0; fi
+if [ -e /sys/module/susfs_guard_lkm ]; then kv susfs_lkm 1; else kv susfs_lkm 0; fi
+kv susfs_version "$(/data/adb/ksu/bin/ksu_susfs show version 2>/dev/null)"
+kv susfs_variant "$(/data/adb/ksu/bin/ksu_susfs show variant 2>/dev/null)"
+features=$(/data/adb/ksu/bin/ksu_susfs show enabled_features 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+kv susfs_features "$features"
+scan=0
+if [ -x "$JQ" ] && [ -f "$C" ]; then
+  roots=$("$JQ" -r '.susfs_find_roots[]?' "$C" 2>/dev/null)
+  patterns=$("$JQ" -r '.susfs_find_patterns[]?' "$C" 2>/dev/null)
+  scan=$(printf '%s\n' "$roots" | while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    [ -e "$root" ] || continue
+    printf '%s\n' "$patterns" | while IFS= read -r pattern; do
+      [ -n "$pattern" ] || continue
+      find "$root" -iname "$pattern" 2>/dev/null
+    done
+  done | sort -u | wc -l | tr -d ' ')
+fi
+exists=0
+if [ -x "$JQ" ] && [ -f "$C" ]; then
+  exists=$("$JQ" -r '.susfs_hide_paths[]?' "$C" 2>/dev/null | while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    [ -e "$p" ] && echo x
+  done | wc -l | tr -d ' ')
+fi
+kv scan_matches "$scan"
+kv hide_existing "$exists"
+zlibs=$(find "$M/zygisk" -type f -name '*.so' 2>/dev/null | wc -l | tr -d ' ')
+kv zygisk_libs "$zlibs"
+libz=0
+for p in zygote zygote64; do
+  pid=$(pidof "$p" 2>/dev/null)
+  [ -n "$pid" ] || continue
+  n=$(awk '$6 ~ /\/libzygisk\.so$/ && !seen[$6]++ {print $6}' "/proc/$pid/maps" 2>/dev/null | wc -l | tr -d ' ')
+  [ -n "$n" ] || n=0
+  libz=$((libz + n))
+done
+kv zygote_libzygisk "$libz"
+loaded=$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)
+[ -n "$loaded" ] || loaded=0
+kv zygisk_loaded "$loaded"
+`;
+
+  function renderBootChecks(output) {
+    const kv = {};
+    const props = [];
+    let bootmode = '';
+    let lineageCount = 0;
+    let lineagePreview = '';
+    for (const raw of String(output || '').split(/\r?\n/)) {
+      const line = raw.replace(/\r$/, '');
+      const parts = line.split('\t');
+      if (parts[0] === 'prop') {
+        props.push({ name: parts[1] || '', expected: parts[2] || '', actual: parts[3] || '' });
+      } else if (parts[0] === 'bootmode') {
+        bootmode = parts[1] || '';
+      } else if (parts[0] === 'lineage_props') {
+        lineageCount = Number(parts[1] || 0);
+        lineagePreview = parts.slice(2).join('\t');
+      } else if (parts.length >= 2 && parts[0]) {
+        kv[parts[0]] = parts.slice(1).join('\t');
+      }
+    }
+
+    const rows = [];
+    const scriptOk = kv.script_exists === '1';
+    rows.push({
+      title: '开机脚本存在',
+      status: scriptOk ? 'pass' : 'fail',
+      detail: scriptOk ? MODDIR + '/boot-completed.sh' : '未找到 boot-completed.sh'
+    });
+
+    const spCount = Number(kv.sp_count || 0);
+    const bootTime = Number(kv.boot_time || 0) * 1000;
+    const mtime = Number(kv.config_mtime || 0) * 1000;
+    const refreshedAfterBoot = mtime > 0 && mtime >= bootTime - 5000;
+    let spStatus = 'fail';
+    let spDetail = '系统应用列表为空';
+    if (spCount > 0) {
+      spStatus = refreshedAfterBoot ? 'pass' : 'warn';
+      spDetail = '共 ' + spCount + ' 个系统包 · ' + (refreshedAfterBoot ? '本次启动后已刷新' : '上次更新早于本次启动');
+    }
+    rows.push({ title: '系统应用列表刷新', status: spStatus, detail: spDetail });
+
+    const propItems = props.map((item) => {
+      const ok = (item.actual || '') === (item.expected || '');
+      const displayActual = item.actual === '' ? '(空)' : item.actual;
+      return {
+        status: ok ? 'pass' : 'fail',
+        text: item.name + ' = ' + displayActual + (ok ? '' : '（期望 ' + (item.expected === '' ? '(空)' : item.expected) + '）')
+      };
+    });
+    const bootmodeOk = !/recovery/i.test(bootmode || '');
+    propItems.push({
+      status: bootmodeOk ? 'pass' : 'fail',
+      text: 'ro.bootmode = ' + (bootmode || '(空)') + (bootmodeOk ? '' : '（仍包含 recovery）')
+    });
+    const propPass = propItems.filter((item) => item.status === 'pass').length;
+    const propsStatus = propPass === propItems.length ? 'pass' : 'fail';
+    rows.push({
+      title: '系统属性伪装',
+      status: propsStatus,
+      detail: propPass + '/' + propItems.length + ' 项符合预期',
+      items: propItems
+    });
+
+    rows.push({
+      title: '属性残留清理',
+      status: lineageCount === 0 ? 'pass' : 'fail',
+      detail: lineageCount === 0
+        ? '未发现名称或值包含 lineage 的系统属性'
+        : ('发现 ' + lineageCount + ' 项残留' + (lineagePreview ? '：' + lineagePreview : ''))
+    });
+
+    const features = String(kv.susfs_features || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const hasSusPath = features.includes('CONFIG_KSU_SUSFS_SUS_PATH');
+    const hasSusMap = features.includes('CONFIG_KSU_SUSFS_SUS_MAP');
+    const susfsAvailable = kv.susfs_binary === '1' || kv.susfs_lkm === '1';
+    let susfsStatus = 'fail';
+    let susfsDetail = '未找到 ksu_susfs 或 SUSFS LKM 标记';
+    if (susfsAvailable) {
+      susfsStatus = hasSusPath && hasSusMap ? 'pass' : 'warn';
+      susfsDetail = (kv.susfs_version || 'SUSFS') + ' · ' + (kv.susfs_variant || '未知变体') + ' · ' +
+        (kv.susfs_lkm === '1' ? 'LKM 模式' : '内核内置') + ' · ' + features.length + ' 项特性' +
+        (hasSusPath && hasSusMap ? ' · SUS_PATH/SUS_MAP 已启用' : ' · 缺少 SUS_PATH 或 SUS_MAP');
+    }
+    rows.push({ title: 'SUSFS 可用性与特性', status: susfsStatus, detail: susfsDetail });
+
+    const rootsCount = Number(kv.roots_count || 0);
+    const patternsCount = Number(kv.patterns_count || 0);
+    const scanMatches = Number(kv.scan_matches || 0);
+    let scanStatus = 'fail';
+    let scanDetail = '未配置扫描根目录或通配符';
+    if (rootsCount > 0 && patternsCount > 0) {
+      scanStatus = scanMatches > 0 ? 'pass' : 'warn';
+      scanDetail = '扫描 ' + rootsCount + ' 个根目录 × ' + patternsCount + ' 个通配符，匹配 ' + scanMatches + ' 个路径';
+    }
+    rows.push({ title: 'SUSFS 路径扫描', status: scanStatus, detail: scanDetail });
+
+    const hideCount = Number(kv.hide_count || 0);
+    const hideExisting = Number(kv.hide_existing || 0);
+    let hideStatus = 'fail';
+    let hideDetail = '未配置隐藏路径';
+    if (hideCount > 0) {
+      hideStatus = hideExisting > 0 ? (hideExisting === hideCount ? 'pass' : 'warn') : 'fail';
+      hideDetail = '配置 ' + hideCount + ' 条隐藏路径，当前存在 ' + hideExisting + ' 条';
+    }
+    rows.push({ title: 'SUSFS 隐藏路径', status: hideStatus, detail: hideDetail });
+
+    const zlibs = Number(kv.zygisk_libs || 0);
+    const zlibz = Number(kv.zygote_libzygisk || 0);
+    const zloaded = Number(kv.zygisk_loaded || 0);
+    let zygiskStatus = 'fail';
+    let zygiskDetail = '模块 zygisk 库缺失';
+    if (zlibs > 0) {
+      zygiskStatus = zlibz > 0 ? 'pass' : 'warn';
+      zygiskDetail = '模块库 ' + zlibs + ' 个 · Zygote libzygisk ' + zlibz + ' 个 · 加载记录 ' + zloaded + ' 条';
+    }
+    rows.push({ title: 'Zygisk 库隐藏映射', status: zygiskStatus, detail: zygiskDetail });
+
+    const box = $('boot-checks');
+    clear(box);
+    for (const item of rows) box.append(makeStatusRow(item));
+
+    const counts = { pass: 0, warn: 0, fail: 0, skip: 0 };
+    for (const item of rows) counts[item.status] = (counts[item.status] || 0) + 1;
+    const summary = $('boot-summary');
+    clear(summary);
+    summary.append(h('span', 'badge pass', '通过 ' + counts.pass));
+    if (counts.warn) summary.append(h('span', 'badge warn', '警告 ' + counts.warn));
+    if (counts.fail) summary.append(h('span', 'badge fail', '失败 ' + counts.fail));
+    if (!counts.warn && !counts.fail) summary.append(h('span', 'badge info', '全部通过'));
+    $('boot-checks-updated').textContent = '复查于 ' + formatTime(new Date());
+    state.bootLoaded = true;
+    state.bootRows = rows;
+  }
+
+  async function refreshBootChecks() {
+    if (state.bootBusy) return;
+    state.bootBusy = true;
+    const button = $('boot-recheck-btn');
+    if (button) button.disabled = true;
+    try {
+      const res = await ksuExec(BOOT_CHECKS_SCRIPT, 20000);
+      if (res.errno !== 0) {
+        throw new Error(res.stderr || '复查失败');
+      }
+      renderBootChecks(res.stdout);
+    } catch (err) {
+      if (!state.bootLoaded) {
+        const box = $('boot-checks');
+        clear(box);
+        box.append(h('div', 'empty-state', err && err.message ? err.message : '复查失败'));
+      }
+      notifyError(err);
+    } finally {
+      state.bootBusy = false;
+      if (button) button.disabled = false;
+    }
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.hidden = panel.id !== 'panel-' + tab;
+    });
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      const active = btn.dataset.tab === tab;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+    if (tab === 'overview' && !state.overviewLoaded && !state.overviewBusy) {
+      refreshOverview();
+    }
+    if (tab === 'logs') {
+      if (!state.bootLoaded && !state.bootBusy) refreshBootChecks();
+      const box = $('logs');
+      if (box && state.logAtBottom) box.scrollTop = box.scrollHeight;
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function init() {
+    renderThemeSwatches();
+    applySystemAccent();
+    applyTheme();
+    bindThemeEvents();
+    loadMonetColors();
+    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    if (darkQuery.addEventListener) {
+      darkQuery.addEventListener('change', () => {
+        applySystemAccent();
+        applyTheme();
+      });
+    }
+
+    for (const key of EDITABLE_KEYS) {
+      $(key).addEventListener('input', () => updateCount(key));
+    }
+
+    $('open-picker-btn').addEventListener('click', async () => {
+      const button = $('open-picker-btn');
       if (state.busy) return;
       state.busy = true;
       button.disabled = true;
       try {
-        await fn();
+        await openPicker();
       } catch (err) {
-        setStatus(err && err.message ? err.message : String(err), 'err');
+        notifyError(err);
       } finally {
         state.busy = false;
         button.disabled = false;
       }
     });
-  }
-
-  function init() {
-    applySystemAccent();
-    for (const key of KEYS) {
-      if (key !== 'system_packages') {
-        $(key).addEventListener('input', () => updateCount(key));
-      }
-    }
-    guard($('reload-btn'), async () => {
-      await loadConfig();
+    $('picker-cancel-btn').addEventListener('click', closePicker);
+    $('picker-confirm-btn').addEventListener('click', confirmPicker);
+    $('picker-search').addEventListener('input', renderPickerList);
+    $('picker-overlay').addEventListener('click', (ev) => {
+      if (ev.target === $('picker-overlay')) closePicker();
     });
-    guard($('save-btn'), saveConfig);
-    guard($('refresh-system-btn'), refreshSystemPackages);
-
-    $('exclude-add-btn').addEventListener('click', () => {
-      const input = $('exclude-input');
-      const pkg = input.value.trim();
-      if (!pkg) return;
-      const current = linesFrom($('exclude_packages').value);
-      if (!current.includes(pkg)) {
-        current.push(pkg);
-        setTextarea('exclude_packages', current);
-      }
-      input.value = '';
-    });
-    $('exclude-input').addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        $('exclude-add-btn').click();
-      }
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !$('picker-overlay').hidden) closePicker();
     });
 
-    loadConfig().catch((err) => {
-      setStatus((err && err.message) ? err.message : String(err), 'err');
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
+    $('overview-refresh-btn').addEventListener('click', refreshOverview);
+    $('boot-recheck-btn').addEventListener('click', refreshBootChecks);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') autoSaveOnLeave();
+    });
+    window.addEventListener('pagehide', autoSaveOnLeave);
+    window.addEventListener('beforeunload', autoSaveOnLeave);
+
+    loadConfig().catch(notifyError);
+    renderLogs();
     refreshLogs();
-    setInterval(refreshLogs, 1500);
+    setInterval(refreshLogs, 1000);
+    switchTab('overview');
   }
 
   window.addEventListener('DOMContentLoaded', init);

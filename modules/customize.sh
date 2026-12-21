@@ -286,12 +286,17 @@ add_susfs_hide_path() {
 extract_verified "local/bin/rename_symbol_${ARCH_SUFFIX}" "$TMPDIR"
 mv "$TMPDIR/local/bin/rename_symbol_${ARCH_SUFFIX}" "$TMPDIR/bin/rename_symbol"
 set_perm "$TMPDIR/bin/rename_symbol" 0 0 0700
+stage_dir="$TMPDIR/stagefright"
+rm -rf "$stage_dir"
+mkdir -p "$stage_dir"
 for so in "/apex/com.android.media/lib"*"/libstagefright.so" "/system/lib"*"/libstagefright.so"
 do
     [ -f "$so" ] || continue
-    mkdir -p "$MODPATH${so%/*}"
     rm -f "$MODPATH$so"
-    if ! "$TMPDIR/bin/rename_symbol" "$so" -o "$MODPATH$so" --skip-unchanged 2>&1; then
+    staged="$stage_dir$so"
+    rm -f "$staged"
+    if ! "$TMPDIR/bin/rename_symbol" "$so" -o "$staged" --skip-unchanged 2>&1; then
+        rm -f "$staged"
         rmdir -p "$MODPATH${so%/*}" 2>/dev/null || true
         print_msg "! Failed to patch the target library." "! 定位patch失败。"
         print_msg "? Press Volume Up to view supported code, Volume Down to skip." "? 按音量上前往查看代码支持，音量下跳过。"
@@ -305,13 +310,24 @@ do
         print_msg "W Fell back to the path_loop approach." "W 已回退path_loop方案。"
         continue
     fi
-    if [ ! -f "$MODPATH$so" ]; then
+    if [ ! -s "$staged" ]; then
+        rm -f "$staged"
         rmdir -p "$MODPATH${so%/*}" 2>/dev/null || true
         add_susfs_hide_path "$so"
         print_msg "W Target symbol not found; keeping path_loop fallback: $so" "W 未定位到目标符号，保留path_loop方案：$so"
         continue
     fi
+    mkdir -p "$MODPATH${so%/*}"
+    if ! mv -f "$staged" "$MODPATH$so" || [ ! -s "$MODPATH$so" ]; then
+        rm -f "$staged" "$MODPATH$so"
+        rmdir -p "$MODPATH${so%/*}" 2>/dev/null || true
+        add_susfs_hide_path "$so"
+        print_msg "W Failed to deploy patched library; keeping path_loop fallback: $so" "W 部署改写库失败，保留path_loop方案：$so"
+        continue
+    fi
+    set_perm "$MODPATH$so" 0 0 0644
 done
+rm -rf "$stage_dir"
 
 print_msg "* Setting VFS mount mode." "* 设置 VFS 挂载方式。"
 extract_verified "local/bin/yq_${ARCH_SUFFIX}" "$TMPDIR"
