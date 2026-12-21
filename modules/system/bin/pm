@@ -1,5 +1,4 @@
 #!/system/bin/sh
-set -o "pipefail"
-PATH="/system/bin:$PATH"
-[ $(id -u) -lt 10000 ] && exec cmd package "$@"
-exec cmd package "$@" | grep -iv "lineage"
+PATH=/system/bin:$PATH
+[ "$(id -u)" -lt 10000 ] && exec cmd package "$@"
+cmd package "$@" | sed 's/[Ll][Ii][Nn][Ee][Aa][Gg][Ee]/_______/g'

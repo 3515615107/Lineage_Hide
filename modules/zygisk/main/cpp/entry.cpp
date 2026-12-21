@@ -16,8 +16,8 @@
 
 namespace {
 // Android assigns application processes uids starting at 10000; system
-// components live below that.  Every third-party application process is
-// injected, so the module needs no target list or configuration file.
+// components live below that.  Injection is controlled by config.json
+// (system_packages / exclude_packages) and the fallback protection below.
 constexpr jint kAppUidStart = 10000;
 
 // System packages and user exclusions live in config.json in the module root.
@@ -51,8 +51,8 @@ std::string package_from_process_name(const std::string &name) {
     return colon == std::string::npos ? name : name.substr(0, colon);
 }
 
-// Safety boundary for the boot window before service.sh has written the
-// package list: never inject the ROM's own critical components.
+// Safety boundary for the boot window before boot-completed.sh has written
+// the package list: never inject the ROM's own critical components.
 bool is_fallback_system_component(const std::string &package) {
     constexpr const char *kExcludedPrefixes[] = {
         "android.process.",

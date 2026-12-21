@@ -4,8 +4,8 @@
 
 | Version / 版本 | Supported / 支持 |
 | --- | --- |
-| 2.1.x | ✅ |
-| < 2.1 | ❌ |
+| 3.2.x | ✅ |
+| < 3.2 | ❌ |
 
 Only the latest release receives security fixes. Older releases may contain
 known issues and should be upgraded before reporting a problem.
@@ -39,9 +39,9 @@ Please include as much of the following as possible:
 
 - Module version, release tag, and installation method
 - Device model, Android/ROM version, kernel version, and architecture
-- Root manager (Magisk/KernelSU) and Zygisk implementation
+- Root manager (BakaSU/KernelSU) and Zygisk implementation
 - SUSFS status and relevant kernel/module configuration
-- Affected component (`boot-completed.sh`, installer scripts, native Hook, build script, etc.)
+- Affected component (`customize.sh`, `post-mount.sh`, `boot-completed.sh`, WebUI, native hooks, packaging/kernel-patch scripts, etc.)
 - Reproduction steps, expected behavior, and actual behavior
 - Impact assessment and attack prerequisites
 - Sanitized logs or a minimal proof of concept
@@ -50,9 +50,9 @@ Please include as much of the following as possible:
 
 - 模块版本、Release 标签和安装方式
 - 设备型号、Android/ROM 版本、内核版本和架构
-- Root 管理器（Magisk/KernelSU）与 Zygisk 实现
+- Root 管理器（BakaSU/KernelSU）与 Zygisk 实现
 - SUSFS 状态及相关内核/模块配置
-- 受影响组件（`boot-completed.sh`、安装脚本、native Hook、构建脚本等）
+- 受影响组件（`customize.sh`、`post-mount.sh`、`boot-completed.sh`、WebUI、native Hook、打包/内核补丁脚本等）
 - 复现步骤、预期行为和实际行为
 - 影响评估与攻击前提
 - 已脱敏的日志或最小化 PoC

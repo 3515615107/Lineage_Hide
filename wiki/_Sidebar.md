@@ -1,4 +1,4 @@
-# Lineage Hide
+# Lineage Hide / 隐藏模块
 
 - [Home / 首页](Home)
 - [Installation / 安装](Installation)
@@ -10,5 +10,5 @@
 
 ---
 
-- [Releases](https://github.com/3515615107/Lineage_Hide/releases)
-- [Changelog](https://github.com/3515615107/Lineage_Hide/blob/main/changelog.md)
+- [Releases / 发布](https://github.com/3515615107/Lineage_Hide/releases)
+- [Changelog / 更新日志](https://github.com/3515615107/Lineage_Hide/blob/main/changelog.md)

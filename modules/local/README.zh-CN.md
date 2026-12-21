@@ -1,6 +1,6 @@
-# 本地辅助二进制源码与校验值
+# Local Helper Sources & Checksums / 本地辅助二进制来源与校验值
 
-保存日期：2026-12-20
+Date / 日期：2026-12-20
 
 - `*_arm` 文件为 32 位 ARM（ELF32）Android 可执行文件。
 - `*_arm64` 文件为 64 位 ARM（AArch64 / ELF64）Android 可执行文件。
@@ -8,7 +8,7 @@
 `local/bin/rename_symbol_{arm,arm64}` 与 `local/bin/patch_osversion_{arm,arm64}`
 由 `assembleRelease` 从 `modules/local/src/*.cpp` 构建，不是第三方二进制。
 
-## 内置辅助二进制
+## Bundled helper binaries / 内置辅助二进制
 
 ### `local/bin/jq_arm`
 

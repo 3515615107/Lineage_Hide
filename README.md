@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Wiki](https://github.com/3515615107/Lineage_Hide/wiki)
 
-Lineage Hide is a Zygisk module that removes LineageOS and other custom-ROM
+Lineage Hide is a Zygisk module that removes LineageOS / custom-ROM
 fingerprints from applications.  Every third-party app is covered.
 
 **Search keywords / 搜索关键词**：Lineage Hide、LineageOS hide module、Zygisk module、
@@ -24,7 +24,7 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 - [Pairing with SUSFS (important)](#pairing-with-susfs-important)
 - [Important Zygisk Next settings (otherwise some apps crash)](#important-zygisk-next-settings-otherwise-some-apps-crash)
 - [Hidden channels](#hidden-channels)
-- [Injection scope](#injection-scope)
+- [Injection scope and configuration](#injection-scope-and-configuration)
 - [Installation and boot integration](#installation-and-boot-integration)
 - [Kernel-side path hiding](#kernel-side-path-hiding)
 - [KernelSU selinux_hide hardening](#kernelsu-selinux_hide-hardening)
@@ -76,18 +76,17 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 - **The installer edits system files and configures VFS**:
   - it installs the `pm`/`service` wrappers under the module's `system/bin`
     and snapshots the current `/system/bin/service` as `service.orig`;
-  - it rewrites `/system/build.prop` (plus `/product/etc`, `/system_ext/etc`
-    and `/system/system_dlkm/etc`) during installation: `userdebug` becomes
-    `user`, `ro.product.*.model` values are normalized, `*.build.fingerprint`
-    values are rebuilt as
+  - it scans every `build.prop` under `/product`, `/system`, `/system_ext`,
+    `/vendor` and `/odm` during installation: `userdebug` becomes `user`,
+    `ro.product.*.model` values are normalized, `*.build.fingerprint` values
+    are rebuilt as
     `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`,
-    and `ro.product.product.device` is set from `ro.lineage.device`;
-  - it generates symbol-patched copies of `/system/lib64/libstagefright.so`,
-    `/system/lib/libstagefright.so` and the matching
-    `/apex/com.android.media/lib64/libstagefright.so` /
-    `/apex/com.android.media/lib/libstagefright.so` copies with the bundled C++
-    `rename_symbol` helper; `post-mount.sh` registers the APEX copies through
-    Hybrid Mount VFS rules;
+    `/product/etc/build.prop` gets the corrected device and description, and
+    `/vendor/build.prop` gets the current security patch date;
+  - patches `libstagefright.so` into a temporary staging tree first; only a
+    successful, non-empty `rename_symbol` output (without the detector symbol)
+    is moved into the module directory and registered by `post-mount.sh`
+    through Hybrid Mount VFS rules for APEX copies;
   - the installer removes the patched libraries from `boot-completed.sh`'s
     SUSFS path list so they stay visible; if patching fails it keeps the SUSFS
     path-loop fallback for that library;
@@ -196,27 +195,28 @@ compatibility note above for the recommended Zygisk Next build.
 
 | Channel | Mechanism |
 | --- | --- |
-| ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are filtered in the Parcel layer, direct app lookups are rewritten in a private request copy. Keywords: `lineage`, `crdroid`, `aospa`, `pixelexperience`, `omnirom`, `protonaosp`, plus the exact name `profile` |
+| ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are filtered in the Parcel layer, direct app lookups are rewritten in a private request copy. Keyword: `lineage`, plus the exact name `profile` |
 | Resource package | AssetManager name/ID lookups treat `lineageos.platform` (resource package id `0x3f`) as absent |
-| System features | `hasSystemFeature` requests are rewritten and the Parcel read path returns equal-length placeholders for the nine `org.lineageos.*` names (including `org.lineageos.accessories`) |
-| Protected broadcasts | the ten lineage protected actions are replaced in a private copy of outbound `IActivityManager` requests |
+| System features | `hasSystemFeature` requests are rewritten and the Parcel read path returns equal-length `_` placeholders for the nine `org.lineageos.*` names (including `org.lineageos.accessories`) |
+| Protected broadcasts | the ten lineage protected actions are replaced with equal-length `_` in a private copy of outbound `IActivityManager` requests |
 | Reflection constant | `AssetManager.LINEAGE_APK_PATH` is removed from `getDeclaredField`, `getField` and the `getDeclaredFields` family (AssetManager only) |
 
 All in-process channels are always on, length-preserving, process-local and
 never write into Binder reply buffers.
 
-## Injection scope
+## Injection scope and configuration
 
-There is no configuration.  The module injects a process when:
+The module injects a process when:
 
 1. its uid is an application uid (`>= 10000`), and
-2. its package is not a system package.
+2. its package is not a system package or excluded by `config.json`.
 
 System packages and user exclusions are stored in `config.json` in the module
 root:
 
-- `system_packages`: populated during installation from `pm list packages -s`;
-  only packages in this list are treated as system apps;
+- `system_packages`: generated by `customize.sh` from `pm list packages -s` and
+  refreshed automatically by `boot-completed.sh` on every boot; packages in
+  this list are treated as system apps;
 - `exclude_packages`: additional third-party packages to skip injection;
 - `susfs_find_roots`, `susfs_find_patterns`, `susfs_hide_paths`: SUSFS path
   scanning and hiding configuration consumed by `boot-completed.sh`.
@@ -226,11 +226,24 @@ hardcoded fallback protects SystemUI, Settings, the permission controller, core
 providers, core services and `org.lineageos.*` apps.
 `FORCE_DENYLIST_UNMOUNT` is always requested.
 
-The module includes a WebUI (`webroot/index.html`) for editing all arrays in
-`config.json`, adding `exclude_packages`, refreshing `system_packages` from
-`pm list packages -s`, and viewing `lineage_hide` logcat output.  The runtime
-`jq` binary is installed into the module directory for `boot-completed.sh` and
-WebUI support.
+The module includes a WebUI (`webroot/index.html`) with four bottom tabs:
+
+- **Overview**: system information, installer/runtime results, the five Zygisk
+  Hidden channels and SUSFS information;
+- **Config**: a scrollable three-row list of third-party apps whose checkboxes
+  immediately save `exclude_packages` (restart the target app to apply), plus
+  the SUSFS scan roots/patterns and hide-path editors.  Each SUSFS card has a
+  circular save button that writes the config and runs
+  `boot-completed.sh --susfs-only` to re-register hiding immediately;
+- **Logs**: automatic `boot-completed.sh` rule verification and a live,
+  cumulative `lineage_hide` logcat view;
+- **Theme**: full Material theme controls (system/light/dark mode, system Monet
+  or custom seed color, contrast, corner radius scaling and palette preview).
+
+`system_packages` is refreshed automatically at boot and is not managed by the
+WebUI.  The WebUI follows the system language: Chinese locales use Chinese and
+all non-Chinese locales use English uniformly.  The runtime `jq` binary is
+installed into the module directory for `boot-completed.sh` and WebUI support.
 
 ## Installation and boot integration
 
@@ -238,21 +251,23 @@ Installation (`customize.sh`) performs the persistent work: it verifies
 SUSFS/Hybrid Mount VFS and the kernel config options, checks for module updates,
 unloads old mount rules, extracts the wrappers/tools/Zygisk libraries,
 snapshots `/system/bin/service` as `service.orig`, patches
-`libstagefright.so`, sets the module's Hybrid Mount rule to `vfs`, rewrites the
-four `build.prop` files, optionally patches Tricky Store's `classes.dex`,
-installs `config.json` / WebUI assets and the runtime `jq` binary, and disables
-`org.lineageos.jelly`.  At boot,
-`boot-completed.sh` handles the runtime state:
+`libstagefright.so`, sets the module's Hybrid Mount rule to `vfs`, updates the
+`build.prop` files under `/product`, `/system`, `/system_ext`, `/vendor` and
+`/odm`, optionally patches Tricky Store's `classes.dex`, installs
+`config.json` / WebUI assets and the runtime `jq` binary, and disables
+`org.lineageos.jelly`.  At boot, `boot-completed.sh` refreshes
+`system_packages` from `pm list packages -s` and handles the runtime state:
 
 1. overrides `pm`: the module ships `system/bin/pm`, which forwards calls to
    `cmd package` and, for application processes (uid >= 10000), rewrites
-   `lineage` → `unknown`, `Lineage` → `Unknown` and `LINEAGE` → `UNKNOWN`
-   in the output;
+   `lineage` (case-insensitive) to equal-length `_______` underscores in the
+   output;
 2. overrides `service`: the module ships `system/bin/service`.  On a OnePlus
    8T (`ro.product.model=KB2000`) an application's `service list` call receives
    a fixed 392-entry list; other calls delegate to the original service binary
-   (`service.orig`) and apply the same length-preserving rewrite.  On every
-   other device all application calls are proxied and rewritten;
+   (`service.orig`) and apply the same length-preserving rewrite to
+   `_______` underscores.  On every other device all application calls are
+   proxied and rewritten;
 3. waits for CE storage (`sys.user.0.ce_available`), fills missing properties
    (`ro.rom.version`, `ro.build.version.ota`, `ro.build.ota.versionname`,
    `init.svc.adb_root`), and spoofs bootloader/verified-boot state:
@@ -317,8 +332,8 @@ scripts/kernel_patch/add_sus_lineage_hide.sh --revert /path/to/kernel # remove
 
 It writes `include/linux/lineage_hide.h`, edits `do_proc_readlink()` in
 `fs/proc/base.c` and `seq_file_path()` in `fs/seq_file.c`, and backs up edited
-files as `*.lineage_hide.bak`.  `lineage`/`Lineage` become
-`unknown`/`Unknown`.  It also neutralizes the `-dirty` suffix in
+files as `*.lineage_hide.bak`.  `lineage` (case-insensitive) becomes an
+equal-length `_______` underscore string.  It also neutralizes the `-dirty` suffix in
 `scripts/setlocalversion`, so a locally modified tree does not advertise that
 state through `uname -r`.  Rebuild and flash the kernel afterwards; only the
 displayed string changes, file access and resource loading are untouched.
@@ -369,9 +384,9 @@ are backed up as `*.selinux_hide.bak`; rebuild and flash the kernel afterwards.
 Install Gradle 8.11.1, JDK 17 and the Android SDK/NDK.  The repository's
 `gradlew` delegates to Gradle on `PATH`.
 
-```bash
+```sh
 ./gradlew :modules:assembleRelease
-bash scripts/package.sh
+sh scripts/package.sh
 ```
 
 `assembleRelease` builds the Zygisk library for `arm64-v8a` and `armeabi-v7a`
@@ -397,43 +412,21 @@ module updates from the repository's releases.
 
 ## Verification
 
-Quick checks; the detailed checklist is in
-[README.zh-CN.md](README.zh-CN.md).
-
-- In a third-party app: `getSystemAvailableFeatures()` shows no
-  `org.lineageos.*` names (including `org.lineageos.accessories`), the
-  `lineageos.platform` resource id `0x3f` is absent, and
-  `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` throws
-  `NoSuchFieldException`.
-- In a system app (Settings, SystemUI, `org.lineageos.*`) all of the above must
-  still be visible, since those processes are never injected.
-- `pm list packages` in a third-party app shows no `lineage` entries (they
-  appear as `unknown`), while root/shell still sees the original output;
-- `service list` contains no ROM-named services (on KB2000 it returns the
-  static 392-entry list), and root/shell still sees the original output.
-  `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is
-  `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.build.type` is
-  `user`, `ro.debuggable` is `0` and `ro.config.ringtone` is `unknown`.
-  `getprop ro.build.fingerprint` must still contain `:user/` (not the bare
-  value `user`), and `ro.build.flavor` must not be truncated to `user`;
-- the patched `libstagefright.so` copies under `/system/lib64` and
-  `/system/lib` (and the matching `/apex/com.android.media/lib64` or
-  `/apex/com.android.media/lib` copies when present) no longer export
-  `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the
-  rest of the library keep working; if patching fails, the original library
-  keeps its SUSFS path-loop fallback;
-- If Tricky Store is installed, its `classes.dex` no longer contains the
-  `160000` fallback and the Tag 705 `osVersion` reports `<release>0000`
-  (the patcher keeps `classes.dex.orig`);
-- Douyin launches normally and passes its environment checks.
-- Hook logs are emitted through Android logcat with tag `lineage_hide` by the
-  root Zygisk companion process; no module-root log file is written. The
-  companion socket is closed before `preAppSpecialize` returns, so Zygisk Next
-  does not report an FD-leak issue; logs emitted after specialization are not
-  recorded. Ordinary apps cannot read log entries emitted by the root
-  companion UID. Root/shell log example:
-  `adb logcat -s lineage_hide` or `su -c 'logcat -s lineage_hide'`.
-  `boot-completed.sh` output appears in the kernel/manager log.
+1. **Module loading**: after a third-party app launches, root logcat (tag `lineage_hide`) should show `enabled uid=<uid> process=<process>` (hook logs come from the root companion to logcat, with no module-root log file); system apps (Settings, SystemUI, `org.lineageos.*`) must not show this line;
+2. **ServiceManager**: service enumeration in a third-party app must not contain keyword services; Settings and other system apps still see them;
+3. **Resource package**: in a third-party app, `getIdentifier("config_enableLiveDisplay", "bool", "lineageos.platform")` returns `0`; system apps still return the real ID;
+4. **Features**: in a third-party app, `hasSystemFeature("org.lineageos.livedisplay")` and `hasSystemFeature("org.lineageos.accessories")` are both `false`, and `getSystemAvailableFeatures()` contains no real `org.lineageos.*` names;
+5. **Broadcasts**: sending `lineageos.intent.action.REFRESH_PREFERENCE` from a third-party app does not throw, and the received broadcast action has been replaced with an equal-length value (it no longer matches `lineageos.*`);
+6. **Reflection constant**: in a third-party app, `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` throws `NoSuchFieldException`; system apps still see it;
+7. **SUSFS registration**: `ksu_susfs` registration status is available in the manager/SUSFS state; app `/proc/self/maps` must not show module `.so` files or lineage paths;
+8. **Kernel patch**: procfs path output for `/proc/self/fd/*` and related paths containing keywords is rewritten to equal-length underscores (`_______`); root processes are unaffected;
+9. **Service list**: third-party app `service list` contains no `lineage` service names (matching substrings become `_______`; OnePlus 8T returns the static 392-entry list); root/shell still sees the original output;
+10. **pm command**: third-party app `pm list packages` output contains no `lineage` (shown as equal-length `_______` underscores); root/shell still sees the original output;
+11. **Bootloader properties**: `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.build.type` is `user`, `ro.debuggable` is `0`, and `ro.config.ringtone` is `unknown`; `getprop ro.build.fingerprint` must still contain `:user/` (not the bare value `user`), and `ro.build.flavor` must not be truncated to `user`;
+12. **libstagefright symbols**: after successful patching, `/system/lib64/libstagefright.so`, `/system/lib/libstagefright.so` and the matching APEX copies no longer export `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the rest of the library keep working; if patching fails, the original library keeps its SUSFS path-loop fallback;
+13. **Tricky Store**: if installed, `classes.dex` no longer contains the `160000` fallback and Tag 705 `osVersion` reports `<Android release>0000` (the patcher keeps `classes.dex.orig`);
+14. **KSU privileged probes**: after enabling `selinux_hide`, app probes for blocked contexts such as `u:r:adbroot:s0`, `u:r:su:s0`, `u:r:magisk:s0`, and `u:r:ksu:s0` through `/sys/fs/selinux/context`, `/sys/fs/selinux/access`, setprocattr or the App Zygote `NETLINK_SELINUX` socket `security.selinux` setxattr path all return `EINVAL`; root/shell processes are unaffected;
+15. **Douyin**: Douyin launches normally and passes its environment checks (see the screenshots above).
 
 ## Design notes
 
@@ -493,12 +486,12 @@ Quick checks; the detailed checklist is in
 ```
 modules/                     Magisk/KernelSU module source
   module.prop                module identity (id=lineage_hide)
-  config.json                WebUI/installer-managed settings (system/exclude packages, SUSFS arrays)
-  webroot/index.html         Module WebUI management page
+  config.json                installer/boot/WebUI-managed settings (system/exclude packages, SUSFS arrays)
+  webroot/index.html         Module WebUI (overview/config/logs/theme tabs)
   build.gradle.kts           Gradle build; points to zygisk/main/cpp
-  customize.sh               installer (checks, VFS setup, wrappers, build.prop, stagefright, Tricky Store)
-  post-mount.sh              post-mount hook: registers APEX libstagefright copies with Hybrid Mount VFS
-  boot-completed.sh          boot-completed stage: property spoofing + ksu_susfs path/map registration
+  customize.sh               installer (checks, VFS setup, wrappers, build.prop, staged stagefright, Tricky Store)
+  post-mount.sh              post-mount hook: registers patched APEX copies with Hybrid Mount VFS
+  boot-completed.sh          boot-completed stage: system_packages refresh, property spoofing, ksu_susfs registration
   system/bin/pm              pm wrapper (application output scrubbing)
   system/bin/service         service wrapper (OnePlus 8T static list + output scrubbing)
   local/README.md            helper binary provenance and checksums (English)

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # SPDX-License-Identifier: GPL-2.0
 #
 # selinux_hide_expand.sh - block privileged SELinux context probes from
@@ -37,7 +37,7 @@
 # <tree> is either the kernel source root (KernelSU is cloned at
 # <tree>/KernelSU and symlinked as drivers/kernelsu) or the KernelSU repo
 # root itself.
-set -euo pipefail
+set -eu
 
 usage() {
     cat <<'EOF'

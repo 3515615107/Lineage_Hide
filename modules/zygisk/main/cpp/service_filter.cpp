@@ -5,11 +5,6 @@
 namespace {
 constexpr const char *kKeywords[] = {
     "lineage",
-    "crdroid",
-    "aospa",
-    "pixelexperience",
-    "omnirom",
-    "protonaosp",
 };
 
 constexpr const char *kExactServices[] = {

@@ -1,77 +1,78 @@
-resetprop -w sys.user.0.ce_available "false"
-
+#!/system/bin/sh
 MODDIR=${0%/*}
-CONFIG="$MODDIR/config.json"
-JQ="$MODDIR/local/bin/jq"
+CONFIG=$MODDIR/config.json
+JQ=$MODDIR/local/bin/jq
 
-pm list packages -s | sed 's/^package://' | sort -u |
-    "$JQ" -Rs --slurpfile cfg "$CONFIG" \
-        '. as $raw | $cfg[0] | .system_packages = ($raw | split("\n") | map(select(length > 0)))' \
-        > "$MODDIR/config.json.tmp" &&
-    mv "$MODDIR/config.json.tmp" "$CONFIG"
-rm -f "$MODDIR/config.json.tmp"
-
-check_reset_prop() {
-    [ $# -ne 2 ] && return 1
-    local NAME=$1
-    local EXPECTED=$2
-    local VALUE
-    VALUE=$(getprop "$NAME")
-    [ "$VALUE" = "$EXPECTED" ] || resetprop -n "$NAME" "$EXPECTED"
+sync_prop() {
+    [ "$(getprop "$1")" = "$2" ] || resetprop -n "$1" "$2"
 }
 
-contains_reset_prop() {
-    [ $# -ne 3 ] && return 1
-    local NAME=$1
-    local CONTAINS=$2
-    local NEWVAL=$3
-    case "$(getprop "$NAME")" in
-        *"$CONTAINS"*) resetprop -n "$NAME" "$NEWVAL" ;;
+sync_props() {
+    while [ "$#" -ge 2 ]; do
+        sync_prop "$1" "$2"
+        shift 2
+    done
+}
+
+contains_prop() {
+    case "$(getprop "$1")" in
+        *"$2"*) resetprop -n "$1" "$3" ;;
     esac
 }
 
-check_reset_prop "ro.boot.verifiedbootstate" "green"
-check_reset_prop "ro.debuggable" "0"
-check_reset_prop "ro.force.debuggable" "0"
-check_reset_prop "ro.secure" "1"
-check_reset_prop "ro.adb.secure" "1"
-check_reset_prop "ro.build.type" "user"
-check_reset_prop "ro.build.tags" "release-keys"
-check_reset_prop "init.svc.adb_root" ""
-check_reset_prop "ro.boot.flash.locked" "1"
-check_reset_prop "ro.config.ringtone" "unknown"
+if [ "${1:-}" != --susfs-only ]; then
+    resetprop -w sys.user.0.ce_available false
 
-contains_reset_prop "ro.bootmode" "recovery" "unknown"
+    pm list packages -s | sed 's/^package://' | sort -u |
+        "$JQ" -Rs --slurpfile cfg "$CONFIG" \
+            '. as $raw | $cfg[0] | .system_packages = ($raw | split("\n") | map(select(length > 0)))' \
+            > "$CONFIG.tmp" &&
+        mv "$CONFIG.tmp" "$CONFIG"
+    rm -f "$CONFIG.tmp"
 
-check_reset_prop "ro.boot.vbmeta.device_state" "locked"
-check_reset_prop "ro.boot.vbmeta.avb_version" "1.4"
-check_reset_prop "ro.boot.vbmeta.hash_alg" "sha256"
-check_reset_prop "ro.boot.vbmeta.size" "4096"
+    sync_props \
+        ro.boot.verifiedbootstate green \
+        ro.debuggable 0 \
+        ro.force.debuggable 0 \
+        ro.secure 1 \
+        ro.adb.secure 1 \
+        ro.build.type user \
+        ro.build.tags release-keys \
+        init.svc.adb_root "" \
+        ro.boot.flash.locked 1 \
+        ro.config.ringtone unknown \
+        ro.boot.vbmeta.device_state locked \
+        ro.boot.vbmeta.avb_version 1.4 \
+        ro.boot.vbmeta.hash_alg sha256 \
+        ro.boot.vbmeta.size 4096
 
-getprop | awk -F '\\[|\\]: \\[|\\]' '/[Ll]ineage/ {
-    key = $2
-    value = $3
-    if (key ~ /[Ll]ineage/) {
-        system("exec resetprop -d \"" key "\"")
-    } else if (value ~ /[Ll]ineage/) {
-        gsub(/[Ll]ineage_?/, "", value)
-        system("exec resetprop -n \"" key "\" \"" value "\"")
+    contains_prop ro.bootmode recovery unknown
+
+    getprop | awk -F '\\[|\\]: \\[|\\]' '/[Ll]ineage/ {
+        key = $2
+        value = $3
+        if (key ~ /[Ll]ineage/) {
+            system("exec resetprop -d \"" key "\"")
+        } else if (value ~ /[Ll]ineage/) {
+            gsub(/[Ll]ineage_?/, "", value)
+            system("exec resetprop -n \"" key "\" \"" value "\"")
+        }
+    }'
+fi
+
+if [ -e /sys/module/susfs_guard_lkm ]; then
+    ksu_susfs() {
+        case "$1" in
+            add_sus_path*) printf 'add %s\n' "$2" > /proc/susfs_path ;;
+            add_sus_map) printf 'add %s\n' "$2" > /proc/susfs_map ;;
+            *) command ksu_susfs "$@" ;;
+        esac
     }
-}'
-
-[ -e "/sys/module/susfs_guard_lkm" ] && ksu_susfs() {
-    case "$1" in
-        "add_sus_path"*)
-            echo "add $2" > "/proc/susfs_path"
-        ;;
-        "add_sus_map")
-            echo "add $2" > "/proc/susfs_map"
-        ;;
-        *)
-            command ksu_susfs "$@"
-        ;;
-    esac
-}
+elif [ -x /data/adb/ksu/bin/ksu_susfs ]; then
+    ksu_susfs() { /data/adb/ksu/bin/ksu_susfs "$@"; }
+else
+    ksu_susfs() { command ksu_susfs "$@"; }
+fi
 
 susfs_roots=$("$JQ" -r '.susfs_find_roots[]' "$CONFIG")
 susfs_patterns=$("$JQ" -r '.susfs_find_patterns[]' "$CONFIG")
@@ -85,19 +86,20 @@ done | sort -u | while IFS= read -r line; do
     [ -f "$line" ] && ksu_susfs add_sus_map "$line"
 done
 
-"$JQ" -r '.susfs_hide_paths[]' "$CONFIG" | while IFS= read -r i; do
-    ksu_susfs add_sus_path_loop "$i"
+"$JQ" -r '.susfs_hide_paths[]' "$CONFIG" | while IFS= read -r path; do
+    ksu_susfs add_sus_path_loop "$path"
 done
 
 find_zygisk() {
-    awk '$6 ~ /\/libzygisk\.so$/ && !seen[$6]++ {print $6}' \
-    "/proc/$(pidof "$1")/maps"
+    _pid=$(pidof "$1" 2>/dev/null)
+    [ -n "$_pid" ] || return 0
+    awk '$6 ~ /\/libzygisk\.so$/ && !seen[$6]++ {print $6}' "/proc/$_pid/maps" 2>/dev/null
 }
 
 {
     find_zygisk zygote
     find_zygisk zygote64
     find "$MODDIR/zygisk" -type f
-} | while IFS= read -r line; do
-    ksu_susfs add_sus_map "$line"
+} | while IFS= read -r path; do
+    ksu_susfs add_sus_map "$path"
 done

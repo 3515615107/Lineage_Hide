@@ -1,8 +1,8 @@
 #!/system/bin/sh
-set -o "pipefail"
-PATH="/system/bin:$PATH"
-[ $(id -u) -lt 10000 ] && exec -a service service.orig "$@"
-[ "$1" = "list" ] && [ "$(getprop "ro.product.model")" = "KB2000" ] && exec cat << "EOF" || exec -a service service.orig "$@" | sed "s/lineage/unknown/g; s/Lineage/Unknown/g; s/LINEAGE/UNKNOWN/g"
+PATH=/system/bin:$PATH
+[ "$(id -u)" -lt 10000 ] && exec -a service service.orig "$@"
+if [ "${1:-}" = list ] && [ "$(getprop ro.product.model)" = KB2000 ]; then
+    exec cat <<'EOF'
 Found 392 services:
 0	AtlasService: [android.atlas.service]
 1	DockObserver: []
@@ -397,3 +397,5 @@ Found 392 services:
 390	wifiscanner: [android.net.wifi.IWifiScanner]
 391	window: [android.view.IWindowManager]
 EOF
+fi
+exec -a service service.orig "$@" | sed 's/[Ll][Ii][Nn][Ee][Aa][Gg][Ee]/_______/g'

@@ -118,8 +118,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo '[package] bash scripts/package.sh'
-          bash scripts/package.sh
+          echo '[package] sh scripts/package.sh'
+          sh scripts/package.sh
 
       - name: Verify packaged module
         shell: bash

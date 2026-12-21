@@ -23,7 +23,7 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 - [与 SUSFS 搭配（重要）](#与-susfs-搭配重要)
 - [Zygisk Next 重要配置（否则部分应用会闪退）](#zygisk-next-重要配置否则部分应用会闪退)
 - [隐藏通道总览](#隐藏通道总览)
-- [注入范围（无配置）](#注入范围无配置)
+- [注入范围与配置](#注入范围与配置)
 - [安装与启动集成](#安装与启动集成)
 - [内核侧路径隐藏](#内核侧路径隐藏)
 - [KernelSU SELinux 状态加固](#kernelsu-selinux-状态加固)
@@ -68,18 +68,16 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 - **安装器会修改系统文件并配置 VFS**：
   - 把 `pm`/`service` wrapper 安装到模块的 `system/bin`，并把当前
     `/system/bin/service` 备份为 `service.orig`；
-  - 安装时改写 `/system/build.prop`（以及 `/product/etc`、
-    `/system_ext/etc`、`/system/system_dlkm/etc`）：`userdebug` 改为 `user`，
-    所有 `ro.product.*.model` 归一到当前机型，所有 `*.build.fingerprint`
-    重建为
-    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`，
-    并把 `ro.product.product.device` 设为 `ro.lineage.device`；
-  - 使用内置 C++ `rename_symbol` 工具生成
-    `/system/lib64/libstagefright.so`、`/system/lib/libstagefright.so` 与对应
-    `/apex/com.android.media/lib64/libstagefright.so`、
-    `/apex/com.android.media/lib/libstagefright.so` 的符号改写副本；
-    `post-mount.sh` 通过 Hybrid Mount VFS 规则注册 APEX 副本；
-  - 成功改写的库会从 `boot-completed.sh` 的 SUSFS 路径列表中删除，保持可见；
+  - 安装时扫描 `/product`、`/system`、`/system_ext`、`/vendor`、`/odm`
+    下所有 `build.prop`：`userdebug` 改为 `user`，`ro.product.*.model`
+    归一到当前机型，`*.build.fingerprint` 重建为
+    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`；
+    同时修正 `/product/etc/build.prop` 的设备名与描述，以及
+    `/vendor/build.prop` 的安全补丁日期；
+  - 使用内置 C++ `rename_symbol` 工具先把 `libstagefright.so` 改写输出到临时
+    暂存目录；只有返回成功、输出非空且不再包含目标符号的副本才会移入模块
+    安装目录，APEX 副本随后由 `post-mount.sh` 通过 Hybrid Mount VFS 规则注册；
+  - 成功改写的库会从 `boot-completed.sh` 的 SUSFS 路径列表中移除，保持可见；
     如果改写失败，则保留该库的 SUSFS path-loop 回退；
   - 如果存在 `/data/adb/modules/tricky_store/classes.dex`，安装器会用内置
     C++ `patch_osversion` 工具原地把 TEESimulator-RS 的 Tag 705
@@ -147,14 +145,14 @@ root 相关异常，这些截图作为测试记录保留，并不表示所有检
 模块只能改变“目标进程内能看到什么”。内核对外报告的内容——路径可见性、已经打开
 的 fd、系统属性——依赖 BakaSU / KernelSU 内核上的 SUSFS，本项目内置配套胶水：
 
-- `boot-completed.sh` 每次开机调用系统提供的 `ksu_susfs`：
-  - 把带 ROM 关键词的文件注册为 `add_sus_path_loop`，使目录列表与路径查询对应用不可见；
-  - 把文件映射与 idmap 注册为 `add_sus_map`，使其从应用 `/proc/self/maps` 中消失；
-  - 用 `resetprop` 删除或清洗含 `lineage` 的系统属性；
-  - 隐藏模块自身的 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 与 Zygisk 库；
-  - SUSFS 以内核模块（LKM）方式提供（`/sys/module/susfs_guard_lkm`）时，
-    `add_sus_path*` 与 `add_sus_map` 改为写入 `/proc/susfs_path` 与
-    `/proc/susfs_map`；
+- `boot-completed.sh` 每次开机刷新 `system_packages`，并调用系统提供的
+  `ksu_susfs` 把带 ROM 关键词的文件注册为 `add_sus_path_loop`、映射注册为
+  `add_sus_map`，同时用 `resetprop` 删除或清洗含 `lineage` 的系统属性；SUSFS
+  以内核模块（LKM，`/sys/module/susfs_guard_lkm`）方式提供时，
+  `add_sus_path*` 与 `add_sus_map` 改为写入 `/proc/susfs_path` 与
+  `/proc/susfs_map`；
+- 同时隐藏模块自身的 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 与
+  Zygisk 库，使其从应用 `/proc/self/maps` 中消失；
 - 从 zygote 继承的 fd 的 readlink 目标（`/proc/<pid>/fd/*`）需要
   `scripts/kernel_patch/add_sus_lineage_hide.sh` 打的内核补丁；SUSFS 单独不会改写它。
 
@@ -177,25 +175,26 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 
 | 通道 | 机制 |
 | --- | --- |
-| ServiceManager 服务 | `BinderProxy.transactNative` JNI hook；枚举/调试回复在 Parcel 层过滤；应用发起的直接 lookup 在私有请求副本中等长改写。关键词：`lineage`、`crdroid`、`aospa`、`pixelexperience`、`omnirom`、`protonaosp`，精确匹配 `profile` |
+| ServiceManager 服务 | `BinderProxy.transactNative` JNI hook；枚举/调试回复在 Parcel 层过滤；应用发起的直接 lookup 在私有请求副本中等长改写。关键词：`lineage`，精确匹配 `profile` |
 | 资源包 | AssetManager 名称/ID 查询把 `lineageos.platform`（资源包 id `0x3f`）按不存在处理 |
-| 系统 feature | 改写 `hasSystemFeature` 请求；`Parcel` 读取侧把 9 个 `org.lineageos.*` 名称（含 `org.lineageos.accessories`）替换为等长占位串 |
-| 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 10 个 lineage Action |
+| 系统 feature | 改写 `hasSystemFeature` 请求；`Parcel` 读取侧把 9 个 `org.lineageos.*` 名称（含 `org.lineageos.accessories`）替换为等长 `_` 占位串 |
+| 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 10 个 lineage Action 为 `_` |
 | 反射常量 | `AssetManager.LINEAGE_APK_PATH` 从 `getDeclaredField`/`getField`/`getDeclaredFields` 系列中移除（仅对 `AssetManager` 生效） |
 
 所有进程内通道都**常开**、只作用于被注入的应用进程、保持长度不变，且不写 Binder
 回复缓冲区。
 
-## 注入范围（无配置）
+## 注入范围与配置
 
 模块在满足以下条件时注入一个进程：
 
 1. uid 属于应用范围（`>= 10000`）；
-2. 其包名不在系统包清单中。
+2. 其包名不在系统包清单中，也不在 `config.json` 的排除列表中。
 
 系统应用列表与用户排除项保存在模块根目录的 `config.json`：
 
-- `system_packages`：安装时由 `pm list packages -s` 生成，列表中的包视为系统应用；
+- `system_packages`：由 `customize.sh` 从 `pm list packages -s` 生成，并在每次
+  开机时由 `boot-completed.sh` 自动刷新；列表中的包视为系统应用；
 - `exclude_packages`：额外排除、不注入的三方应用包名；
 - `susfs_find_roots`、`susfs_find_patterns`、`susfs_hide_paths`：供
   `boot-completed.sh` 使用的 SUSFS 路径扫描与隐藏配置。
@@ -204,28 +203,41 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 覆盖 SystemUI、Settings、权限控制器、核心 providers、核心服务与
 `org.lineageos.*` 应用。`FORCE_DENYLIST_UNMOUNT` 始终开启。
 
-模块内置 WebUI（`webroot/index.html`），可管理 `config.json` 全部数组、添加
-`exclude_packages`、从 `pm list packages -s` 刷新 `system_packages`、查看
-`lineage_hide` logcat 日志。运行时 `jq` 会直接安装到模块目录中，供
-`boot-completed.sh` 与 WebUI 相关功能使用。
+模块内置 WebUI（`webroot/index.html`），底部提供四个标签页：
+
+- **概览**：系统信息、安装结果与运行时实现状态、5 个 Zygisk Hidden 通道以及
+  SUSFS 信息；
+- **配置**：以约三行高度可滚动的列表勾选排除注册钩子的三方应用，勾选后立即
+  保存 `exclude_packages`（重启目标应用生效）；下方编辑 SUSFS 路径扫描根目录、
+  通配符与隐藏路径，两张卡片右上角的圆形保存按钮会保存配置并立即调用
+  `boot-completed.sh --susfs-only` 重新注册隐藏；
+- **日志**：自动复查 `boot-completed.sh` 开机规则并显示逐项结果，同时实时累积
+  显示 `lineage_hide` logcat 日志；
+- **主题**：完整的 Material 主题调整（跟随系统/浅色/深色、系统 Monet/自定义
+  种子颜色、对比度、圆角缩放与调色板预览）。
+
+`system_packages` 由开机脚本自动刷新，WebUI 不管理该系统应用列表。WebUI 会识别
+系统语言：中文环境显示中文，非中文环境统一显示英文。运行时 `jq` 会直接安装到
+模块目录中，供 `boot-completed.sh` 与 WebUI 相关功能使用。
 
 ## 安装与启动集成
 
 持久化的系统文件修改在安装阶段（`customize.sh`）完成：校验 SUSFS / Hybrid Mount
 VFS 与内核配置项、检查更新、卸载旧挂载规则、释放 wrapper / 工具 / Zygisk 库、
 备份 `/system/bin/service` 为 `service.orig`、改写
-`libstagefright.so`、把模块的 Hybrid Mount 挂载模式设置为 `vfs`、修复四个
-`build.prop`、可选修补 Tricky Store 的 `classes.dex`、安装 `config.json` /
-WebUI 资源与运行时 `jq`、禁用 `org.lineageos.jelly`。开机后由
-`boot-completed.sh` 处理运行时状态：
+`libstagefright.so`、把模块的 Hybrid Mount 挂载模式设置为 `vfs`、修正
+`/product`、`/system`、`/system_ext`、`/vendor`、`/odm` 下的 `build.prop`、
+可选修补 Tricky Store 的 `classes.dex`、安装 `config.json` / WebUI 资源与运行
+时 `jq`、禁用 `org.lineageos.jelly`。开机后由 `boot-completed.sh` 刷新
+`system_packages` 并处理运行时状态：
 
 1. 覆盖 `pm`：模块内置 `system/bin/pm`，把调用转给 `cmd package`；对应用
-   进程（uid ≥ 10000）的输出做等长 `lineage` → `unknown`、
-   `Lineage` → `Unknown`、`LINEAGE` → `UNKNOWN` 改写；
+   进程（uid ≥ 10000）的输出做大小写不敏感的等长 `lineage` → `_______`
+   下划线改写；
 2. 覆盖 `service`：模块内置 `system/bin/service`。OnePlus 8T
    （`ro.product.model=KB2000`）上，应用调用 `service list` 会得到固定的
    392 项列表；其他调用转给原始 service 二进制（`service.orig`）并做同样的
-   等长改写。其余机型上所有应用调用都会经过代理和改写；
+   等长 `_______` 下划线改写。其余机型上所有应用调用都会经过代理和改写；
 3. 等待 CE 存储（`sys.user.0.ce_available`），补齐缺失属性
    （`ro.rom.version`、`ro.build.version.ota`、`ro.build.ota.versionname`、
    `init.svc.adb_root`），并伪装 bootloader / verified boot 状态：
@@ -281,7 +293,7 @@ scripts/kernel_patch/add_sus_lineage_hide.sh --revert /path/to/kernel # 撤销
 
 脚本写入 `include/linux/lineage_hide.h`，修改 `fs/proc/base.c` 的
 `do_proc_readlink()` 与 `fs/seq_file.c` 的 `seq_file_path()`，修改过的文件备份
-为 `*.lineage_hide.bak`。`lineage`/`Lineage` 会变为 `unknown`/`Unknown`。它还会把
+为 `*.lineage_hide.bak`。`lineage`（大小写不敏感）会变为等长 `_______` 下划线。它还会把
 `scripts/setlocalversion` 里的 `-dirty` 后缀置空，避免本地修改状态通过
 `uname -r` 暴露。应用后需重新编译并刷入内核；补丁只改显示字符串，不影响
 文件访问与资源加载。
@@ -326,9 +338,9 @@ scripts/kernel_patch/selinux_hide_expand.sh --revert /path/to/kernel # 撤销
 安装 Gradle 8.11.1、JDK 17 与 Android SDK/NDK；仓库内的 `gradlew` 使用 `PATH`
 上的 Gradle。
 
-```bash
+```sh
 ./gradlew :modules:assembleRelease
-bash scripts/package.sh
+sh scripts/package.sh
 ```
 
 `assembleRelease` 从 `modules/zygisk/main/cpp`（manifest 位于
@@ -371,11 +383,12 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
 7. **SUSFS 注册**：`ksu_susfs` 的注册结果可在管理器/SUSFS 状态中查看；
    应用 `/proc/self/maps` 不应出现模块 `.so` 与 lineage 路径；
 8. **内核补丁**：应用 `/proc/self/fd/*` 的 readlink 目标含关键词时显示为
-   等长改写（如 `unknown`）；root 进程不受影响；
-9. **服务列表**：OnePlus 8T 上 `service list` 返回 392 项静态列表；其他机型
-   不应出现含 `lineage` 的服务名；root/shell 仍为原始输出；
-10. **pm 命令**：应用内 `pm list packages` 输出不含 `lineage`（显示为
-    `unknown`）；root/shell 中仍为原始输出；
+   等长下划线（`_______`）；root 进程不受影响；
+9. **服务列表**：三方应用内 `service list` 不应出现 `lineage` 服务名（子串
+   会变为 `_______`；OnePlus 8T 上返回 392 项静态列表）；root/shell 仍为原始
+   输出；
+10. **pm 命令**：应用内 `pm list packages` 输出不含 `lineage`（显示为等长
+    `_______` 下划线）；root/shell 中仍为原始输出；
 11. **Bootloader 属性**：`getprop ro.boot.flash.locked` 为 `1`，
     `ro.boot.verifiedbootstate` 为 `green`，`ro.boot.vbmeta.device_state`
     为 `locked`，`ro.build.type` 为 `user`，`ro.debuggable` 为 `0`，
@@ -445,12 +458,12 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
 ```
 modules/                     Magisk/KernelSU 模块源码
   module.prop                模块标识（id=lineage_hide）
-  config.json                WebUI/安装器管理的配置（系统包、排除包、SUSFS 数组）
-  webroot/index.html         模块 WebUI 管理页面
+  config.json                安装器/开机脚本/WebUI 管理的配置（系统包、排除包、SUSFS 数组）
+  webroot/index.html         模块 WebUI（概览/配置/日志/主题标签页）
   build.gradle.kts           Gradle 构建；指向 zygisk/main/cpp
-  customize.sh               安装脚本（校验、VFS 配置、wrapper、build.prop、stagefright、Tricky Store）
-  post-mount.sh              挂载后脚本：通过 Hybrid Mount VFS 注册 APEX libstagefright 副本
-  boot-completed.sh          启动完成阶段：属性伪装 + ksu_susfs path/map 注册
+  customize.sh               安装脚本（校验、VFS 配置、wrapper、build.prop、暂存 stagefright、Tricky Store）
+  post-mount.sh              挂载后脚本：通过 Hybrid Mount VFS 注册改写成功的 APEX 副本
+  boot-completed.sh          启动完成阶段：刷新 system_packages、属性伪装、ksu_susfs path/map 注册
   system/bin/pm              pm wrapper（应用输出去特征）
   system/bin/service         service wrapper（OnePlus 8T 静态列表 + 输出去特征）
   local/README.md            辅助二进制来源与校验值（英文）

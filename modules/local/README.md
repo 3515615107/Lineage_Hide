@@ -1,6 +1,6 @@
-# Local Helper Sources & Checksums
+# Local Helper Sources & Checksums / 本地辅助二进制来源与校验值
 
-Saved: 2026-12-20
+Date / 日期：2026-12-20
 
 - `*_arm` files are 32-bit ARM (ELF32) Android executables.
 - `*_arm64` files are 64-bit ARM (AArch64 / ELF64) Android executables.
@@ -9,7 +9,7 @@ Saved: 2026-12-20
 are built from `modules/local/src/*.cpp` by `assembleRelease` and are not
 third-party binaries.
 
-## Bundled helper binaries
+## Bundled helper binaries / 内置辅助二进制
 
 ### `local/bin/jq_arm`
 

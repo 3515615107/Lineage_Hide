@@ -1,5 +1,32 @@
 # Changelog / 更新日志
 
+> Historical entries keep the names used at the time (`service.sh` later became
+> `boot-completed.sh`, and `module/` became `modules/`).
+>
+> 历史条目保留当时的命名（`service.sh` 后续更名为 `boot-completed.sh`，`module/` 迁移为 `modules/`）。
+
+## Unreleased / 未发布
+
+### English
+
+- Moved sources under `modules/`; packaging bundles docs, changelog and kernel patches while excluding development scripts/sources.
+- Runtime logging now goes through the root Zygisk companion to Android logcat (tag `lineage_hide`); the companion socket is still closed before `preAppSpecialize` returns, and the WebUI polls logcat cumulatively.
+- Added `config.json` (`system_packages`, `exclude_packages`, SUSFS arrays) with a lightweight C++ parser; `boot-completed.sh` refreshes `system_packages` on every boot, and upgrades preserve/merge existing config.
+- Expanded the WebUI with bottom navigation (Overview, Config, Logs, Theme), overview/install status including Zygisk Hidden channels, a scrollable three-row exclusion list with immediate save, SUSFS circular save buttons calling `boot-completed.sh --susfs-only`, boot-rule checks, live logs and complete Material theme controls; the WebUI follows the system language (Chinese locales use Chinese, all non-Chinese locales use English).
+- Replaced Python helpers with dual-ABI C++ `rename_symbol` / `patch_osversion`; stagefright patches are staged in a temporary directory and deployed only on success, failed entries keep the SUSFS path-loop fallback, successful copies remove stale SUSFS path entries, and `post-mount.sh` registers APEX copies only when the detector symbol is absent.
+- ServiceManager filtering is limited to `lineage` (case-insensitive substring) plus exact `profile`; Zygisk hooks, `pm`/`service` wrappers and the kernel procfs patch now use case-insensitive equal-length `_______` underscore masking instead of `unknown`/`Unknown`/`UNKNOWN`.
+- Normalized all shell scripts to POSIX `sh` with shared helpers and data-driven checks, updated stale doc/wiki/comment references, and CI packaging now invokes `sh scripts/package.sh`.
+
+### 中文
+
+- 源码统一迁移到 `modules/`；打包时带入文档、更新日志与内核补丁，排除开发脚本与源码。
+- 运行日志改由 root Zygisk companion 输出到 Android logcat（tag `lineage_hide`）；companion socket 仍在 `preAppSpecialize` 返回前关闭，WebUI 以累积方式轮询 logcat。
+- 新增 `config.json`（`system_packages`、`exclude_packages`、SUSFS 数组）及轻量 C++ 解析器；`boot-completed.sh` 每次开机刷新 `system_packages`，升级安装会保留并合并旧配置。
+- WebUI 扩展为底部导航（概览、配置、日志、主题）：概览显示系统信息、安装/实现状态与 Zygisk Hidden 通道；配置页提供约三行可滚动的三方应用排除列表（勾选即存）、SUSFS 卡片圆形保存按钮（调用 `boot-completed.sh --susfs-only` 立即重新注册）；日志页自动复查开机规则并实时显示 logcat；主题页提供完整的 Material 主题调整；WebUI 跟随系统语言，中文环境显示中文、非中文环境统一显示英文。
+- 用双 ABI 的 C++ `rename_symbol` / `patch_osversion` 取代 Python 辅助脚本；stagefright 改写先落入临时目录，仅成功且非空的结果移入模块目录并移除旧 SUSFS 路径条目，失败保留 path-loop 回退；`post-mount.sh` 仅在目标符号已不存在时注册 APEX VFS 规则。
+- ServiceManager 过滤仅保留 `lineage`（大小写不敏感子串）及精确 `profile`；Zygisk 钩子、`pm`/`service` wrapper 与内核 procfs 补丁统一改为大小写不敏感的等长 `_______` 下划线占位，不再使用 `unknown`/`Unknown`/`UNKNOWN`。
+- 所有 shell 脚本按 POSIX `sh` 风格整理，使用公共函数与数据驱动检查；同步清理文档/wiki/注释中的过时描述，CI 改为 `sh scripts/package.sh`。
+
 ## 3.2
 
 ### English
@@ -273,6 +300,7 @@
 - First standalone release: ServiceManager services, the `lineageos.platform` resource package, `org.lineageos.*` features, protected broadcasts and `LINEAGE_APK_PATH` reflection hiding
 - SUSFS pairing: registers sus_path/sus_map at boot and scrubs lineage system properties
 - Kernel-side procfs path scrubbing script (`scripts/patch-kernel.sh`)
+
 ### 中文
 
 - 首个独立版本：ServiceManager 服务、`lineageos.platform` 资源包、`org.lineageos.*` feature、受保护广播、`LINEAGE_APK_PATH` 反射隐藏

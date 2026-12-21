@@ -467,6 +467,10 @@
     color: var(--md-on-surface-variant);
   }
 
+  .app-list.exclude-scroll {
+    max-height: 190px;
+  }
+
   .empty-state {
     padding: 24px 12px;
     text-align: center;
@@ -476,62 +480,97 @@
 
   [hidden] { display: none !important; }
 
-  .dialog-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    display: grid;
-    place-items: center;
-    padding: 16px;
-    background: color-mix(in srgb, var(--md-shadow) 52%, transparent);
-    backdrop-filter: blur(3px);
-  }
-
-  .dialog-card {
-    width: min(100%, 540px);
-    max-height: calc(100vh - 32px);
+  .channel-list {
     display: flex;
     flex-direction: column;
-    padding: 20px;
-    border-radius: var(--shape-xl);
-    background: var(--md-surface-container-high);
-    box-shadow:
-      0 4px 12px color-mix(in oklab, var(--md-shadow) 24%, transparent),
-      0 20px 50px color-mix(in oklab, var(--md-shadow) 28%, transparent);
-    animation: dialog-in var(--motion-expressive) both;
+    gap: 8px;
+    margin-top: 10px;
   }
 
-  .dialog-card h2 {
+  .channel-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+  }
+
+  .channel-index {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font: 700 12px/1 var(--font-sans);
+  }
+
+  .channel-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .channel-title {
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  .channel-desc {
+    margin-top: 2px;
+    color: var(--md-on-surface-variant);
+    font-size: 11.5px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
     margin-bottom: 4px;
   }
 
-  .dialog-card input[type="text"] {
-    flex: none;
-    width: 100%;
-    margin-bottom: 10px;
+  .card-head h2 {
+    flex: 1 1 auto;
+    margin-bottom: 4px;
   }
 
-  .picker-list {
-    max-height: 44vh;
-    overflow-y: auto;
+  .card-head button {
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 0 18px;
+    font-size: 12.5px;
   }
 
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 14px;
+  .card-head .icon-action-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
   }
 
-  @keyframes dialog-in {
-    from {
-      opacity: 0;
-      transform: translateY(16px) scale(0.96);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
+  .icon-action-btn svg {
+    width: 21px;
+    height: 21px;
+    display: block;
+  }
+
+  .icon-action-btn.busy svg {
+    animation: spin 900ms linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
   }
 
   .count {
@@ -551,24 +590,6 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
-  }
-
-  .panel-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin: 0 2px 12px;
-  }
-
-  .panel-actions .count {
-    margin: 0;
-  }
-
-  .panel-actions button {
-    min-height: 38px;
-    padding: 0 18px;
-    font-size: 12.5px;
   }
 
   .info-list,
@@ -766,13 +787,6 @@
   .chip.primary {
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
-  }
-
-  .check-summary {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    margin: 10px 0 2px;
   }
 
   .theme-group {
@@ -1005,11 +1019,6 @@
 
   <main>
     <section id="panel-overview" class="tab-panel">
-      <div class="panel-actions">
-        <span class="count" id="overview-updated"></span>
-        <button id="overview-refresh-btn" class="tonal">刷新概览</button>
-      </div>
-
       <div class="card">
         <h2>系统信息</h2>
         <div id="overview-system" class="info-list">
@@ -1026,6 +1035,14 @@
       </div>
 
       <div class="card">
+        <h2>Zygisk Hidden</h2>
+        <p class="hint">模块自身 Zygisk 库对已注入三方应用进程启用的 5 个进程内 Hook 通道，常开且等长改写。</p>
+        <div id="overview-channels" class="channel-list">
+          <div class="empty-state">正在读取隐藏通道...</div>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>SUSFS 信息</h2>
         <div id="overview-susfs" class="info-list">
           <div class="empty-state">正在读取 SUSFS 信息...</div>
@@ -1037,16 +1054,18 @@
     <section id="panel-config" class="tab-panel" hidden>
       <div class="card">
         <h2>排除的三方应用</h2>
-        <p class="hint">点击按钮选择要排除的三方应用；取消勾选后离开页面自动保存。</p>
-        <div class="actions">
-          <button id="open-picker-btn" class="primary">添加排除应用</button>
-        </div>
+        <p class="hint">排除注册钩子的应用，重启应用生效。</p>
         <div class="count" id="exclude-count"></div>
-        <div id="exclude-list" class="app-list"></div>
+        <div id="exclude-list" class="app-list exclude-scroll"></div>
       </div>
 
       <div class="card">
-        <h2>SUSFS 路径扫描</h2>
+        <div class="card-head">
+          <h2>SUSFS 路径扫描</h2>
+          <button id="susfs-apply-btn" class="icon-action-btn primary" title="保存立即注册" aria-label="保存立即注册">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+          </button>
+        </div>
         <p class="hint">开机脚本会读取这些配置并按文件名通配符扫描注册 sus_path_loop。</p>
         <div class="grid2">
           <div>
@@ -1061,7 +1080,12 @@
       </div>
 
       <div class="card">
-        <h2>SUSFS 隐藏路径</h2>
+        <div class="card-head">
+          <h2>SUSFS 隐藏路径</h2>
+          <button id="susfs-hide-apply-btn" class="icon-action-btn primary" title="保存立即注册" aria-label="保存立即注册">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+          </button>
+        </div>
         <p class="hint">开机脚本会直接对这些路径注册 sus_path_loop。</p>
         <div class="count" id="hide-count"></div>
         <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
@@ -1070,13 +1094,6 @@
 
     <section id="panel-logs" class="tab-panel" hidden>
       <div class="card">
-        <h2>开机规则复查</h2>
-        <p class="hint">检查当前状态是否符合 boot-completed.sh 的开机规则；只读取状态，不会修改系统或重复执行脚本。</p>
-        <div class="panel-actions">
-          <span class="count" id="boot-checks-updated"></span>
-          <button id="boot-recheck-btn" class="tonal">复查</button>
-        </div>
-        <div id="boot-summary" class="check-summary"></div>
         <div id="boot-checks" class="status-list">
           <div class="empty-state">打开日志页后开始复查...</div>
         </div>
@@ -1173,20 +1190,6 @@
   </div>
 </nav>
 
-<div id="picker-overlay" class="dialog-scrim" hidden>
-  <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="picker-title">
-    <h2 id="picker-title">选择三方应用</h2>
-    <p class="hint">勾选要排除的三方应用，确认后将加入排除列表。</p>
-    <input id="picker-search" type="text" placeholder="搜索包名或应用名" autocomplete="off" spellcheck="false">
-    <div class="count" id="picker-count"></div>
-    <div id="picker-list" class="app-list picker-list"></div>
-    <div class="dialog-actions">
-      <button id="picker-cancel-btn">取消</button>
-      <button id="picker-confirm-btn" class="primary">添加</button>
-    </div>
-  </div>
-</div>
-
 <script>
 (() => {
   const MODDIR = '/data/adb/modules/lineage_hide';
@@ -1269,6 +1272,135 @@
     ['Outline', 'outline']
   ];
 
+  function detectUiLanguage() {
+    const locales = [];
+    try {
+      if (navigator.languages && navigator.languages.length) locales.push(...navigator.languages);
+    } catch (_) {}
+    try {
+      if (navigator.language) locales.push(navigator.language);
+    } catch (_) {}
+    try {
+      locales.push(Intl.DateTimeFormat().resolvedOptions().locale);
+    } catch (_) {}
+    const primary = locales.find((value) => typeof value === 'string' && value.length > 0) || '';
+    return /^zh(?:$|[-_])/i.test(primary) ? 'zh' : 'en';
+  }
+
+  let uiLang = detectUiLanguage();
+  function T(zh, en) {
+    return uiLang === 'zh' ? zh : en;
+  }
+
+  const STATIC_EN = {
+    '系统信息': 'System information',
+    '正在读取系统信息...': 'Reading system information...',
+    '安装结果与实现': 'Installation results & implementation',
+    '安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和命令劫持结果。': 'Installer/runtime status, kernel configs, TEE, system properties, stagefright and command hijacking results.',
+    '正在检查安装结果...': 'Checking installation results...',
+    '模块自身 Zygisk 库对已注入三方应用进程启用的 5 个进程内 Hook 通道，常开且等长改写。': "Five in-process hook channels enabled by the module's Zygisk library for injected third-party apps; always on and length-preserving.",
+    '正在读取隐藏通道...': 'Loading hidden channels...',
+    'SUSFS 信息': 'SUSFS information',
+    '正在读取 SUSFS 信息...': 'Reading SUSFS information...',
+    '排除的三方应用': 'Excluded third-party apps',
+    '排除注册钩子的应用，重启应用生效。': 'Exclude apps from hook registration; restart the app to apply.',
+    'SUSFS 路径扫描': 'SUSFS path scan',
+    '保存立即注册': 'Save & register now',
+    '开机脚本会读取这些配置并按文件名通配符扫描注册 sus_path_loop。': 'The boot script reads these lists and registers matching paths with sus_path_loop.',
+    '每行一个根目录': 'One root directory per line',
+    '每行一个通配符，例如 *lineage*': 'One wildcard per line, e.g. *lineage*',
+    'SUSFS 隐藏路径': 'SUSFS hidden paths',
+    '开机脚本会直接对这些路径注册 sus_path_loop。': 'The boot script registers these paths directly with sus_path_loop.',
+    '每行一个路径': 'One path per line',
+    '打开日志页后开始复查...': 'Open the Logs tab to start checking...',
+    '模块日志': 'Module logs',
+    '外观与取色': 'Appearance & colors',
+    '主题设置保存在本机 WebView 中；自定义种子颜色会实时生成整套 Material 调色板。': 'Theme settings are stored in this WebView; a custom seed color generates the full Material palette in real time.',
+    '外观模式': 'Appearance mode',
+    '跟随系统': 'Follow system',
+    '浅色': 'Light',
+    '深色': 'Dark',
+    '取色来源': 'Color source',
+    '系统 Monet': 'System Monet',
+    '自定义颜色': 'Custom color',
+    '种子颜色': 'Seed color',
+    '对比度与圆角': 'Contrast & corner radius',
+    '对比度': 'Contrast',
+    '标准': 'Standard',
+    '中': 'Medium',
+    '高': 'High',
+    '圆角缩放': 'Corner scale',
+    '恢复默认主题': 'Reset theme',
+    '调色板预览': 'Palette preview',
+    '当前外观下主要色彩角色（含系统 Monet / 自定义种子 / 对比度调整后的结果）。': 'Main color roles under the current theme (system Monet / custom seed / contrast applied).',
+    '概览': 'Overview',
+    '配置': 'Config',
+    '日志': 'Logs',
+    '主题': 'Theme',
+    '选择种子颜色': 'Choose seed color',
+    '种子颜色十六进制': 'Seed color hex',
+    '主导航': 'Main navigation'
+  };
+
+  function applyStaticLanguage() {
+    document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : 'en';
+    if (uiLang === 'zh') return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const raw = node.nodeValue || '';
+      const key = raw.trim();
+      const translated = STATIC_EN[key];
+      if (!key || !translated) continue;
+      node.nodeValue = raw.replace(key, translated);
+    }
+    document.querySelectorAll('[placeholder],[title],[aria-label]').forEach((el) => {
+      for (const attr of ['placeholder', 'title', 'aria-label']) {
+        const value = el.getAttribute(attr);
+        const translated = value && STATIC_EN[value];
+        if (translated) el.setAttribute(attr, translated);
+      }
+    });
+  }
+
+  const HIDDEN_CHANNELS = [
+    {
+      title: T('ServiceManager 服务', 'ServiceManager services'),
+      desc: T(
+        'BinderProxy.transactNative JNI hook；枚举/调试回复在 Parcel 层过滤，应用发起的直接 lookup 在私有请求副本中等长改写（关键词 lineage，精确匹配 profile）。',
+        'BinderProxy.transactNative JNI hook; enumeration/debug replies are filtered in the Parcel layer, and direct app lookups are rewritten in place with equal length in a private request copy (keyword lineage, exact match profile).'
+      )
+    },
+    {
+      title: T('资源包', 'Resource package'),
+      desc: T(
+        'AssetManager 名称/ID 查询把 lineageos.platform（资源包 id 0x3f）按不存在处理。',
+        'AssetManager name/ID lookups treat lineageos.platform (package id 0x3f) as absent.'
+      )
+    },
+    {
+      title: T('系统 feature', 'System features'),
+      desc: T(
+        '改写 hasSystemFeature 请求；Parcel 读取侧把 9 个 org.lineageos.* 名称（含 org.lineageos.accessories）替换为等长占位串。',
+        'Rewrites hasSystemFeature requests; the Parcel read side replaces the nine org.lineageos.* names (including org.lineageos.accessories) with equal-length placeholders.'
+      )
+    },
+    {
+      title: T('受保护广播', 'Protected broadcasts'),
+      desc: T(
+        '复制外发 IActivityManager 广播请求并等长替换 10 个 lineageos Action。',
+        'Copies outbound IActivityManager broadcast requests and replaces the ten lineageos Actions with equal-length underscores.'
+      )
+    },
+    {
+      title: T('反射常量', 'Reflection constant'),
+      desc: T(
+        '从 getDeclaredField / getField / getDeclaredFields 系列移除 AssetManager.LINEAGE_APK_PATH（仅对 AssetManager 生效）。',
+        'Removes AssetManager.LINEAGE_APK_PATH from getDeclaredField / getField / getDeclaredFields (AssetManager only).'
+      )
+    }
+  ];
+
   let state = {
     config: {
       system_packages: [],
@@ -1277,23 +1409,25 @@
       susfs_find_patterns: [],
       susfs_hide_paths: []
     },
-    busy: false,
     loaded: false,
-    excludeEntries: [],
+    installedLoaded: false,
+    installedThirdParty: [],
     excludeSelected: new Set(),
-    pickerPackages: [],
-    pickerSelected: new Set(),
-    pickerLabels: {},
+    packageLabels: {},
+    labelAttempted: new Set(),
     logsBusy: false,
     logLines: [],
     logText: '',
     logAtBottom: true,
     leaveSaveBusy: false,
+    susfsBusy: false,
     overviewBusy: false,
     overviewLoaded: false,
     bootBusy: false,
     bootLoaded: false
   };
+  let immediateSaveTimer = 0;
+  let saveChain = Promise.resolve();
   let theme = loadThemeSettings();
   let monetColors = { light: {}, dark: {} };
   let monetLoaded = false;
@@ -1312,9 +1446,7 @@
     if (el) el.textContent = '';
   }
 
-  function notifyError(err) {
-    const message = err && err.message ? err.message : String(err);
-    console.error(message);
+  function showToast(message) {
     try {
       if (window.ksu && typeof window.ksu.toast === 'function') {
         window.ksu.toast(message);
@@ -1322,9 +1454,15 @@
     } catch (_) {}
   }
 
+  function notifyError(err) {
+    const message = err && err.message ? err.message : String(err);
+    console.error(message);
+    showToast(message);
+  }
+
   function formatTime(date) {
     try {
-      return date.toLocaleTimeString('zh-CN', { hour12: false });
+      return date.toLocaleTimeString(uiLang === 'zh' ? 'zh-CN' : 'en-US', { hour12: false });
     } catch (_) {
       return date.toTimeString().slice(0, 8);
     }
@@ -1333,7 +1471,10 @@
   function ksuExec(command, timeoutMs) {
     return new Promise((resolve, reject) => {
       if (!window.ksu || typeof window.ksu.exec !== 'function') {
-        reject(new Error('未检测到 KernelSU/BakaSU WebUI 桥接（window.ksu.exec）'));
+        reject(new Error(T(
+          '未检测到 KernelSU/BakaSU WebUI 桥接（window.ksu.exec）',
+          'KernelSU/BakaSU WebUI bridge (window.ksu.exec) is unavailable'
+        )));
         return;
       }
       const name = '__lh_cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
@@ -1354,7 +1495,7 @@
       if (timeoutMs > 0) {
         timer = setTimeout(() => {
           cleanup();
-          reject(new Error('命令执行超时'));
+          reject(new Error(T('命令执行超时', 'Command timed out')));
         }, timeoutMs);
       }
       try {
@@ -1682,7 +1823,7 @@
       btn.type = 'button';
       btn.style.background = color;
       btn.title = color;
-      btn.setAttribute('aria-label', '使用种子颜色 ' + color);
+      btn.setAttribute('aria-label', T('使用种子颜色 ' + color, 'Use seed color ' + color));
       btn.dataset.seed = color;
       box.appendChild(btn);
     }
@@ -1719,10 +1860,19 @@
     if (status) {
       if (theme.source === 'system') {
         status.textContent = monetLoaded
-          ? '已读取系统动态调色板（Monet），外观跟随当前系统取色。'
-          : '系统动态调色板不可用或读取中，当前使用备用颜色。';
+          ? T(
+            '已读取系统动态调色板（Monet），外观跟随当前系统取色。',
+            'System dynamic palette (Monet) loaded; appearance follows the current system colors.'
+          )
+          : T(
+            '系统动态调色板不可用或读取中，当前使用备用颜色。',
+            'System dynamic palette is unavailable or still loading; using fallback colors.'
+          );
       } else {
-        status.textContent = '使用自定义种子颜色 ' + theme.seed + ' 生成调色板。';
+        status.textContent = T(
+          '使用自定义种子颜色 ' + theme.seed + ' 生成调色板。',
+          'Generating the palette from custom seed color ' + theme.seed + '.'
+        );
       }
     }
   }
@@ -1834,10 +1984,10 @@
     const countEl = $(COUNT_IDS[key]);
     if (!countEl) return;
     if (key === 'exclude_packages') {
-      countEl.textContent = '共 ' + state.excludeSelected.size + ' 项';
+      countEl.textContent = T('共 ' + state.excludeSelected.size + ' 项', 'Total: ' + state.excludeSelected.size + ' items');
       return;
     }
-    countEl.textContent = '共 ' + uniqueLines($(key).value).length + ' 项';
+    countEl.textContent = T('共 ' + uniqueLines($(key).value).length + ' 项', 'Total: ' + uniqueLines($(key).value).length + ' items');
   }
 
   function getPackageLabels(packages) {
@@ -1882,7 +2032,7 @@
     name.textContent = pkg;
     const meta = document.createElement('span');
     meta.className = 'app-meta';
-    meta.textContent = labels[pkg] && labels[pkg] !== pkg ? labels[pkg] : '三方应用';
+    meta.textContent = labels[pkg] && labels[pkg] !== pkg ? labels[pkg] : T('三方应用', 'Third-party app');
     info.append(name, meta);
 
     const check = document.createElement('input');
@@ -1909,77 +2059,60 @@
     }
   }
 
+  function ensurePackageLabels(entries) {
+    const missing = entries.filter((pkg) => !state.labelAttempted.has(pkg));
+    if (!missing.length) return;
+    for (const pkg of missing) state.labelAttempted.add(pkg);
+    Object.assign(state.packageLabels, getPackageLabels(missing));
+  }
+
+  function buildExcludeEntries() {
+    const entries = new Set(state.installedThirdParty);
+    for (const pkg of state.excludeSelected) entries.add(pkg);
+    return Array.from(entries).sort((a, b) => a.localeCompare(b));
+  }
+
   function renderExcludeList() {
-    const labels = getPackageLabels(state.excludeEntries);
+    const entries = buildExcludeEntries();
+    ensurePackageLabels(entries);
+    let emptyText = T('暂无三方应用', 'No third-party apps');
+    if (!state.installedLoaded && state.excludeSelected.size === 0) {
+      emptyText = T('正在读取三方应用...', 'Loading third-party apps...');
+    }
     renderAppList(
       $('exclude-list'),
-      state.excludeEntries,
+      entries,
       state.excludeSelected,
-      labels,
+      state.packageLabels,
       (pkg, checked) => {
         if (checked) state.excludeSelected.add(pkg);
         else state.excludeSelected.delete(pkg);
         updateCount('exclude_packages');
+        scheduleExcludeSave();
       },
-      '暂无排除应用'
+      emptyText
     );
     updateCount('exclude_packages');
   }
 
-  function renderPickerList() {
-    const query = $('picker-search').value.trim().toLowerCase();
-    const entries = state.pickerPackages.filter((pkg) => {
-      if (!query) return true;
-      const label = (state.pickerLabels[pkg] || '').toLowerCase();
-      return pkg.toLowerCase().includes(query) || label.includes(query);
-    });
-    renderAppList(
-      $('picker-list'),
-      entries,
-      state.pickerSelected,
-      state.pickerLabels,
-      (pkg, checked) => {
-        if (checked) state.pickerSelected.add(pkg);
-        else state.pickerSelected.delete(pkg);
-        $('picker-count').textContent = '已选 ' + state.pickerSelected.size + ' 项';
-      },
-      '没有可选的三方应用'
-    );
-    $('picker-count').textContent = '已选 ' + state.pickerSelected.size + ' 项';
-  }
-
-  function closePicker() {
-    $('picker-overlay').hidden = true;
-  }
-
-  async function openPicker() {
-    const res = await ksuExec("pm list packages -3 | sed 's/^package://' | sort -u");
-    if (res.errno !== 0) {
-      throw new Error(res.stderr || '获取三方应用列表失败');
+  async function loadThirdPartyApps() {
+    try {
+      const res = await ksuExec("pm list packages -3 | sed 's/^package://' | sort -u");
+      if (res.errno !== 0) {
+        throw new Error(res.stderr || T('获取三方应用列表失败', 'Failed to load third-party apps'));
+      }
+      state.installedThirdParty = linesFrom(res.stdout);
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      state.installedLoaded = true;
+      renderExcludeList();
     }
-    const installed = linesFrom(res.stdout);
-    state.pickerPackages = installed.filter((pkg) => !state.excludeEntries.includes(pkg));
-    state.pickerSelected = new Set();
-    state.pickerLabels = getPackageLabels(state.pickerPackages);
-    $('picker-search').value = '';
-    renderPickerList();
-    $('picker-overlay').hidden = false;
-  }
-
-  function confirmPicker() {
-    for (const pkg of state.pickerPackages) {
-      if (!state.pickerSelected.has(pkg)) continue;
-      if (!state.excludeEntries.includes(pkg)) state.excludeEntries.push(pkg);
-      state.excludeSelected.add(pkg);
-    }
-    renderExcludeList();
-    closePicker();
   }
 
   function fillConfig(config) {
     state.config = config && typeof config === 'object' ? config : {};
     const excluded = normalizeArray(state.config.exclude_packages);
-    state.excludeEntries = excluded.slice();
     state.excludeSelected = new Set(excluded);
     renderExcludeList();
     for (const key of EDITABLE_KEYS) {
@@ -1989,7 +2122,7 @@
 
   function collectConfig() {
     const next = Object.assign({}, state.config);
-    next.exclude_packages = state.excludeEntries.filter((pkg) => state.excludeSelected.has(pkg));
+    next.exclude_packages = Array.from(state.excludeSelected).sort();
     next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
     next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
     next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
@@ -1999,16 +2132,19 @@
   async function loadConfig() {
     const res = await ksuExec('cat ' + shellQuote(CONFIG_PATH));
     if (res.errno !== 0) {
-      throw new Error(res.stderr || '读取 config.json 失败');
+      throw new Error(res.stderr || T('读取 config.json 失败', 'Failed to read config.json'));
     }
     let parsed;
     try {
       parsed = JSON.parse(res.stdout);
     } catch (err) {
-      throw new Error('config.json 不是有效的 JSON：' + err.message);
+      throw new Error(T(
+        'config.json 不是有效的 JSON：' + err.message,
+        'config.json is not valid JSON: ' + err.message
+      ));
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('config.json 顶层必须是对象');
+      throw new Error(T('config.json 顶层必须是对象', 'config.json must contain a top-level object'));
     }
     fillConfig(parsed);
     state.loaded = true;
@@ -2023,16 +2159,75 @@
       ' && mv ' + shellQuote(tmp) + ' ' + shellQuote(CONFIG_PATH);
     const res = await ksuExec(cmd);
     if (res.errno !== 0) {
-      throw new Error(res.stderr || '保存 config.json 失败');
+      throw new Error(res.stderr || T('保存 config.json 失败', 'Failed to save config.json'));
     }
     state.config = config;
   }
 
+  function enqueueSaveConfig() {
+    const task = saveChain.then(() => saveConfig());
+    saveChain = task.catch(() => {});
+    return task;
+  }
+
+  function scheduleExcludeSave() {
+    if (immediateSaveTimer) clearTimeout(immediateSaveTimer);
+    immediateSaveTimer = setTimeout(() => {
+      immediateSaveTimer = 0;
+      if (!state.loaded) return;
+      enqueueSaveConfig().catch(notifyError);
+    }, 120);
+  }
+
+  async function applySusfsConfig() {
+    if (state.susfsBusy) return;
+    if (!state.loaded) {
+      notifyError(new Error(T('配置尚未载入，请稍后再试', 'Configuration is not loaded yet; please try again')));
+      return;
+    }
+    if (immediateSaveTimer) {
+      clearTimeout(immediateSaveTimer);
+      immediateSaveTimer = 0;
+    }
+    state.susfsBusy = true;
+    const buttons = ['susfs-apply-btn', 'susfs-hide-apply-btn']
+      .map((id) => $(id))
+      .filter(Boolean);
+    for (const button of buttons) {
+      button.disabled = true;
+      button.classList.add('busy');
+    }
+    try {
+      await enqueueSaveConfig();
+      const res = await ksuExec(
+        '/system/bin/sh ' + shellQuote(MODDIR + '/boot-completed.sh') + ' --susfs-only',
+        30000
+      );
+      if (res.errno !== 0) {
+        throw new Error(res.stderr || res.stdout || T('重新注册 SUSFS 隐藏失败', 'Failed to re-register SUSFS hiding'));
+      }
+      showToast(T('配置已保存，SUSFS 隐藏已重新注册', 'Configuration saved; SUSFS hiding re-registered'));
+      if (state.bootLoaded) refreshBootChecks();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      state.susfsBusy = false;
+      for (const button of buttons) {
+        button.disabled = false;
+        button.classList.remove('busy');
+      }
+    }
+  }
+
   async function autoSaveOnLeave() {
     if (!state.loaded || state.leaveSaveBusy) return;
+    if (immediateSaveTimer) {
+      clearTimeout(immediateSaveTimer);
+      immediateSaveTimer = 0;
+    }
     state.leaveSaveBusy = true;
     try {
-      await saveConfig();
+      await enqueueSaveConfig();
     } catch (_) {
     } finally {
       state.leaveSaveBusy = false;
@@ -2071,7 +2266,7 @@
     const box = $('logs');
     const text = state.logLines.length
       ? state.logLines.join('\n')
-      : '暂无 lineage_hide 日志';
+      : T('暂无 lineage_hide 日志', 'No lineage_hide logs yet');
     if (text === state.logText) return;
     if (box.clientHeight > 0) {
       state.logAtBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
@@ -2083,7 +2278,7 @@
       if (state.logAtBottom) box.scrollTop = box.scrollHeight;
       else box.scrollTop = oldTop;
     }
-    $('logs-count').textContent = '共 ' + state.logLines.length + ' 行';
+    $('logs-count').textContent = T('共 ' + state.logLines.length + ' 行', 'Total: ' + state.logLines.length + ' lines');
   }
 
   async function refreshLogs() {
@@ -2156,10 +2351,10 @@
   }
 
   function statusLabel(status) {
-    if (status === 'pass') return '通过';
-    if (status === 'warn') return '警告';
-    if (status === 'fail') return '失败';
-    return '跳过';
+    if (status === 'pass') return T('通过', 'Pass');
+    if (status === 'warn') return T('警告', 'Warning');
+    if (status === 'fail') return T('失败', 'Fail');
+    return T('跳过', 'Skipped');
   }
 
   function makeStatusRow(item) {
@@ -2169,7 +2364,7 @@
     if (item.detail) main.append(h('div', 'status-detail', item.detail));
     if (item.items && item.items.length) {
       const details = h('details', 'sub-details');
-      details.append(h('summary', null, '查看明细'));
+      details.append(h('summary', null, T('查看明细', 'Show details')));
       for (const sub of item.items) {
         const line = h('div', 'sub-check');
         const status = sub.status || (sub.ok ? 'pass' : 'fail');
@@ -2271,6 +2466,10 @@ done
 printf '<<<SF_END>>>\n'
 `;
 
+  function joinLocalized(items) {
+    return items.join(T('、', ', '));
+  }
+
   function computeBuildPropChecks(kv, sections) {
     const bp = { files: new Set(), userdebug: {}, props: [] };
     for (const line of (sections.BP || '').split('\n')) {
@@ -2301,33 +2500,33 @@ printf '<<<SF_END>>>\n'
     const checks = [];
     const badUserdebug = Object.entries(bp.userdebug).filter(([, count]) => count > 0);
     checks.push({
-      name: 'userdebug 清理',
+      name: T('userdebug 清理', 'userdebug cleanup'),
       ok: badUserdebug.length === 0,
       text: badUserdebug.length === 0
-        ? '所有 build.prop 已去除 userdebug 标记'
-        : '仍含 userdebug：' + badUserdebug.map(([file]) => file).join('、')
+        ? T('所有 build.prop 已去除 userdebug 标记', 'All build.prop files are free of userdebug markers')
+        : T('仍含 userdebug：', 'Still contains userdebug: ') + joinLocalized(badUserdebug.map(([file]) => file))
     });
     const modelLines = bp.props.filter((item) => /^ro\.product\..*\.model$/.test(item.key));
     const badModels = modelLines.filter((item) => item.value !== sys.model);
     checks.push({
-      name: '机型修正',
+      name: T('机型修正', 'Device model fix'),
       ok: modelLines.length > 0 && badModels.length === 0,
       text: modelLines.length === 0
-        ? '未找到机型属性'
+        ? T('未找到机型属性', 'No device model property found')
         : (badModels.length === 0
-          ? '机型字段均为 ' + sys.model
-          : '与当前机型不一致：' + badModels.map((item) => item.file).join('、'))
+          ? T('机型字段均为 ' + sys.model, 'Model fields all match ' + sys.model)
+          : T('与当前机型不一致：', 'Mismatch with current model: ') + joinLocalized(badModels.map((item) => item.file)))
     });
     const fingerprints = bp.props.filter((item) => item.key === 'ro.build.fingerprint');
     const badFingerprints = fingerprints.filter((item) => item.value !== expectedFingerprint);
     checks.push({
-      name: '指纹修正',
+      name: T('指纹修正', 'Fingerprint fix'),
       ok: fingerprints.length > 0 && badFingerprints.length === 0,
       text: fingerprints.length === 0
-        ? '未找到系统指纹字段'
+        ? T('未找到系统指纹字段', 'No system fingerprint property found')
         : (badFingerprints.length === 0
-          ? '指纹均为 ' + expectedFingerprint
-          : '指纹未修正：' + badFingerprints.map((item) => item.file).join('、'))
+          ? T('指纹均为 ' + expectedFingerprint, 'Fingerprints match ' + expectedFingerprint)
+          : T('指纹未修正：', 'Fingerprints not fixed: ') + joinLocalized(badFingerprints.map((item) => item.file)))
     });
     const productFile = '/product/etc/build.prop';
     if (bp.files.has(productFile)) {
@@ -2337,9 +2536,14 @@ printf '<<<SF_END>>>\n'
       const ok = !!deviceProp && deviceProp.value === sys.device &&
         !!descProp && descProp.value === expectedDescription;
       checks.push({
-        name: 'product 描述与设备',
+        name: T('product 描述与设备', 'product description & device'),
         ok,
-        text: ok ? '设备名与描述已修正' : '设备名或描述未修正（期望 ' + sys.device + ' / ' + expectedDescription + '）'
+        text: ok
+          ? T('设备名与描述已修正', 'Device and description corrected')
+          : T(
+            '设备名或描述未修正（期望 ' + sys.device + ' / ' + expectedDescription + '）',
+            'Device or description not corrected (expected ' + sys.device + ' / ' + expectedDescription + ')'
+          )
       });
     }
     const vendorFile = '/vendor/build.prop';
@@ -2348,9 +2552,11 @@ printf '<<<SF_END>>>\n'
       if (vendorPatch.length) {
         const ok = vendorPatch.every((item) => item.value === sys.securityPatch);
         checks.push({
-          name: 'vendor 补丁日期',
+          name: T('vendor 补丁日期', 'vendor patch date'),
           ok,
-          text: ok ? '补丁日期为 ' + sys.securityPatch : '与当前安全补丁日期不一致'
+          text: ok
+            ? T('补丁日期为 ' + sys.securityPatch, 'Patch date is ' + sys.securityPatch)
+            : T('与当前安全补丁日期不一致', 'Does not match current security patch date')
         });
       }
     }
@@ -2359,11 +2565,17 @@ printf '<<<SF_END>>>\n'
     return {
       status: allOk ? 'pass' : 'fail',
       detail: bp.files.size === 0
-        ? '未找到 build.prop 文件'
+        ? T('未找到 build.prop 文件', 'No build.prop files found')
         : (allOk
-          ? '已检查 ' + bp.files.size + ' 个文件，字段均符合安装脚本结果'
-          : '未通过：' + failed.map((item) => item.name).join('、')),
-      items: checks.map((item) => ({ status: item.ok ? 'pass' : 'fail', text: item.name + '：' + item.text }))
+          ? T(
+            '已检查 ' + bp.files.size + ' 个文件，字段均符合安装脚本结果',
+            'Checked ' + bp.files.size + ' files; fields match installer results'
+          )
+          : T('未通过：', 'Failed: ') + joinLocalized(failed.map((item) => item.name))),
+      items: checks.map((item) => ({
+        status: item.ok ? 'pass' : 'fail',
+        text: item.name + T('：', ': ') + item.text
+      }))
     };
   }
 
@@ -2372,17 +2584,18 @@ printf '<<<SF_END>>>\n'
     const sections = data.sections;
     const systemBox = $('overview-system');
     clear(systemBox);
+    const unknown = T('未知', 'Unknown');
     const sysRows = [
-      ['设备', (kv['sys.brand'] || '') + ' ' + (kv['sys.model'] || '未知') +
+      [T('设备', 'Device'), (kv['sys.brand'] || '') + ' ' + (kv['sys.model'] || unknown) +
         ' (' + (kv['sys.name'] || '—') + (kv['sys.device'] ? ' / ' + kv['sys.device'] : '') + ')', false],
-      ['Android', (kv['sys.android'] || '未知') + ' · API ' + (kv['sys.sdk'] || '?'), false],
-      ['构建版本', (kv['sys.build_id'] || '—') + ' · ' + (kv['sys.incremental'] || '—'), true],
-      ['安全补丁', kv['sys.security_patch'] || '—', false],
-      ['系统指纹', kv['sys.fingerprint'] || '—', true],
-      ['内核', (kv['sys.kernel'] || '—') + ' · ' + (kv['sys.arch'] || '—'), true],
+      ['Android', (kv['sys.android'] || unknown) + ' · API ' + (kv['sys.sdk'] || '?'), false],
+      [T('构建版本', 'Build'), (kv['sys.build_id'] || '—') + ' · ' + (kv['sys.incremental'] || '—'), true],
+      [T('安全补丁', 'Security patch'), kv['sys.security_patch'] || '—', false],
+      [T('系统指纹', 'System fingerprint'), kv['sys.fingerprint'] || '—', true],
+      [T('内核', 'Kernel'), (kv['sys.kernel'] || '—') + ' · ' + (kv['sys.arch'] || '—'), true],
       ['SELinux', kv['sys.selinux'] || '—', false],
-      ['Root 实现', kv['sys.ksu_version'] || '—', true],
-      ['模块版本', (kv['sys.module_version'] || '—') + ' (' + (kv['sys.module_version_code'] || '—') + ')', false]
+      [T('Root 实现', 'Root implementation'), kv['sys.ksu_version'] || '—', true],
+      [T('模块版本', 'Module version'), (kv['sys.module_version'] || '—') + ' (' + (kv['sys.module_version_code'] || '—') + ')', false]
     ];
     for (const [label, value, mono] of sysRows) {
       systemBox.append(makeInfoRow(label, value, mono));
@@ -2409,11 +2622,20 @@ printf '<<<SF_END>>>\n'
     const vfsStatus = vfsOk && vfsMode === 'vfs' ? 'pass' : (vfsOk ? 'warn' : 'fail');
     const vfsProvider = vfs && vfs.provider === 'hm' ? 'Hybrid Mount' : ((vfs && vfs.provider) || 'Hybrid Mount');
     const vfsDetail = vfsOk
-      ? ((vfsProvider + ' ' + (vfs.version || '') +
-        (vfs.presence === 'built_in' ? '（内核内置）' : '') +
-        ' · 挂载模式 ' + (vfsMode || '未知') + ' · ' + moduleRules.length + ' 条模块规则').replace(/\s+/g, ' ').trim())
-      : 'hybrid-mount vfs-doctor 检查失败或不可用';
-    statusRows.push({ title: 'VFS 实现（Hybrid Mount）', status: vfsStatus, detail: vfsDetail });
+      ? T(
+        vfsProvider + ' ' + (vfs.version || '') +
+          (vfs.presence === 'built_in' ? '（内核内置）' : '') +
+          ' · 挂载模式 ' + (vfsMode || '未知') + ' · ' + moduleRules.length + ' 条模块规则',
+        vfsProvider + ' ' + (vfs.version || '') +
+          (vfs.presence === 'built_in' ? ' (built-in)' : '') +
+          ' · mount mode ' + (vfsMode || 'unknown') + ' · ' + moduleRules.length + ' module rules'
+      ).replace(/\s+/g, ' ').trim()
+      : T('hybrid-mount vfs-doctor 检查失败或不可用', 'hybrid-mount vfs-doctor check failed or unavailable');
+    statusRows.push({
+      title: T('VFS 实现（Hybrid Mount）', 'VFS implementation (Hybrid Mount)'),
+      status: vfsStatus,
+      detail: vfsDetail
+    });
 
     const nextVersion = kv['zygisk.next_version'] || '';
     const libArm64 = Number(kv['zygisk.arm64'] || 0) > 0;
@@ -2422,54 +2644,94 @@ printf '<<<SF_END>>>\n'
     const zygiskStatus = !nextVersion ? 'fail' : ((libArm64 && libArm && zgLoaded > 0) ? 'pass' : 'warn');
     const zygiskDetail = nextVersion
       ? ('Zygisk Next ' + nextVersion + ' · ' +
-        (zgLoaded > 0 ? 'lineage_hide 已加载' : '未检测到模块加载记录') +
+        (zgLoaded > 0
+          ? T('lineage_hide 已加载', 'lineage_hide loaded')
+          : T('未检测到模块加载记录', 'No module load record found')) +
         ' · arm64 ' + (libArm64 ? '✓' : '✗') + ' / armv7 ' + (libArm ? '✓' : '✗'))
-      : '未检测到 Zygisk Next 模块';
+      : T('未检测到 Zygisk Next 模块', 'Zygisk Next module not found');
     statusRows.push({
-      title: 'Zygisk 实现（Zygisk Next）',
+      title: T('Zygisk 实现（Zygisk Next）', 'Zygisk implementation (Zygisk Next)'),
       status: zygiskStatus,
       detail: zygiskDetail,
       items: [
-        { status: libArm64 ? 'pass' : 'fail', text: 'arm64-v8a 模块库：' + (libArm64 ? kv['zygisk.arm64'] + ' 字节' : '缺失') },
-        { status: libArm ? 'pass' : 'fail', text: 'armeabi-v7a 模块库：' + (libArm ? kv['zygisk.armv7'] + ' 字节' : '缺失') },
-        { status: zgLoaded > 0 ? 'pass' : 'warn', text: 'Zygisk Next 加载记录：' + zgLoaded + ' 条' }
+        {
+          status: libArm64 ? 'pass' : 'fail',
+          text: T('arm64-v8a 模块库：', 'arm64-v8a module library: ') +
+            (libArm64 ? T(kv['zygisk.arm64'] + ' 字节', kv['zygisk.arm64'] + ' bytes') : T('缺失', 'missing'))
+        },
+        {
+          status: libArm ? 'pass' : 'fail',
+          text: T('armeabi-v7a 模块库：', 'armeabi-v7a module library: ') +
+            (libArm ? T(kv['zygisk.armv7'] + ' 字节', kv['zygisk.armv7'] + ' bytes') : T('缺失', 'missing'))
+        },
+        {
+          status: zgLoaded > 0 ? 'pass' : 'warn',
+          text: T('Zygisk Next 加载记录：', 'Zygisk Next load records: ') + zgLoaded + T(' 条', ' entries')
+        }
       ]
     });
 
-    const kernelRow = (title, value, hint) => {
+    const kernelRow = (title, value, hintZh, hintEn) => {
       const stateValue = String(value || 'na');
       const status = stateValue === '1' ? 'pass' : stateValue === '0' ? 'fail' : 'warn';
       const detail = stateValue === '1'
-        ? (title + '=y（' + hint + '）')
+        ? (title + '=y' + T('（' + hintZh + '）', ' (' + hintEn + ')'))
         : stateValue === '0'
-          ? (title + ' 未启用')
-          : '无法读取 /proc/config.gz';
-      return { title: '内核配置 · ' + title, status, detail };
+          ? T(title + ' 未启用', title + ' disabled')
+          : T('无法读取 /proc/config.gz', 'Unable to read /proc/config.gz');
+      return { title: T('内核配置 · ' + title, 'Kernel config · ' + title), status, detail };
     };
-    statusRows.push(kernelRow('CONFIG_KSU_SUSFS_LINEAGE_HIDE', kv['kcfg.lineage'], 'procfs 路径清洗已启用'));
-    statusRows.push(kernelRow('CONFIG_KSU_SELINUX_HIDE_EXPAND', kv['kcfg.selinux'], 'SELinux 探针防护已启用'));
+    statusRows.push(kernelRow(
+      'CONFIG_KSU_SUSFS_LINEAGE_HIDE',
+      kv['kcfg.lineage'],
+      'procfs 路径清洗已启用',
+      'procfs path scrubbing enabled'
+    ));
+    statusRows.push(kernelRow(
+      'CONFIG_KSU_SELINUX_HIDE_EXPAND',
+      kv['kcfg.selinux'],
+      'SELinux 探针防护已启用',
+      'SELinux probe guards enabled'
+    ));
 
     const teeDex = Number(kv['tee.dex'] || 0) > 0;
     const teeOrig = Number(kv['tee.orig'] || 0) > 0;
     const teeDiff = kv['tee.diff'] === '1';
     let teeStatus = 'skip';
-    let teeDetail = '未安装 Tricky Store，安装器跳过 TEE OSVersion 修补';
+    let teeDetail = T(
+      '未安装 Tricky Store，安装器跳过 TEE OSVersion 修补',
+      'Tricky Store is not installed; installer skipped the TEE OSVersion patch'
+    );
     if (teeDex) {
       if (teeOrig && teeDiff) {
         teeStatus = 'pass';
-        teeDetail = 'TEESimulator classes.dex 已修补，并保留 classes.dex.orig 备份';
+        teeDetail = T(
+          'TEESimulator classes.dex 已修补，并保留 classes.dex.orig 备份',
+          'TEESimulator classes.dex patched; classes.dex.orig backup preserved'
+        );
       } else if (!teeOrig) {
         teeStatus = 'warn';
-        teeDetail = '检测到 Tricky Store，但缺少 classes.dex.orig 备份';
+        teeDetail = T(
+          '检测到 Tricky Store，但缺少 classes.dex.orig 备份',
+          'Tricky Store detected, but classes.dex.orig backup is missing'
+        );
       } else {
         teeStatus = 'warn';
-        teeDetail = 'classes.dex 与原始备份一致，可能尚未修补';
+        teeDetail = T(
+          'classes.dex 与原始备份一致，可能尚未修补',
+          'classes.dex matches the original backup; it may not be patched'
+        );
       }
     }
     statusRows.push({ title: 'TEE patch', status: teeStatus, detail: teeDetail });
 
     const bpResult = computeBuildPropChecks(kv, sections);
-    statusRows.push({ title: 'build.prop 修复', status: bpResult.status, detail: bpResult.detail, items: bpResult.items });
+    statusRows.push({
+      title: T('build.prop 修复', 'build.prop fix'),
+      status: bpResult.status,
+      detail: bpResult.detail,
+      items: bpResult.items
+    });
 
     const sfLibs = [];
     for (const line of (sections.SF || '').split('\n')) {
@@ -2478,16 +2740,16 @@ printf '<<<SF_END>>>\n'
     }
     const sfItems = sfLibs.map((lib) => {
       let status = 'fail';
-      let text = lib.path + '：未修补';
+      let text = lib.path + T('：未修补', ': unpatched');
       if (lib.state === 'patched') {
         status = 'pass';
-        text = lib.path + '：符号已改写';
+        text = lib.path + T('：符号已改写', ': symbol rewritten');
       } else if (lib.state === 'fallback') {
         status = 'warn';
-        text = lib.path + '：path_loop 回退';
+        text = lib.path + T('：path_loop 回退', ': path_loop fallback');
       } else if (lib.state === 'symbol_present') {
         status = 'fail';
-        text = lib.path + '：模块副本仍包含目标符号';
+        text = lib.path + T('：模块副本仍包含目标符号', ': module copy still contains the target symbol');
       }
       return { status, text };
     });
@@ -2495,14 +2757,24 @@ printf '<<<SF_END>>>\n'
     const sfFallback = sfItems.filter((item) => item.status === 'warn').length;
     const sfFail = sfItems.filter((item) => item.status === 'fail').length;
     let sfStatus = 'skip';
-    let sfDetail = '未找到 libstagefright.so';
+    let sfDetail = T('未找到 libstagefright.so', 'libstagefright.so not found');
     if (sfLibs.length) {
       sfStatus = sfFail > 0 ? 'fail' : (sfFallback > 0 ? 'warn' : 'pass');
-      sfDetail = '已改写 ' + sfPatched + '/' + sfLibs.length + ' 个库' +
-        (sfFallback > 0 ? ' · path_loop 回退 ' + sfFallback + ' 个' : '') +
-        (sfFail > 0 ? ' · 未修补 ' + sfFail + ' 个' : '');
+      sfDetail = T(
+        '已改写 ' + sfPatched + '/' + sfLibs.length + ' 个库' +
+          (sfFallback > 0 ? ' · path_loop 回退 ' + sfFallback + ' 个' : '') +
+          (sfFail > 0 ? ' · 未修补 ' + sfFail + ' 个' : ''),
+        'Patched ' + sfPatched + '/' + sfLibs.length + ' libraries' +
+          (sfFallback > 0 ? ' · path_loop fallback ' + sfFallback : '') +
+          (sfFail > 0 ? ' · unpatched ' + sfFail : '')
+      );
     }
-    statusRows.push({ title: 'stagefright 脱敏', status: sfStatus, detail: sfDetail, items: sfItems });
+    statusRows.push({
+      title: T('stagefright 脱敏', 'stagefright scrub'),
+      status: sfStatus,
+      detail: sfDetail,
+      items: sfItems
+    });
 
     const modeExecutable = (mode) => mode !== 'missing' && mode !== '' &&
       (parseInt(String(mode), 8) & 0o111) !== 0;
@@ -2514,20 +2786,34 @@ printf '<<<SF_END>>>\n'
     const wrapFilesOk = modeExecutable(pmMode) && modeExecutable(serviceMode) && modeExecutable(origMode);
     const hijackStatus = wrapFilesOk && pmRuleOk && serviceRuleOk ? 'pass' : (wrapFilesOk ? 'warn' : 'fail');
     const hijackDetail = wrapFilesOk
-      ? ('pm ' + (pmRuleOk ? 'VFS 已劫持' : '规则缺失') + ' · service ' +
-        (serviceRuleOk ? 'VFS 已劫持' : '规则缺失') +
-        (modeExecutable(origMode) ? ' · service.orig 已备份' : ''))
-      : 'pm/service wrapper 或 service.orig 缺失';
+      ? T(
+        'pm ' + (pmRuleOk ? 'VFS 已劫持' : '规则缺失') + ' · service ' +
+          (serviceRuleOk ? 'VFS 已劫持' : '规则缺失') +
+          (modeExecutable(origMode) ? ' · service.orig 已备份' : ''),
+        'pm ' + (pmRuleOk ? 'VFS hijacked' : 'rule missing') + ' · service ' +
+          (serviceRuleOk ? 'VFS hijacked' : 'rule missing') +
+          (modeExecutable(origMode) ? ' · service.orig backed up' : '')
+      )
+      : T('pm/service wrapper 或 service.orig 缺失', 'pm/service wrapper or service.orig missing');
     statusRows.push({
       title: 'hijack command',
       status: hijackStatus,
       detail: hijackDetail,
       items: [
-        { status: modeExecutable(pmMode) ? 'pass' : 'fail', text: 'wrapper pm：' + pmMode },
-        { status: modeExecutable(serviceMode) ? 'pass' : 'fail', text: 'wrapper service：' + serviceMode },
-        { status: modeExecutable(origMode) ? 'pass' : 'fail', text: '原始备份 service.orig：' + origMode },
-        { status: pmRuleOk ? 'pass' : 'warn', text: '/system/bin/pm → 模块 wrapper' },
-        { status: serviceRuleOk ? 'pass' : 'warn', text: '/system/bin/service → 模块 wrapper' }
+        {
+          status: modeExecutable(pmMode) ? 'pass' : 'fail',
+          text: T('wrapper pm：', 'wrapper pm: ') + pmMode
+        },
+        {
+          status: modeExecutable(serviceMode) ? 'pass' : 'fail',
+          text: T('wrapper service：', 'wrapper service: ') + serviceMode
+        },
+        {
+          status: modeExecutable(origMode) ? 'pass' : 'fail',
+          text: T('原始备份 service.orig：', 'service.orig backup: ') + origMode
+        },
+        { status: pmRuleOk ? 'pass' : 'warn', text: T('/system/bin/pm → 模块 wrapper', '/system/bin/pm → module wrapper') },
+        { status: serviceRuleOk ? 'pass' : 'warn', text: T('/system/bin/service → 模块 wrapper', '/system/bin/service → module wrapper') }
       ]
     });
 
@@ -2539,34 +2825,65 @@ printf '<<<SF_END>>>\n'
     const hasSusPath = susfsFeatures.includes('CONFIG_KSU_SUSFS_SUS_PATH');
     const hasSusMap = susfsFeatures.includes('CONFIG_KSU_SUSFS_SUS_MAP');
     let susfsStatus = 'fail';
-    let susfsDetail = '未找到 ksu_susfs 或 SUSFS LKM 标记';
+    let susfsDetail = T('未找到 ksu_susfs 或 SUSFS LKM 标记', 'ksu_susfs or SUSFS LKM marker not found');
     if (susfsAvailable) {
       susfsStatus = hasSusPath && hasSusMap ? 'pass' : 'warn';
-      susfsDetail = (susfsVersion || 'SUSFS') + ' · ' + (susfsVariant || '未知变体') + ' · ' +
-        (kv['susfs.lkm'] === '1' ? 'LKM 模式' : '内核内置') + ' · ' + susfsFeatures.length + ' 项特性' +
-        (hasSusPath && hasSusMap ? '' : ' · 缺少 SUS_PATH 或 SUS_MAP');
+      susfsDetail = T(
+        (susfsVersion || 'SUSFS') + ' · ' + (susfsVariant || '未知变体') + ' · ' +
+          (kv['susfs.lkm'] === '1' ? 'LKM 模式' : '内核内置') + ' · ' + susfsFeatures.length + ' 项特性' +
+          (hasSusPath && hasSusMap ? '' : ' · 缺少 SUS_PATH 或 SUS_MAP'),
+        (susfsVersion || 'SUSFS') + ' · ' + (susfsVariant || 'unknown variant') + ' · ' +
+          (kv['susfs.lkm'] === '1' ? 'LKM mode' : 'built-in kernel') + ' · ' + susfsFeatures.length + ' features' +
+          (hasSusPath && hasSusMap ? '' : ' · SUS_PATH or SUS_MAP missing')
+      );
     }
-    statusRows.push({ title: 'SUSFS 集成', status: susfsStatus, detail: susfsDetail });
+    statusRows.push({ title: T('SUSFS 集成', 'SUSFS integration'), status: susfsStatus, detail: susfsDetail });
 
     const statusBox = $('overview-status');
     clear(statusBox);
     for (const item of statusRows) statusBox.append(makeStatusRow(item));
 
+    const channelsBox = $('overview-channels');
+    clear(channelsBox);
+    const channelStatus = zygiskStatus === 'pass' ? 'pass' : (zygiskStatus === 'fail' ? 'fail' : 'warn');
+    const channelBadge = zygiskStatus === 'pass' ? T('已启用', 'Enabled') : T('未就绪', 'Not ready');
+    HIDDEN_CHANNELS.forEach((channel, index) => {
+      const row = h('div', 'channel-row');
+      row.append(h('div', 'channel-index', String(index + 1)));
+      const main = h('div', 'channel-main');
+      main.append(h('div', 'channel-title', channel.title));
+      main.append(h('div', 'channel-desc', channel.desc));
+      row.append(main, h('span', 'badge ' + channelStatus, channelBadge));
+      channelsBox.append(row);
+    });
+
     const susfsBox = $('overview-susfs');
     clear(susfsBox);
     susfsBox.append(
-      makeInfoRow('SUSFS 版本', susfsVersion || '未检测到', true),
-      makeInfoRow('变体', susfsVariant || '—', true),
-      makeInfoRow('实现方式', kv['susfs.lkm'] === '1' ? 'LKM 内核模块' : '内核内置', false),
-      makeInfoRow('配置计数',
-        '扫描根目录 ' + (kv['cfg.susfs_find_roots'] || '0') + ' 个 · 通配符 ' +
-        (kv['cfg.susfs_find_patterns'] || '0') + ' 个 · 隐藏路径 ' +
-        (kv['cfg.susfs_hide_paths'] || '0') + ' 条', false)
+      makeInfoRow(T('SUSFS 版本', 'SUSFS version'), susfsVersion || T('未检测到', 'Not detected'), true),
+      makeInfoRow(T('变体', 'Variant'), susfsVariant || '—', true),
+      makeInfoRow(
+        T('实现方式', 'Implementation'),
+        kv['susfs.lkm'] === '1' ? T('LKM 内核模块', 'LKM kernel module') : T('内核内置', 'Built-in kernel'),
+        false
+      ),
+      makeInfoRow(
+        T('配置计数', 'Config counts'),
+        T(
+          '扫描根目录 ' + (kv['cfg.susfs_find_roots'] || '0') + ' 个 · 通配符 ' +
+            (kv['cfg.susfs_find_patterns'] || '0') + ' 个 · 隐藏路径 ' +
+            (kv['cfg.susfs_hide_paths'] || '0') + ' 条',
+          'Scan roots: ' + (kv['cfg.susfs_find_roots'] || '0') + ' · wildcards: ' +
+            (kv['cfg.susfs_find_patterns'] || '0') + ' · hidden paths: ' +
+            (kv['cfg.susfs_hide_paths'] || '0')
+        ),
+        false
+      )
     );
     const featureBox = $('overview-susfs-features');
     clear(featureBox);
     if (!susfsFeatures.length) {
-      featureBox.append(h('div', 'empty-state', '未读取到已启用的 SUSFS 特性'));
+      featureBox.append(h('div', 'empty-state', T('未读取到已启用的 SUSFS 特性', 'No enabled SUSFS features were read')));
     } else {
       for (const feature of susfsFeatures) {
         const shortName = feature.replace(/^CONFIG_KSU_SUSFS_/, '');
@@ -2580,27 +2897,23 @@ printf '<<<SF_END>>>\n'
   async function refreshOverview() {
     if (state.overviewBusy) return;
     state.overviewBusy = true;
-    const button = $('overview-refresh-btn');
-    if (button) button.disabled = true;
     try {
       const res = await ksuExec(OVERVIEW_SCRIPT, 20000);
       if (res.errno !== 0) {
-        throw new Error(res.stderr || '读取概览信息失败');
+        throw new Error(res.stderr || T('读取概览信息失败', 'Failed to read overview information'));
       }
       const data = parseSectionedOutput(res.stdout);
       renderOverview(data);
       state.overviewLoaded = true;
-      $('overview-updated').textContent = '更新于 ' + formatTime(new Date());
     } catch (err) {
       if (!state.overviewLoaded) {
         const box = $('overview-system');
         clear(box);
-        box.append(h('div', 'empty-state', err && err.message ? err.message : '读取概览信息失败'));
+        box.append(h('div', 'empty-state', err && err.message ? err.message : T('读取概览信息失败', 'Failed to read overview information')));
       }
       notifyError(err);
     } finally {
       state.overviewBusy = false;
-      if (button) button.disabled = false;
     }
   }
 
@@ -2714,9 +3027,9 @@ kv zygisk_loaded "$loaded"
     const rows = [];
     const scriptOk = kv.script_exists === '1';
     rows.push({
-      title: '开机脚本存在',
+      title: T('开机脚本存在', 'Boot script present'),
       status: scriptOk ? 'pass' : 'fail',
-      detail: scriptOk ? MODDIR + '/boot-completed.sh' : '未找到 boot-completed.sh'
+      detail: scriptOk ? MODDIR + '/boot-completed.sh' : T('未找到 boot-completed.sh', 'boot-completed.sh not found')
     });
 
     const spCount = Number(kv.sp_count || 0);
@@ -2724,41 +3037,55 @@ kv zygisk_loaded "$loaded"
     const mtime = Number(kv.config_mtime || 0) * 1000;
     const refreshedAfterBoot = mtime > 0 && mtime >= bootTime - 5000;
     let spStatus = 'fail';
-    let spDetail = '系统应用列表为空';
+    let spDetail = T('系统应用列表为空', 'System package list is empty');
     if (spCount > 0) {
       spStatus = refreshedAfterBoot ? 'pass' : 'warn';
-      spDetail = '共 ' + spCount + ' 个系统包 · ' + (refreshedAfterBoot ? '本次启动后已刷新' : '上次更新早于本次启动');
+      spDetail = T(
+        '共 ' + spCount + ' 个系统包 · ' + (refreshedAfterBoot ? '本次启动后已刷新' : '上次更新早于本次启动'),
+        'Total ' + spCount + ' system packages · ' + (refreshedAfterBoot ? 'refreshed after this boot' : 'last update predates this boot')
+      );
     }
-    rows.push({ title: '系统应用列表刷新', status: spStatus, detail: spDetail });
+    rows.push({ title: T('系统应用列表刷新', 'System package list refresh'), status: spStatus, detail: spDetail });
 
+    const emptyLabel = T('(空)', '(empty)');
     const propItems = props.map((item) => {
       const ok = (item.actual || '') === (item.expected || '');
-      const displayActual = item.actual === '' ? '(空)' : item.actual;
+      const displayActual = item.actual === '' ? emptyLabel : item.actual;
       return {
         status: ok ? 'pass' : 'fail',
-        text: item.name + ' = ' + displayActual + (ok ? '' : '（期望 ' + (item.expected === '' ? '(空)' : item.expected) + '）')
+        text: item.name + ' = ' + displayActual + (ok ? '' : T(
+          '（期望 ' + (item.expected === '' ? '(空)' : item.expected) + '）',
+          ' (expected ' + (item.expected === '' ? '(empty)' : item.expected) + ')'
+        ))
       };
     });
     const bootmodeOk = !/recovery/i.test(bootmode || '');
     propItems.push({
       status: bootmodeOk ? 'pass' : 'fail',
-      text: 'ro.bootmode = ' + (bootmode || '(空)') + (bootmodeOk ? '' : '（仍包含 recovery）')
+      text: 'ro.bootmode = ' + (bootmode || emptyLabel) +
+        (bootmodeOk ? '' : T('（仍包含 recovery）', ' (still contains recovery)'))
     });
     const propPass = propItems.filter((item) => item.status === 'pass').length;
     const propsStatus = propPass === propItems.length ? 'pass' : 'fail';
     rows.push({
-      title: '系统属性伪装',
+      title: T('系统属性伪装', 'System property spoofing'),
       status: propsStatus,
-      detail: propPass + '/' + propItems.length + ' 项符合预期',
+      detail: T(
+        propPass + '/' + propItems.length + ' 项符合预期',
+        propPass + '/' + propItems.length + ' checks match expectations'
+      ),
       items: propItems
     });
 
     rows.push({
-      title: '属性残留清理',
+      title: T('属性残留清理', 'Property residue cleanup'),
       status: lineageCount === 0 ? 'pass' : 'fail',
       detail: lineageCount === 0
-        ? '未发现名称或值包含 lineage 的系统属性'
-        : ('发现 ' + lineageCount + ' 项残留' + (lineagePreview ? '：' + lineagePreview : ''))
+        ? T('未发现名称或值包含 lineage 的系统属性', 'No system properties with lineage in their name or value were found')
+        : T(
+          '发现 ' + lineageCount + ' 项残留' + (lineagePreview ? '：' + lineagePreview : ''),
+          'Found ' + lineageCount + ' residue item(s)' + (lineagePreview ? ': ' + lineagePreview : '')
+        )
     });
 
     const features = String(kv.susfs_features || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -2766,85 +3093,90 @@ kv zygisk_loaded "$loaded"
     const hasSusMap = features.includes('CONFIG_KSU_SUSFS_SUS_MAP');
     const susfsAvailable = kv.susfs_binary === '1' || kv.susfs_lkm === '1';
     let susfsStatus = 'fail';
-    let susfsDetail = '未找到 ksu_susfs 或 SUSFS LKM 标记';
+    let susfsDetail = T('未找到 ksu_susfs 或 SUSFS LKM 标记', 'ksu_susfs or SUSFS LKM marker not found');
     if (susfsAvailable) {
       susfsStatus = hasSusPath && hasSusMap ? 'pass' : 'warn';
-      susfsDetail = (kv.susfs_version || 'SUSFS') + ' · ' + (kv.susfs_variant || '未知变体') + ' · ' +
-        (kv.susfs_lkm === '1' ? 'LKM 模式' : '内核内置') + ' · ' + features.length + ' 项特性' +
-        (hasSusPath && hasSusMap ? ' · SUS_PATH/SUS_MAP 已启用' : ' · 缺少 SUS_PATH 或 SUS_MAP');
+      susfsDetail = T(
+        (kv.susfs_version || 'SUSFS') + ' · ' + (kv.susfs_variant || '未知变体') + ' · ' +
+          (kv.susfs_lkm === '1' ? 'LKM 模式' : '内核内置') + ' · ' + features.length + ' 项特性' +
+          (hasSusPath && hasSusMap ? ' · SUS_PATH/SUS_MAP 已启用' : ' · 缺少 SUS_PATH 或 SUS_MAP'),
+        (kv.susfs_version || 'SUSFS') + ' · ' + (kv.susfs_variant || 'unknown variant') + ' · ' +
+          (kv.susfs_lkm === '1' ? 'LKM mode' : 'built-in kernel') + ' · ' + features.length + ' features' +
+          (hasSusPath && hasSusMap ? ' · SUS_PATH/SUS_MAP enabled' : ' · SUS_PATH or SUS_MAP missing')
+      );
     }
-    rows.push({ title: 'SUSFS 可用性与特性', status: susfsStatus, detail: susfsDetail });
+    rows.push({
+      title: T('SUSFS 可用性与特性', 'SUSFS availability & features'),
+      status: susfsStatus,
+      detail: susfsDetail
+    });
 
     const rootsCount = Number(kv.roots_count || 0);
     const patternsCount = Number(kv.patterns_count || 0);
     const scanMatches = Number(kv.scan_matches || 0);
     let scanStatus = 'fail';
-    let scanDetail = '未配置扫描根目录或通配符';
+    let scanDetail = T('未配置扫描根目录或通配符', 'No scan roots or wildcards configured');
     if (rootsCount > 0 && patternsCount > 0) {
       scanStatus = scanMatches > 0 ? 'pass' : 'warn';
-      scanDetail = '扫描 ' + rootsCount + ' 个根目录 × ' + patternsCount + ' 个通配符，匹配 ' + scanMatches + ' 个路径';
+      scanDetail = T(
+        '扫描 ' + rootsCount + ' 个根目录 × ' + patternsCount + ' 个通配符，匹配 ' + scanMatches + ' 个路径',
+        'Scanned ' + rootsCount + ' roots × ' + patternsCount + ' wildcards; matched ' + scanMatches + ' paths'
+      );
     }
-    rows.push({ title: 'SUSFS 路径扫描', status: scanStatus, detail: scanDetail });
+    rows.push({ title: T('SUSFS 路径扫描', 'SUSFS path scan'), status: scanStatus, detail: scanDetail });
 
     const hideCount = Number(kv.hide_count || 0);
     const hideExisting = Number(kv.hide_existing || 0);
     let hideStatus = 'fail';
-    let hideDetail = '未配置隐藏路径';
+    let hideDetail = T('未配置隐藏路径', 'No hidden paths configured');
     if (hideCount > 0) {
       hideStatus = hideExisting > 0 ? (hideExisting === hideCount ? 'pass' : 'warn') : 'fail';
-      hideDetail = '配置 ' + hideCount + ' 条隐藏路径，当前存在 ' + hideExisting + ' 条';
+      hideDetail = T(
+        '配置 ' + hideCount + ' 条隐藏路径，当前存在 ' + hideExisting + ' 条',
+        hideCount + ' hidden paths configured; ' + hideExisting + ' currently exist'
+      );
     }
-    rows.push({ title: 'SUSFS 隐藏路径', status: hideStatus, detail: hideDetail });
+    rows.push({ title: T('SUSFS 隐藏路径', 'SUSFS hidden paths'), status: hideStatus, detail: hideDetail });
 
     const zlibs = Number(kv.zygisk_libs || 0);
     const zlibz = Number(kv.zygote_libzygisk || 0);
     const zloaded = Number(kv.zygisk_loaded || 0);
     let zygiskStatus = 'fail';
-    let zygiskDetail = '模块 zygisk 库缺失';
+    let zygiskDetail = T('模块 zygisk 库缺失', 'Module zygisk libraries are missing');
     if (zlibs > 0) {
       zygiskStatus = zlibz > 0 ? 'pass' : 'warn';
-      zygiskDetail = '模块库 ' + zlibs + ' 个 · Zygote libzygisk ' + zlibz + ' 个 · 加载记录 ' + zloaded + ' 条';
+      zygiskDetail = T(
+        '模块库 ' + zlibs + ' 个 · Zygote libzygisk ' + zlibz + ' 个 · 加载记录 ' + zloaded + ' 条',
+        zlibs + ' module libraries · ' + zlibz + ' Zygote libzygisk entries · ' + zloaded + ' load records'
+      );
     }
-    rows.push({ title: 'Zygisk 库隐藏映射', status: zygiskStatus, detail: zygiskDetail });
+    rows.push({ title: T('Zygisk 库隐藏映射', 'Zygisk library hidden mappings'), status: zygiskStatus, detail: zygiskDetail });
 
     const box = $('boot-checks');
     clear(box);
     for (const item of rows) box.append(makeStatusRow(item));
 
-    const counts = { pass: 0, warn: 0, fail: 0, skip: 0 };
-    for (const item of rows) counts[item.status] = (counts[item.status] || 0) + 1;
-    const summary = $('boot-summary');
-    clear(summary);
-    summary.append(h('span', 'badge pass', '通过 ' + counts.pass));
-    if (counts.warn) summary.append(h('span', 'badge warn', '警告 ' + counts.warn));
-    if (counts.fail) summary.append(h('span', 'badge fail', '失败 ' + counts.fail));
-    if (!counts.warn && !counts.fail) summary.append(h('span', 'badge info', '全部通过'));
-    $('boot-checks-updated').textContent = '复查于 ' + formatTime(new Date());
     state.bootLoaded = true;
-    state.bootRows = rows;
   }
 
   async function refreshBootChecks() {
     if (state.bootBusy) return;
     state.bootBusy = true;
-    const button = $('boot-recheck-btn');
-    if (button) button.disabled = true;
     try {
       const res = await ksuExec(BOOT_CHECKS_SCRIPT, 20000);
       if (res.errno !== 0) {
-        throw new Error(res.stderr || '复查失败');
+        throw new Error(res.stderr || T('复查失败', 'Check failed'));
       }
       renderBootChecks(res.stdout);
     } catch (err) {
       if (!state.bootLoaded) {
         const box = $('boot-checks');
         clear(box);
-        box.append(h('div', 'empty-state', err && err.message ? err.message : '复查失败'));
+        box.append(h('div', 'empty-state', err && err.message ? err.message : T('复查失败', 'Check failed')));
       }
       notifyError(err);
     } finally {
       state.bootBusy = false;
-      if (button) button.disabled = false;
     }
   }
 
@@ -2870,6 +3202,7 @@ kv zygisk_loaded "$loaded"
   }
 
   function init() {
+    applyStaticLanguage();
     renderThemeSwatches();
     applySystemAccent();
     applyTheme();
@@ -2887,35 +3220,11 @@ kv zygisk_loaded "$loaded"
       $(key).addEventListener('input', () => updateCount(key));
     }
 
-    $('open-picker-btn').addEventListener('click', async () => {
-      const button = $('open-picker-btn');
-      if (state.busy) return;
-      state.busy = true;
-      button.disabled = true;
-      try {
-        await openPicker();
-      } catch (err) {
-        notifyError(err);
-      } finally {
-        state.busy = false;
-        button.disabled = false;
-      }
-    });
-    $('picker-cancel-btn').addEventListener('click', closePicker);
-    $('picker-confirm-btn').addEventListener('click', confirmPicker);
-    $('picker-search').addEventListener('input', renderPickerList);
-    $('picker-overlay').addEventListener('click', (ev) => {
-      if (ev.target === $('picker-overlay')) closePicker();
-    });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && !$('picker-overlay').hidden) closePicker();
-    });
-
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
-    $('overview-refresh-btn').addEventListener('click', refreshOverview);
-    $('boot-recheck-btn').addEventListener('click', refreshBootChecks);
+    $('susfs-apply-btn').addEventListener('click', applySusfsConfig);
+    $('susfs-hide-apply-btn').addEventListener('click', applySusfsConfig);
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') autoSaveOnLeave();
@@ -2924,6 +3233,7 @@ kv zygisk_loaded "$loaded"
     window.addEventListener('beforeunload', autoSaveOnLeave);
 
     loadConfig().catch(notifyError);
+    loadThirdPartyApps();
     renderLogs();
     refreshLogs();
     setInterval(refreshLogs, 1000);

@@ -1,10 +1,10 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # SPDX-License-Identifier: GPL-2.0
 #
 # lineage_hide - add_sus_lineage_hide.sh - hide LineageOS names from procfs path output.
 #
-# The change rewrites "lineage" -> "unknown" and "Lineage" -> "Unknown" in the
-# path strings that procfs prints to processes that SUSFS hides paths from:
+# The change rewrites "lineage" (case-insensitive) to equal-length "_______"
+# in the path strings that procfs prints to processes that SUSFS hides paths from:
 #   - fs/proc/base.c: do_proc_readlink()  -> /proc/<pid>/fd/*, map_files/*
 #   - fs/seq_file.c:  seq_file_path()     -> /proc/<pid>/maps, smaps, numa_maps
 # Only the display string is rewritten in place; file access is not affected.
@@ -30,7 +30,7 @@
 #
 # Usage:
 #   scripts/kernel_patch/add_sus_lineage_hide.sh [--check|--revert] <kernel-dir>
-set -euo pipefail
+set -eu
 
 usage() {
     cat <<'EOF'
@@ -176,11 +176,8 @@ static inline void lineage_hide_scrub_rom_names(char *path)
 \t\treturn;
 
 \tfor (p = path; *p; p++) {
-\t\tif (!strncmp(p, "lineage", 7)) {
-\t\t\tmemcpy(p, "unknown", 7);
-\t\t\tp += 6;
-\t\t} else if (!strncmp(p, "Lineage", 7)) {
-\t\t\tmemcpy(p, "Unknown", 7);
+\t\tif (!strncasecmp(p, "lineage", 7)) {
+\t\t\tmemcpy(p, "_______", 7);
 \t\t\tp += 6;
 \t\t}
 \t}
