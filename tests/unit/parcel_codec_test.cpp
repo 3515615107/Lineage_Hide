@@ -153,11 +153,33 @@ void test_malformed() {
     }
 }
 
+void test_placeholders() {
+    const auto parcel = [](std::initializer_list<std::string> strings, std::size_t unit) {
+        Bytes out;
+        for (const auto &text : strings) put_string(out, text, unit);
+        return std::string(out.begin(), out.end());
+    };
+    const std::string name = "org.lineageos.aperture", mask(name.size(), '_');
+    for (std::size_t unit : {1, 2}) {
+        const std::string before = parcel({"android.os.IX", name, "a__b"}, unit);
+        const std::string after = parcel({"android.os.IX", mask, "a__b"}, unit);
+        std::string reply = parcel({"x", "Unknown package: " + mask + "/" + mask + ".", "____", mask + "_"}, 2);
+        CHECK(parcel_codec::has_placeholder(reply));
+        CHECK(parcel_codec::restore_placeholders(before, after, reply));
+        CHECK(reply == parcel({"x", "Unknown package: " + name + "/" + name + ".", "____", mask + "_"}, 2));
+        CHECK(!parcel_codec::restore_placeholders(before, before, reply));
+        CHECK(!parcel_codec::restore_placeholders(before, after + "____", reply));
+    }
+    CHECK(!parcel_codec::has_placeholder(parcel({"a_b", "c__"}, 2)));
+    CHECK(!parcel_codec::has_placeholder("_"));
+}
+
 } // namespace
 
 int main() {
     test_filters();
     test_untouched();
     test_malformed();
+    test_placeholders();
     std::puts("parcel_codec: ok");
 }

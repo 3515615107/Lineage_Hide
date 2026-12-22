@@ -14,6 +14,7 @@ constexpr const char *kKeywords[] = {
 
 constexpr const char *kExactServices[] = {
     "profile",
+    "adbroot_service",
 };
 
 char ascii_lower(char c) {
@@ -49,8 +50,12 @@ bool hide_service(std::string_view service_name) {
         if (equals_ci(service_name, service)) return true;
     }
 
+    return contains_rom_keyword(service_name);
+}
+
+bool contains_rom_keyword(std::string_view text) {
     for (const char *keyword : kKeywords) {
-        if (contains_ci(service_name, keyword)) return true;
+        if (contains_ci(text, keyword)) return true;
     }
     return false;
 }

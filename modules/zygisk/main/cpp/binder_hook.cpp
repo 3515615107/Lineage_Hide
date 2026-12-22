@@ -2,7 +2,9 @@
 #include "broadcast_filter.h"
 #include "feature_filter.h"
 #include "log.h"
+#include "package_filter.h"
 #include "parcel_codec.h"
+#include "rom_packages.h"
 #include "service_cache.h"
 #include "service_filter.h"
 
@@ -14,6 +16,7 @@
 #include <pthread.h>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 
 #ifndef TF_ONE_WAY
 #define TF_ONE_WAY 0x01
@@ -32,6 +35,24 @@ constexpr const char *kIServiceManager = "android.os.IServiceManager";
 constexpr const char *kIPackageManager = "android.content.pm.IPackageManager";
 constexpr const char *kIPermissionManager = "android.permission.IPermissionManager";
 constexpr const char *kIActivityManager = "android.app.IActivityManager";
+constexpr const char *kIPackageManagerNative = "android.content.pm.IPackageManagerNative";
+constexpr const char *kIActivityTaskManager = "android.app.IActivityTaskManager";
+constexpr const char *kIDeviceIdleController = "android.os.IDeviceIdleController";
+constexpr const char *kIUsageStatsManager = "android.app.usage.IUsageStatsManager";
+constexpr const char *kIAppOpsService = "com.android.internal.app.IAppOpsService";
+constexpr const char *kIDomainVerificationManager =
+    "android.content.pm.verify.domain.IDomainVerificationManager";
+constexpr const char *kILocaleManager = "android.app.ILocaleManager";
+constexpr const char *kITextServicesManager =
+    "com.android.internal.textservice.ITextServicesManager";
+constexpr const char *kIBackupManager = "android.app.backup.IBackupManager";
+constexpr const char *kIWebViewUpdateService = "android.webkit.IWebViewUpdateService";
+constexpr const char *kILauncherApps = "android.content.pm.ILauncherApps";
+constexpr const char *kIAppWidgetService = "com.android.internal.appwidget.IAppWidgetService";
+constexpr const char *kIInputMethodManager = "com.android.internal.view.IInputMethodManager";
+constexpr const char *kIAccessibilityManager = "android.view.accessibility.IAccessibilityManager";
+
+using package_filter::Reply;
 
 using NamePredicate = parcel_codec::NamePredicate;
 using ReplyFilter = std::optional<parcel_codec::Bytes> (*)(const parcel_codec::Bytes &,
@@ -44,6 +65,8 @@ enum class Action {
     kRewriteName,    // the first argument is a String16 name
     kScanRequest,    // the name is a string somewhere near the start
     kFilterReply,    // the reply enumerates names
+    kFilterObjects,  // the reply carries package data, see package_filter.h
+    kProviderLookup, // like kScanRequest once access has been denied
 };
 
 struct Rule {
@@ -56,7 +79,12 @@ struct Rule {
     bool app_caller_only;
     ReplyFilter filter;
     jint code;
+    Reply objects = Reply::kNone;
 };
+
+constexpr Rule object_rule(const char *descriptor, const char *transaction, Reply objects) {
+    return {descriptor, transaction, Action::kFilterObjects, nullptr, false, nullptr, 0, objects};
+}
 
 std::array g_rules = {
     Rule{kIServiceManager, "getService", Action::kRewriteName, hide_service, true, nullptr, 0},
@@ -73,14 +101,82 @@ std::array g_rules = {
          parcel_codec::filter_feature_list, 0},
     Rule{kIPackageManager, "resolveContentProvider", Action::kRewriteName, hide_authority, false,
          nullptr, 0},
-    Rule{kIPermissionManager, "getPermissionInfo", Action::kRewriteName, hide_permission, false,
+    Rule{kIPermissionManager, "getPermissionInfo", Action::kRewriteName, hide_rom_permission, false,
          nullptr, 0},
     Rule{kIActivityManager, "broadcastIntent", Action::kScanRequest, hide_broadcast_action, false,
          nullptr, 0},
     Rule{kIActivityManager, "broadcastIntentWithFeature", Action::kScanRequest,
          hide_broadcast_action, false, nullptr, 0},
-    Rule{kIActivityManager, "getContentProvider", Action::kScanRequest, hide_authority, false,
+    Rule{kIActivityManager, "getContentProvider", Action::kProviderLookup, hide_rom_authority, false,
          nullptr, 0},
+    object_rule(kIPackageManager, "getPackageInfo", Reply::kPackageInfo),
+    object_rule(kIPackageManager, "getPackageInfoVersioned", Reply::kPackageInfo),
+    object_rule(kIPackageManager, "getApplicationInfo", Reply::kApplicationInfo),
+    object_rule(kIPackageManager, "getActivityInfo", Reply::kActivityInfo),
+    object_rule(kIPackageManager, "getReceiverInfo", Reply::kActivityInfo),
+    object_rule(kIPackageManager, "getServiceInfo", Reply::kServiceInfo),
+    object_rule(kIPackageManager, "getProviderInfo", Reply::kProviderInfo),
+    object_rule(kIPackageManager, "resolveIntent", Reply::kResolveActivity),
+    object_rule(kIPackageManager, "resolveService", Reply::kResolveInfo),
+    object_rule(kIPackageManager, "findPersistentPreferredActivity", Reply::kResolveInfo),
+    object_rule(kIPackageManager, "getLastChosenActivity", Reply::kResolveInfo),
+    object_rule(kIPackageManager, "getInstalledPackages", Reply::kSlice),
+    object_rule(kIPackageManager, "getInstalledApplications", Reply::kSlice),
+    object_rule(kIPackageManager, "getPersistentApplications", Reply::kSlice),
+    object_rule(kIPackageManager, "getPackagesHoldingPermissions", Reply::kSlice),
+    object_rule(kIPackageManager, "queryIntentActivities", Reply::kActivities),
+    object_rule(kIPackageManager, "queryIntentActivityOptions", Reply::kActivities),
+    object_rule(kIPackageManager, "queryIntentReceivers", Reply::kSlice),
+    object_rule(kIPackageManager, "queryIntentServices", Reply::kSlice),
+    object_rule(kIPackageManager, "queryIntentContentProviders", Reply::kSlice),
+    object_rule(kIPackageManager, "queryContentProviders", Reply::kSlice),
+    object_rule(kIPackageManager, "queryInstrumentationAsUser", Reply::kSlice),
+    object_rule(kIPackageManager, "getSharedLibraries", Reply::kSlice),
+    object_rule(kIPackageManager, "getDeclaredSharedLibraries", Reply::kSlice),
+    object_rule(kIPackageManager, "queryProperty", Reply::kSlice),
+    object_rule(kIPackageManager, "getAllPackages", Reply::kStringList),
+    object_rule(kIPackageManager, "getInitialNonStoppedSystemPackages", Reply::kStringList),
+    object_rule(kIPackageManager, "getPackagesForUid", Reply::kStringArrayOrNull),
+    object_rule(kIPackageManager, "getAppOpPermissionPackages", Reply::kStringArray),
+    object_rule(kIPackageManager, "getNamesForUids", Reply::kStringPositions),
+    object_rule(kIPackageManager, "getNameForUid", Reply::kString),
+    object_rule(kIPackageManager, "getSetupWizardPackageName", Reply::kString),
+    object_rule(kIPackageManager, "getHomeActivities", Reply::kHomeActivities),
+    object_rule(kIPackageManager, "getPreferredActivities", Reply::kPreferredActivities),
+    object_rule(kILauncherApps, "getLauncherActivities", Reply::kSlice),
+    object_rule(kILauncherApps, "resolveLauncherActivityInternal", Reply::kLauncherActivity),
+    object_rule(kILauncherApps, "getApplicationInfo", Reply::kApplicationInfo),
+    object_rule(kILauncherApps, "getShortcutConfigActivities", Reply::kSlice),
+    object_rule(kILauncherApps, "getPreInstalledSystemPackages", Reply::kStringList),
+    object_rule(kIPermissionManager, "queryPermissionsByGroup", Reply::kSlice),
+    object_rule(kIAppWidgetService, "getInstalledProvidersForProfile", Reply::kSlice),
+    object_rule(kIInputMethodManager, "getInputMethodList", Reply::kInputMethods),
+    object_rule(kIInputMethodManager, "getEnabledInputMethodList", Reply::kInputMethods),
+    object_rule(kIAccessibilityManager, "getInstalledAccessibilityServiceList", Reply::kSlice),
+    object_rule(kIDeviceIdleController, "getSystemPowerWhitelistExceptIdle", Reply::kStringArray),
+    object_rule(kIDeviceIdleController, "getSystemPowerWhitelist", Reply::kStringArray),
+    object_rule(kIDeviceIdleController, "getFullPowerWhitelistExceptIdle", Reply::kStringArray),
+    object_rule(kIDeviceIdleController, "getFullPowerWhitelist", Reply::kStringArray),
+    object_rule(kIDeviceIdleController, "getUserPowerWhitelist", Reply::kStringArray),
+    object_rule(kIDeviceIdleController, "getRemovedSystemPowerWhitelistApps", Reply::kStringArray),
+    object_rule(kIPackageManager, "getChangedPackages", Reply::kChangedPackages),
+    object_rule(kIPackageManagerNative, "getPackageInfoWithSigningInfo", Reply::kNativePackage),
+    object_rule(kIPackageManagerNative, "getPackageInfoWithSigningInfoForUid",
+                Reply::kNativePackages),
+    object_rule(kIPackageManagerNative, "getNamesForUids", Reply::kStringPositions),
+    object_rule(kITextServicesManager, "getCurrentSpellChecker", Reply::kSpellChecker),
+    object_rule(kITextServicesManager, "getEnabledSpellCheckers", Reply::kSpellCheckers),
+    object_rule(kIInputMethodManager, "getInputMethodListLegacy", Reply::kInputMethodList),
+    object_rule(kIInputMethodManager, "getEnabledInputMethodListLegacy", Reply::kInputMethodList),
+    object_rule(kIBackupManager, "getTransportWhitelist", Reply::kComponentStrings),
+    object_rule(kIWebViewUpdateService, "waitForAndGetProvider", Reply::kWebViewProvider),
+    object_rule(kIWebViewUpdateService, "getCurrentWebViewPackage", Reply::kPackageInfo),
+    Rule{kIActivityManager, "bindService", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "bindServiceInstance", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "startService", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "peekService", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityTaskManager, "startActivity", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityTaskManager, "startActivities", Action::kScanRequest, hide_package_query, false, nullptr, 0},
 };
 
 struct ParcelMethods {
@@ -98,6 +194,10 @@ struct ParcelMethods {
     jmethodID recycle = nullptr;
     jmethodID marshall = nullptr;
     jmethodID unmarshall = nullptr;
+    jmethodID write_token = nullptr;
+    jmethodID write_int = nullptr;
+    jmethodID write_long = nullptr;
+    jmethodID set_data_size = nullptr;
 };
 
 struct CallerMethods {
@@ -156,7 +256,11 @@ void init_transactions(JNIEnv *env) {
         }
         const std::string field = std::string("TRANSACTION_") + rule.transaction;
         rule.code = stub ? read_transaction_field(env, stub, field.c_str()) : 0;
-        if (rule.code > 0) ++resolved;
+        if (rule.code > 0) {
+            ++resolved;
+        } else {
+            log_info("no transaction %s.%s", rule.descriptor, rule.transaction);
+        }
     }
     if (stub) env->DeleteLocalRef(stub);
     log_info("binder transactions resolved: %d/%d", resolved, static_cast<int>(g_rules.size()));
@@ -242,6 +346,12 @@ bool init_parcel_methods(JNIEnv *env) {
         methods.marshall = nullptr;
         methods.unmarshall = nullptr;
     }
+
+    methods.write_token = find_method("writeInterfaceToken", "(Ljava/lang/String;)V");
+    methods.write_int = find_method("writeInt", "(I)V");
+    methods.write_long = find_method("writeLong", "(J)V");
+    methods.set_data_size = find_method("setDataSize", "(I)V");
+    clear_jni_exception(env);
 
     g_parcel_methods = methods;
     g_parcel_methods_ready.store(true, std::memory_order_release);
@@ -545,7 +655,7 @@ jobject filtered_name_request(JNIEnv *env, jobject parcel, jint name_position,
 // equal-length placeholder; the broadcast is then accepted as an ordinary,
 // unprotected one.  The copy is owned by this process, so writing is safe.
 constexpr jint kMaxScanBytes = 1024;
-constexpr jint kMinScannedNameLength = 15;
+constexpr jint kMinScannedNameLength = 10;
 constexpr jint kMaxScannedNameLength = 80;
 
 bool scrub_name_at(JNIEnv *env, jobject parcel, jint position, jmethodID read, jmethodID write,
@@ -582,7 +692,8 @@ bool scrub_name_at(JNIEnv *env, jobject parcel, jint position, jmethodID read, j
     return true;
 }
 
-jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide) {
+jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide,
+                                 jint scan_limit = kMaxScanBytes) {
     if (!g_parcel_methods.obtain || !g_parcel_methods.append_from || !g_parcel_methods.recycle ||
         env->ExceptionCheck()) return nullptr;
     const jint size = env->CallIntMethod(parcel, g_parcel_methods.data_size);
@@ -599,7 +710,7 @@ jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide
         env->CallVoidMethod(copy, g_parcel_methods.append_from, parcel, 0, size);
     }
     int hits = 0;
-    const jint limit = size < kMaxScanBytes ? size : kMaxScanBytes;
+    const jint limit = size < scan_limit ? size : scan_limit;
     for (jint position = 0; copy && !env->ExceptionCheck() && position <= limit - 4;
          position += 4) {
         env->CallVoidMethod(copy, g_parcel_methods.set_data_position, position);
@@ -685,6 +796,134 @@ void filter_reply(JNIEnv *env, jobject reply, const Rule &rule) {
     env->PopLocalFrame(nullptr);
 }
 
+// Copies the raw bytes of a parcel.  Fails if it carries a Binder object.
+bool read_bytes(JNIEnv *env, jobject parcel, std::string &bytes) {
+    if (!g_parcel_methods.marshall || env->PushLocalFrame(4) < 0) {
+        clear_jni_exception(env);
+        return false;
+    }
+    auto raw = static_cast<jbyteArray>(env->CallObjectMethod(parcel, g_parcel_methods.marshall));
+    const bool readable = !env->ExceptionCheck() && raw;
+    clear_jni_exception(env);
+    if (readable) {
+        bytes.resize(static_cast<std::size_t>(env->GetArrayLength(raw)));
+        env->GetByteArrayRegion(raw, 0, static_cast<jsize>(bytes.size()),
+                                reinterpret_cast<jbyte *>(bytes.data()));
+    }
+    env->PopLocalFrame(nullptr);
+    return readable;
+}
+
+// Returns unknown if the request cannot be read.
+bool request_mentions_hidden_package(JNIEnv *env, jobject parcel, bool unknown) {
+    std::string bytes;
+    return read_bytes(env, parcel, bytes) ? mentions_hidden_package(bytes) : unknown;
+}
+
+// The server repeats names from the request, in error messages for example.
+// Puts back what the caller had written.
+void restore_names(JNIEnv *env, jobject original, jobject rewritten, jobject reply) {
+    std::string before, after, bytes;
+    if (!g_parcel_methods.unmarshall || !read_bytes(env, reply, bytes) ||
+        !parcel_codec::has_placeholder(bytes) || !read_bytes(env, original, before) ||
+        !read_bytes(env, rewritten, after) ||
+        !parcel_codec::restore_placeholders(before, after, bytes)) {
+        return;
+    }
+    const auto length = static_cast<jsize>(bytes.size());
+    jbyteArray replacement = env->NewByteArray(length);
+    if (replacement) {
+        env->SetByteArrayRegion(replacement, 0, length, reinterpret_cast<const jbyte *>(bytes.data()));
+        env->CallVoidMethod(reply, g_parcel_methods.unmarshall, replacement, 0, length);
+        clear_jni_exception(env);
+        env->CallVoidMethod(reply, g_parcel_methods.set_data_position, 0);
+        env->DeleteLocalRef(replacement);
+    }
+    clear_jni_exception(env);
+}
+
+// PackageManager answers for a hidden package in about a hundred different
+// calls.  Rewriting its name in the request gives the server's own answer for a
+// package that is not installed, whatever the call is.
+jobject filtered_package_query(JNIEnv *env, jobject parcel) {
+    // Few requests name a hidden package, and scanning them is slow.
+    return g_parcel_methods.marshall && request_mentions_hidden_package(env, parcel, true)
+               ? filtered_scanned_request(env, parcel, hide_package_query, MAX_REPLY_BUF)
+               : nullptr;
+}
+
+struct PackageCall {
+    jobject proxy;
+    jobject request;
+};
+
+// Reads the ActivityInfo of the system's resolver through the PackageManager
+// proxy that is being called.  Returns null if the request itself names the
+// ROM: only a hidden app handles such an intent, so "nothing found" is the
+// answer that a stock build gives.
+jobject system_resolver(JNIEnv *env, void *cookie) {
+    const auto &call = *static_cast<const PackageCall *>(cookie);
+    if (request_mentions_hidden_package(env, call.request, false)) return nullptr;
+    jint code = 0;
+    for (const Rule &rule : g_rules) {
+        if (rule.objects == Reply::kActivityInfo) {
+            code = rule.code;
+            break;
+        }
+    }
+    const ParcelMethods &m = g_parcel_methods;
+    if (code <= 0 || !m.obtain || !m.recycle || !m.write_token || !m.write_int || !m.write_long) {
+        return nullptr;
+    }
+    jobject data = env->CallStaticObjectMethod(m.cls, m.obtain);
+    jobject reply = env->CallStaticObjectMethod(m.cls, m.obtain);
+    jstring token = env->NewStringUTF(kIPackageManager);
+    jstring package = env->NewStringUTF("android");
+    jstring name = env->NewStringUTF("com.android.internal.app.ResolverActivity");
+    jobject activity = nullptr;
+    if (data && reply && token && package && name) {
+        env->CallVoidMethod(data, m.write_token, token);
+        env->CallVoidMethod(data, m.write_int, 1);  // ComponentName is present
+        env->CallVoidMethod(data, m.write_string, package);
+        env->CallVoidMethod(data, m.write_string, name);
+        env->CallVoidMethod(data, m.write_long, static_cast<jlong>(0));
+        env->CallVoidMethod(data, m.write_int, static_cast<jint>(getuid() / 100000));
+        if (!env->ExceptionCheck() &&
+            g_original_transact_native(env, call.proxy, code, data, reply, 0)) {
+            activity = package_filter::read_activity(env, reply);
+        }
+        clear_jni_exception(env);
+    }
+    clear_jni_exception(env);
+    if (data) recycle_request(env, data);
+    if (reply) recycle_request(env, reply);
+    return activity;
+}
+
+// True when the reply carries an exception.
+bool reply_is_exception(JNIEnv *env, jobject reply) {
+    env->CallVoidMethod(reply, g_parcel_methods.set_data_position, 0);
+    const jint code = env->CallIntMethod(reply, g_parcel_methods.read_int);
+    env->CallVoidMethod(reply, g_parcel_methods.set_data_position, 0);
+    if (env->ExceptionCheck()) {
+        clear_jni_exception(env);
+        return false;
+    }
+    constexpr jint kSecurityException = -1;
+    return code == kSecurityException;
+}
+
+// Services that answer questions about a package given its name.
+bool is_package_interface(JNIEnv *env, jobject data) {
+    for (const char *descriptor :
+         {kIPackageManager, kIPackageManagerNative, kILauncherApps, kIPermissionManager,
+          kIAppOpsService, kIDeviceIdleController, kIUsageStatsManager,
+          kIDomainVerificationManager, kILocaleManager}) {
+        if (interface_name_position(env, data, descriptor) >= 0) return true;
+    }
+    return false;
+}
+
 const Rule *find_rule(JNIEnv *env, jint code, jobject data_obj, jint *name_position) {
     for (const Rule &rule : g_rules) {
         if (rule.code != code || code <= 0) continue;
@@ -715,6 +954,12 @@ jboolean hook_transact_native(JNIEnv *env, jobject thiz, jint code, jobject data
                                             rule->app_caller_only);
         } else if (rule && rule->action == Action::kScanRequest) {
             request = filtered_scanned_request(env, data_obj, rule->hide);
+        } else if (rule && rule->action == Action::kProviderLookup) {
+            request = filtered_scanned_request(env, data_obj, hide_authority);
+        } else if (package_filter::ready() &&
+                   (rule ? rule->action == Action::kFilterObjects
+                         : is_package_interface(env, data_obj))) {
+            request = filtered_package_query(env, data_obj);
         }
     } catch (...) {
         clear_jni_exception(env);
@@ -722,7 +967,38 @@ jboolean hook_transact_native(JNIEnv *env, jobject thiz, jint code, jobject data
 
     const jboolean result = g_original_transact_native(env, thiz, code, request ? request : data_obj,
                                                        reply_obj, flags);
-    if (request) recycle_request(env, request);
+    if (request) {
+        if (result != JNI_FALSE && reply_obj && !env->ExceptionCheck()) {
+            try {
+                restore_names(env, data_obj, request, reply_obj);
+            } catch (...) {
+                clear_jni_exception(env);
+            }
+        }
+        recycle_request(env, request);
+    }
+    if (rule && rule->action == Action::kProviderLookup && result != JNI_FALSE && reply_obj &&
+        !env->ExceptionCheck() && reply_is_exception(env, reply_obj)) {
+        // Files that a ROM app shares arrive through its provider, and then
+        // access has been granted.  Without a grant "denied" would reveal the
+        // provider, so ask again for a name that does not exist.
+        jobject retry = filtered_scanned_request(env, data_obj, rule->hide);
+        if (!retry) return result;
+        const jboolean second =
+            g_original_transact_native(env, thiz, code, retry, reply_obj, flags);
+        recycle_request(env, retry);
+        return second;
+    }
+    if (rule && rule->action == Action::kFilterObjects && result != JNI_FALSE && reply_obj &&
+        !env->ExceptionCheck()) {
+        try {
+            PackageCall call{thiz, data_obj};
+            package_filter::filter(env, reply_obj, rule->objects, system_resolver, &call);
+        } catch (...) {
+            clear_jni_exception(env);
+        }
+        return result;
+    }
     // Never swallow an exception raised by the real Binder implementation;
     // callers rely on RemoteException propagation semantics.
     if (!rule || rule->action != Action::kFilterReply || result == JNI_FALSE || !reply_obj ||
@@ -785,6 +1061,7 @@ bool install_jni_hook(JNIEnv *env, zygisk::Api *api) {
     }
     init_transactions(env);
     measure_token_offset(env);
+    if (!package_filter::init(env)) log_error("package filter unavailable; ROM packages stay visible");
     if (!init_caller_methods(env)) {
         log_error("caller classification unavailable; direct service lookups left unchanged");
     }

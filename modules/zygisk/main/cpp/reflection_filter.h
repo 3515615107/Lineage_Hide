@@ -11,3 +11,7 @@
 // Call in preAppSpecialize for target processes only.  Returns false when no
 // entry point could be hooked.
 bool install_field_hooks(JNIEnv *env, zygisk::Api *api);
+
+// Makes classes that the ROM added to the boot class path unknown to
+// Class.forName() and ClassLoader.loadClass().
+bool install_class_hooks(JNIEnv *env, zygisk::Api *api);

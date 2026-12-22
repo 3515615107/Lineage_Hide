@@ -3,6 +3,7 @@
 #include <string>
 
 #include "log.h"
+#include "rom_packages.h"
 
 namespace {
 // LineageOS adds this public constant to AssetManager; reflection on it is a
@@ -277,4 +278,101 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
     log_info("LINEAGE_APK_PATH hidden from reflection (%d/5 hooks, scope=%s)", installed,
              g_asset_manager_class ? "AssetManager" : "name-only");
     return true;
+}
+
+namespace {
+using ClassForNameFn = jclass (*)(JNIEnv *, jclass, jstring, jboolean, jobject);
+using FindLoadedClassFn = jclass (*)(JNIEnv *, jclass, jobject, jstring);
+ClassForNameFn g_original_class_for_name = nullptr;
+FindLoadedClassFn g_original_find_loaded_class = nullptr;
+
+bool is_hidden_class_name(JNIEnv *env, jstring name) {
+    return name && hide_boot_class(jstring_to_ascii(env, name));
+}
+
+// Fails like a lookup of a class that does not exist, including the cause: let
+// the original look for an absent name and put the requested one back.
+void throw_class_not_found(JNIEnv *env, jclass clazz, jstring name, jobject loader) {
+    const std::string requested = jstring_to_ascii(env, name);
+    const std::string wanted(element_class(requested));
+    const std::string absent(wanted.size(), 'Z');
+    std::string probe_name = requested;
+    probe_name.replace(probe_name.find(wanted), wanted.size(), absent);
+    if (env->PushLocalFrame(16) < 0) return; // OutOfMemoryError is pending
+    jclass exception = env->FindClass("java/lang/ClassNotFoundException");
+    jclass throwable = exception ? env->FindClass("java/lang/Throwable") : nullptr;
+    const jmethodID get_message =
+        throwable ? env->GetMethodID(throwable, "getMessage", "()Ljava/lang/String;") : nullptr;
+    const jmethodID get_cause =
+        get_message ? env->GetMethodID(throwable, "getCause", "()Ljava/lang/Throwable;") : nullptr;
+    const jmethodID create =
+        get_cause ? env->GetMethodID(exception, "<init>",
+                                     "(Ljava/lang/String;Ljava/lang/Throwable;)V")
+                  : nullptr;
+    jstring probe = create ? env->NewStringUTF(probe_name.c_str()) : nullptr;
+    if (probe) (void) g_original_class_for_name(env, clazz, probe, JNI_FALSE, loader);
+    jthrowable failure = env->ExceptionOccurred();
+    env->ExceptionClear();
+    auto cause = failure ? static_cast<jthrowable>(env->CallObjectMethod(failure, get_cause))
+                         : nullptr;
+    jobject replacement_cause = nullptr;
+    if (cause) {
+        std::string text = jstring_to_ascii(
+            env, static_cast<jstring>(env->CallObjectMethod(cause, get_message)));
+        const std::size_t position = text.find(absent);
+        if (position != std::string::npos) text.replace(position, absent.size(), wanted);
+        jclass type = env->GetObjectClass(cause);
+        const jmethodID with_message = env->GetMethodID(type, "<init>", "(Ljava/lang/String;)V");
+        clear_jni_exception(env);
+        jstring message = env->NewStringUTF(text.c_str());
+        if (with_message && message) replacement_cause = env->NewObject(type, with_message, message);
+    }
+    clear_jni_exception(env);
+    jobject result = create ? env->NewObject(exception, create, name, replacement_cause) : nullptr;
+    if (result) {
+        env->Throw(static_cast<jthrowable>(result));
+    } else if (exception && !env->ExceptionCheck()) {
+        env->ThrowNew(exception, requested.c_str());
+    }
+    env->PopLocalFrame(nullptr);
+}
+
+jclass hook_class_for_name(JNIEnv *env, jclass clazz, jstring name, jboolean initialize,
+                           jobject loader) {
+    if (is_hidden_class_name(env, name)) {
+        throw_class_not_found(env, clazz, name, loader);
+        return nullptr;
+    }
+    return g_original_class_for_name(env, clazz, name, initialize, loader);
+}
+
+// Consulted first by ClassLoader.loadClass(); null means "ask the parent",
+// which ends in Class.classForName().
+jclass hook_find_loaded_class(JNIEnv *env, jclass clazz, jobject loader, jstring name) {
+    if (is_hidden_class_name(env, name)) return nullptr;
+    return g_original_find_loaded_class(env, clazz, loader, name);
+}
+} // namespace
+
+bool install_class_hooks(JNIEnv *env, zygisk::Api *api) {
+    if (!env || !api || g_original_class_for_name) return false;
+    JNINativeMethod find_loaded{"findLoadedClass",
+                                "(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;",
+                                reinterpret_cast<void *>(hook_find_loaded_class)};
+    api->hookJniNativeMethods(env, "java/lang/VMClassLoader", &find_loaded, 1);
+    clear_jni_exception(env);
+    if (find_loaded.fnPtr && find_loaded.fnPtr != reinterpret_cast<void *>(hook_find_loaded_class)) {
+        g_original_find_loaded_class = reinterpret_cast<FindLoadedClassFn>(find_loaded.fnPtr);
+    }
+    JNINativeMethod for_name{"classForName",
+                             "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;",
+                             reinterpret_cast<void *>(hook_class_for_name)};
+    api->hookJniNativeMethods(env, "java/lang/Class", &for_name, 1);
+    clear_jni_exception(env);
+    if (for_name.fnPtr && for_name.fnPtr != reinterpret_cast<void *>(hook_class_for_name)) {
+        g_original_class_for_name = reinterpret_cast<ClassForNameFn>(for_name.fnPtr);
+    }
+    log_info("ROM classes hidden (forName=%d loadClass=%d)", g_original_class_for_name ? 1 : 0,
+             g_original_find_loaded_class ? 1 : 0);
+    return g_original_class_for_name && g_original_find_loaded_class;
 }

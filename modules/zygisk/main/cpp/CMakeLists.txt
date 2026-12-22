@@ -15,6 +15,11 @@ add_library(lineage_hide SHARED
     parcel_codec.cpp
     fd_alias.cpp
     build_fields.cpp
+    cert_scrub.cpp
+    environment.cpp
+    package_filter.cpp
+    property_restore.cpp
+    rom_packages.cpp
     log.cpp
 )
 

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -31,5 +32,11 @@ std::optional<Bytes> filter_service_debug_info(const Bytes &reply, NamePredicate
 // IPackageManager.getSystemAvailableFeatures():  int exception, int present,
 // ParceledListSlice<FeatureInfo>.
 std::optional<Bytes> filter_feature_list(const Bytes &reply, NamePredicate hide);
+
+// A request gets underscores in place of a hidden name, and the reply may repeat
+// them.  restore_placeholders() puts the name back wherever as many underscores
+// follow each other; before and after are the request without and with them.
+bool has_placeholder(std::string_view parcel);
+bool restore_placeholders(std::string_view before, std::string_view after, std::string &reply);
 
 } // namespace parcel_codec

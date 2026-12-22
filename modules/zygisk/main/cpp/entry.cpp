@@ -2,10 +2,13 @@
 #include "build_fields.h"
 #include "build_hook.h"
 #include "config.h"
+#include "environment.h"
 #include "fd_alias.h"
 #include "log.h"
+#include "property_restore.h"
 #include "reflection_filter.h"
 #include "resource_hook.h"
+#include "rom_packages.h"
 #include "service_cache.h"
 #include "zygisk.hpp"
 
@@ -30,8 +33,13 @@ constexpr jint kUidsPerUser = 100000;
 // Prefer the module-directory fd supplied by Zygisk; keep a path fallback for
 // unusual Zygisk implementations where getModuleDir() is unavailable.
 constexpr const char *kConfigFileName = "config.json";
-// Copies of the files that zygote holds open; see fd_alias.h.
+// Written by the boot scripts: the system packages that only a ROM has and
+// where they are installed, copies of the files that zygote holds open (see
+// fd_alias.h) and original property values (see property_restore.h).
+constexpr const char *kHiddenPackageListName = "hidden_packages.txt";
+constexpr const char *kHiddenPathListName = "hidden_paths.txt";
 constexpr const char *kFdAliasMapName = "fd_aliases";
+constexpr const char *kPropertyListName = "rom_properties";
 constexpr const char *kFallbackModuleDir = "/data/adb/modules/lineage_hide";
 
 std::array<char, 256> g_process_name{};
@@ -61,7 +69,8 @@ std::string jstr_to_str(JNIEnv *env, jstring value) {
 //
 // Isolated processes and App Zygotes have no data directory.  Nothing else in
 // the arguments is out of the app's control, so the result is empty and the
-// process counts as an ordinary app.
+// process counts as an ordinary app.  Such a process of a system package (a
+// WebView renderer, for example) does not need the ROM's packages either.
 std::string resolve_package(JNIEnv *env, const zygisk::AppSpecializeArgs *args) {
     const std::string data_dir = jstr_to_str(env, args->app_data_dir);
     const std::size_t slash = data_dir.rfind('/');
@@ -185,13 +194,27 @@ public:
             }
         }
         if (skip) {
-            if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+            bool needed = false;
+            try {
+                load_hidden_packages(open_module_file(api_, kHiddenPackageListName));
+                needed = hide_package(package) &&
+                         restore_properties(env_, api_, open_module_file(api_, kPropertyListName));
+            } catch (...) {
+                // Out of memory; the app sees the changed properties.
+            }
+            if (!needed && api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
         }
 
         g_enabled_for_process = true;
         if (api_) api_->setOption(zygisk::Option::FORCE_DENYLIST_UNMOUNT);
         log_attach(api_);
+        try {
+            load_hidden_packages(open_module_file(api_, kHiddenPackageListName));
+            load_hidden_paths(open_module_file(api_, kHiddenPathListName));
+        } catch (...) {
+            log_error("hidden package list unavailable");
+        }
         // The Zygisk API is guaranteed to be live in preAppSpecialize.  Hook
         // the boot-class native methods here, before post-specialization API
         // calls become implementation-defined.
@@ -211,6 +234,12 @@ public:
         } catch (...) {
             log_error("field hook setup failed; LINEAGE_APK_PATH stays visible");
         }
+        try {
+            install_class_hooks(env_, api_);
+        } catch (...) {
+            log_error("class hook setup failed; ROM classes stay visible");
+        }
+        scrub_environment();
         try {
             sync_build_fields(env_);
         } catch (...) {

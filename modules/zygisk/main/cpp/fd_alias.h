@@ -8,7 +8,7 @@
 //    If SUSFS hides that path the open fails with ENOENT and the child aborts
 //    ("Failed open(/system/framework/org.lineageos.platform-res.apk)").
 //
-// The boot scripts keep byte-identical copies under neutral names and list
+// The boot scripts keep byte-identical copies under random names and list
 // them in a map file, one "<original>\t<copy>" pair per line.  The copies are
 // named /data/resource-cache/*.apk@idmap because zygote's own descriptor
 // allowlist accepts that pattern (frameworks/base/core/jni/fd_utils.cpp).

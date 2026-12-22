@@ -2,8 +2,11 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "log.h"
+#include "rom_packages.h"
 
 namespace {
 // LineageOS builds its platform SDK resource APK with
@@ -80,6 +83,161 @@ jstring hook_get_resource_entry_name(JNIEnv *env, jclass clazz, jlong ptr, jint 
     if (!g_original_entry_name || is_lineage_resource_id(res_id)) return nullptr;
     return g_original_entry_name(env, clazz, ptr, res_id);
 }
+
+using GetNameFn = jstring (*)(JNIEnv *, jclass, jlong);
+using GetAssignedPackagesFn = jobject (*)(JNIEnv *, jclass, jlong, jboolean, jboolean);
+using GetStringArrayFn = jobjectArray (*)(JNIEnv *, jclass, jlong, jint);
+using GetPoolStringFn = jstring (*)(JNIEnv *, jclass, jlong, jint);
+
+GetNameFn g_original_asset_path = nullptr;
+GetNameFn g_original_debug_name = nullptr;
+GetAssignedPackagesFn g_original_assigned_packages = nullptr;
+GetStringArrayFn g_original_string_array = nullptr;
+GetPoolStringFn g_original_pool_string = nullptr;
+jmethodID g_sparse_size = nullptr;
+jmethodID g_sparse_value_at = nullptr;
+jmethodID g_sparse_remove_at = nullptr;
+// String pools of the framework's own resource files.  Strings of an app's
+// resources are never touched.
+std::vector<jlong> g_framework_pools;
+
+std::string to_string(JNIEnv *env, jobject value) {
+    if (!value) return {};
+    const char *chars = env->GetStringUTFChars(static_cast<jstring>(value), nullptr);
+    if (!chars) {
+        env->ExceptionClear();
+        return {};
+    }
+    std::string out = chars;
+    env->ReleaseStringUTFChars(static_cast<jstring>(value), chars);
+    return out;
+}
+
+jstring neutral_name(JNIEnv *env, jstring name) {
+    if (!name || env->ExceptionCheck()) return name;
+    const std::string path = to_string(env, name);
+    return hide_system_path(path) ? env->NewStringUTF(neutral_system_path(path).c_str()) : name;
+}
+
+jstring hook_get_asset_path(JNIEnv *env, jclass clazz, jlong ptr) {
+    return neutral_name(env, g_original_asset_path(env, clazz, ptr));
+}
+
+jstring hook_get_debug_name(JNIEnv *env, jclass clazz, jlong ptr) {
+    return neutral_name(env, g_original_debug_name(env, clazz, ptr));
+}
+
+jobject hook_get_assigned_packages(JNIEnv *env, jclass clazz, jlong ptr, jboolean overlays,
+                                   jboolean loaders) {
+    jobject packages = g_original_assigned_packages(env, clazz, ptr, overlays, loaders);
+    if (!packages || env->ExceptionCheck()) return packages;
+    for (jint i = env->CallIntMethod(packages, g_sparse_size) - 1; i >= 0; --i) {
+        jobject name = env->CallObjectMethod(packages, g_sparse_value_at, i);
+        const std::string package = to_string(env, name);
+        if (hide_package(package) || package.starts_with(kLineageResourcePackage)) {
+            env->CallVoidMethod(packages, g_sparse_remove_at, i);
+        }
+        if (name) env->DeleteLocalRef(name);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return packages;
+}
+
+// Framework resources such as config_defaultQrCodeComponent name the ROM's
+// apps.  AOSP leaves them empty.
+jobjectArray hook_get_string_array(JNIEnv *env, jclass clazz, jlong ptr, jint res_id) {
+    jobjectArray values = g_original_string_array(env, clazz, ptr, res_id);
+    constexpr jint kFrameworkPackageId = 0x01;
+    if (!values || env->ExceptionCheck() || res_id >> 24 != kFrameworkPackageId) return values;
+    for (jsize i = 0; i < env->GetArrayLength(values); ++i) {
+        jobject value = env->GetObjectArrayElement(values, i);
+        if (value && hide_framework_string(to_string(env, value))) {
+            env->SetObjectArrayElement(values, i, env->NewStringUTF(""));
+        }
+        if (value) env->DeleteLocalRef(value);
+    }
+    return values;
+}
+
+// Runs once per string: StringBlock caches the result.
+jstring hook_get_pool_string(JNIEnv *env, jclass clazz, jlong pool, jint index) {
+    jstring value = g_original_pool_string(env, clazz, pool, index);
+    if (!value || env->ExceptionCheck()) return value;
+    for (jlong framework_pool : g_framework_pools) {
+        if (pool != framework_pool) continue;
+        return hide_framework_string(to_string(env, value)) ? env->NewStringUTF("") : value;
+    }
+    return value;
+}
+
+void collect_framework_pools(JNIEnv *env) {
+    if (env->PushLocalFrame(16) < 0) return env->ExceptionClear();
+    jclass manager = env->FindClass("android/content/res/AssetManager");
+    jclass assets = manager ? env->FindClass("android/content/res/ApkAssets") : nullptr;
+    jclass block = assets ? env->FindClass("android/content/res/StringBlock") : nullptr;
+    jfieldID all = block ? env->GetStaticFieldID(manager, "sSystemApkAssets",
+                                                 "[Landroid/content/res/ApkAssets;")
+                         : nullptr;
+    jfieldID pool = all ? env->GetFieldID(assets, "mStringBlock",
+                                          "Landroid/content/res/StringBlock;")
+                        : nullptr;
+    jfieldID native = pool ? env->GetFieldID(block, "mNative", "J") : nullptr;
+    auto list = native ? static_cast<jobjectArray>(env->GetStaticObjectField(manager, all))
+                       : nullptr;
+    for (jsize i = 0; list && i < env->GetArrayLength(list); ++i) {
+        jobject item = env->GetObjectArrayElement(list, i);
+        jobject strings = item ? env->GetObjectField(item, pool) : nullptr;
+        if (strings) g_framework_pools.push_back(env->GetLongField(strings, native));
+        if (strings) env->DeleteLocalRef(strings);
+        if (item) env->DeleteLocalRef(item);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
+
+template <typename Function>
+bool hook_one(JNIEnv *env, zygisk::Api *api, const char *clazz, const char *name,
+              const char *signature, Function hook, Function &original) {
+    JNINativeMethod method{name, signature, reinterpret_cast<void *>(hook)};
+    api->hookJniNativeMethods(env, clazz, &method, 1);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (!took_original(method.fnPtr, reinterpret_cast<void *>(hook))) return false;
+    original = reinterpret_cast<Function>(method.fnPtr);
+    return true;
+}
+
+int install_name_hooks(JNIEnv *env, zygisk::Api *api) {
+    constexpr const char *kAssetManager = "android/content/res/AssetManager";
+    constexpr const char *kApkAssets = "android/content/res/ApkAssets";
+    int installed = hook_one(env, api, kApkAssets, "nativeGetAssetPath", "(J)Ljava/lang/String;",
+                             hook_get_asset_path, g_original_asset_path);
+    installed += hook_one(env, api, kApkAssets, "nativeGetDebugName", "(J)Ljava/lang/String;",
+                          hook_get_debug_name, g_original_debug_name);
+    installed += hook_one(env, api, kAssetManager, "nativeGetResourceStringArray",
+                          "(JI)[Ljava/lang/String;", hook_get_string_array,
+                          g_original_string_array);
+    collect_framework_pools(env);
+    if (!g_framework_pools.empty()) {
+        installed += hook_one(env, api, "android/content/res/StringBlock", "nativeGetString",
+                              "(JI)Ljava/lang/String;", hook_get_pool_string,
+                              g_original_pool_string);
+    }
+    jclass sparse = env->FindClass("android/util/SparseArray");
+    if (sparse) {
+        g_sparse_size = env->GetMethodID(sparse, "size", "()I");
+        g_sparse_value_at = env->GetMethodID(sparse, "valueAt", "(I)Ljava/lang/Object;");
+        g_sparse_remove_at = env->GetMethodID(sparse, "removeAt", "(I)V");
+        env->DeleteLocalRef(sparse);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    } else {
+        installed += hook_one(env, api, kAssetManager, "nativeGetAssignedPackageIdentifiers",
+                              "(JZZ)Landroid/util/SparseArray;", hook_get_assigned_packages,
+                              g_original_assigned_packages);
+    }
+    return installed;
+}
 } // namespace
 
 bool install_resource_hook(JNIEnv *env, zygisk::Api *api) {
@@ -133,6 +291,9 @@ bool install_resource_hook(JNIEnv *env, zygisk::Api *api) {
     if (took_original(methods[5].fnPtr, reinterpret_cast<void *>(hook_get_resource_entry_name))) {
         g_original_entry_name = reinterpret_cast<GetResourceNameFn>(methods[5].fnPtr);
     }
+
+    log_info("resource names filtered (%d/5 hooks, %d framework pools)", install_name_hooks(env, api),
+             static_cast<int>(g_framework_pools.size()));
 
     g_resource_hook_installed = true;
     log_info("AssetManager resource hook installed; lineageos.platform (0x3f) hidden "

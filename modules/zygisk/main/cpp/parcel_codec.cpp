@@ -198,4 +198,61 @@ std::optional<Bytes> filter_feature_list(const Bytes &reply, NamePredicate hide)
     return std::nullopt;
 }
 
+namespace {
+constexpr std::size_t kUnit = 2; // UTF-16
+
+// The number of underscores at a position.
+std::size_t underscores(std::string_view parcel, std::size_t at, std::size_t unit) {
+    std::size_t count = 0;
+    while (at + unit <= parcel.size() && parcel[at] == '_' && (unit == 1 || parcel[at + 1] == '\0')) {
+        at += unit;
+        ++count;
+    }
+    return count;
+}
+} // namespace
+
+bool has_placeholder(std::string_view parcel) {
+    constexpr std::size_t kShortest = 4;
+    for (std::size_t at = 0; at < parcel.size(); at += kUnit) {
+        const std::size_t length = underscores(parcel, at, kUnit);
+        if (length >= kShortest) return true;
+        at += length * kUnit;
+    }
+    return false;
+}
+
+bool restore_placeholders(std::string_view before, std::string_view after, std::string &reply) {
+    if (before.size() != after.size()) return false;
+    std::vector<std::string> names; // in UTF-16
+    for (std::size_t at = 0; at < after.size(); at += kIntSize) {
+        for (std::size_t unit : {kUnit, std::size_t{1}}) {
+            const std::size_t length = underscores(after, at, unit);
+            const std::string_view name = before.substr(at, length * unit);
+            if (length <= 1 || name == after.substr(at, length * unit)) continue;
+            std::string wide(name);
+            if (unit == 1) {
+                wide.clear();
+                for (char c : name) (wide += c) += '\0';
+            }
+            names.push_back(std::move(wide));
+            at += length * unit / kIntSize * kIntSize; // the rest is not another name
+            break;
+        }
+    }
+    bool changed = false;
+    for (std::size_t at = 0; at < reply.size(); at += kUnit) {
+        const std::size_t size = underscores(reply, at, kUnit) * kUnit;
+        if (size == 0) continue;
+        for (const std::string &name : names) {
+            if (name.size() != size) continue;
+            reply.replace(at, size, name);
+            changed = true;
+            break;
+        }
+        at += size;
+    }
+    return changed;
+}
+
 } // namespace parcel_codec

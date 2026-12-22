@@ -8,10 +8,10 @@ bool hide_feature(std::string_view feature_name) {
 }
 
 // lineageos.permission.* is declared by the platform resource package and
-// getPermissionInfo() answers for it without any permission.
+// getPermissionInfo() answers for it without any permission.  Permissions of the
+// ROM's apps start with the package name; see hide_rom_permission().
 bool hide_permission(std::string_view permission_name) {
-    return permission_name.starts_with("lineageos.permission.") ||
-           permission_name.starts_with("org.lineageos.");
+    return permission_name.starts_with("lineageos.permission.");
 }
 
 // Only the settings provider is hidden.  Other org.lineageos.* authorities are

@@ -1,0 +1,59 @@
+#pragma once
+
+#include <jni.h>
+
+// Removes the ROM's packages from replies that carry package data, and what
+// identifies the ROM from the remaining packages: overlay paths, permissions,
+// components, signing certificates and the launcher's label.
+//
+// The framework's own classes read and write the reply, so its layout, which
+// changes with every release, does not matter here.
+namespace package_filter {
+
+enum class Reply {
+    kNone,
+    kSlice,          // ParceledListSlice
+    kActivities,     // like kSlice, but never turns into "no activity"
+    kPackageInfo,    // one nullable object
+    kApplicationInfo,
+    kActivityInfo,
+    kServiceInfo,
+    kProviderInfo,
+    kResolveInfo,
+    kResolveActivity,    // like kResolveInfo, but never turns into "no activity"
+    kLauncherActivity,
+    kString,
+    kStringArray,
+    kStringArrayOrNull,  // null when nothing is left
+    kComponentStrings,   // String[] of "package/class"
+    kStringPositions,  // String[] whose positions matter
+    kStringList,
+    kHomeActivities,       // ComponentName, out List<ResolveInfo>
+    kPreferredActivities,  // int, out List<IntentFilter>, out List<ComponentName>
+    kInputMethods,         // InputMethodInfoSafeList
+    kInputMethodList,      // List<InputMethodInfo>
+    kChangedPackages,
+    kSpellChecker,
+    kSpellCheckers,  // SpellCheckerInfo[]
+    // The WebView loader compares the certificate in this reply with the one
+    // PackageManager returns, so both have to be scrubbed.
+    kWebViewProvider,
+    kNativePackage,   // PackageInfoNative, the AIDL variant for native callers
+    kNativePackages,
+};
+
+// Looks up classes and fields; call before specialization, when hidden APIs are
+// still accessible.
+bool init(JNIEnv *env);
+bool ready();
+
+// Rewrites reply in place and leaves its position at 0.  resolver supplies the
+// ActivityInfo that stands in when only hidden activities match; it may return
+// null.
+void filter(JNIEnv *env, jobject reply, Reply kind, jobject (*resolver)(JNIEnv *env, void *cookie),
+            void *cookie);
+
+// Reads the ActivityInfo of a getActivityInfo() reply; null if there is none.
+jobject read_activity(JNIEnv *env, jobject reply);
+
+} // namespace package_filter
