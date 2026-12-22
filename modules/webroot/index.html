@@ -1041,7 +1041,7 @@
 
       <div class="card">
         <h2>Zygisk Hidden</h2>
-        <p class="hint">模块自身 Zygisk 库对已注入三方应用进程启用的 5 个进程内 Hook 通道，常开且等长改写。</p>
+        <p class="hint">以下内容对三方应用隐藏；哪些内容属于 ROM 由模块在本机上自动识别。</p>
         <div id="overview-channels" class="channel-list">
           <div class="empty-state">正在读取隐藏通道...</div>
         </div>
@@ -1068,6 +1068,13 @@
         <h2>Build.HARDWARE 伪装</h2>
         <p class="hint">配置后，被注入的三方应用读取 Build.HARDWARE 时返回该值；留空表示保持原值，重启应用生效。</p>
         <input id="build_hardware_input" class="wide" type="text" placeholder="例如 qcom" autocomplete="off" spellcheck="false" aria-label="Build.HARDWARE 值">
+      </div>
+
+      <div class="card">
+        <h2>ROM 名称</h2>
+        <p class="hint">模块会自动识别 ROM。仅当概览页没有显示你的 ROM 时才需要在此补充名称，例如 lineage；重启手机后生效。</p>
+        <div class="count" id="names-count"></div>
+        <textarea id="rom_names" spellcheck="false" placeholder="每行一个名称"></textarea>
       </div>
 
       <div class="card">
@@ -1218,6 +1225,7 @@
   const MODDIR = '/data/adb/modules/lineage_hide';
   const CONFIG_PATH = MODDIR + '/config.json';
   const EDITABLE_KEYS = [
+    'rom_names',
     'susfs_find_roots',
     'susfs_find_patterns',
     'susfs_hide_paths',
@@ -1225,6 +1233,7 @@
   ];
   const COUNT_IDS = {
     exclude_packages: 'exclude-count',
+    rom_names: 'names-count',
     susfs_find_roots: 'roots-count',
     susfs_find_patterns: 'patterns-count',
     susfs_hide_paths: 'hide-count',
@@ -1323,7 +1332,7 @@
     '安装结果与实现': 'Installation results & implementation',
     '安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和系统侧过滤结果。': 'Installer/runtime status, kernel configs, TEE, system properties, stagefright and the filter in system_server.',
     '正在检查安装结果...': 'Checking installation results...',
-    '模块自身 Zygisk 库对已注入三方应用进程启用的 5 个进程内 Hook 通道，常开且等长改写。': "Five in-process hook channels enabled by the module's Zygisk library for injected third-party apps; always on and length-preserving.",
+    '以下内容对三方应用隐藏；哪些内容属于 ROM 由模块在本机上自动识别。': 'Hidden from third-party apps. The module finds out on the device what belongs to the ROM.',
     '正在读取隐藏通道...': 'Loading hidden channels...',
     'SUSFS 信息': 'SUSFS information',
     '正在读取 SUSFS 信息...': 'Reading SUSFS information...',
@@ -1333,6 +1342,9 @@
     '配置后，被注入的三方应用读取 Build.HARDWARE 时返回该值；留空表示保持原值，重启应用生效。': 'When set, injected third-party apps read this value for Build.HARDWARE; leave empty to keep the original value. Restart the app to apply.',
     '例如 qcom': 'e.g. qcom',
     'Build.HARDWARE 值': 'Build.HARDWARE value',
+    'ROM 名称': 'ROM names',
+    '模块会自动识别 ROM。仅当概览页没有显示你的 ROM 时才需要在此补充名称，例如 lineage；重启手机后生效。': 'The module recognizes the ROM by itself. Add a name here, such as lineage, only if the overview does not show your ROM. Takes effect after a reboot.',
+    '每行一个名称': 'One name per line',
     'SUSFS 路径扫描': 'SUSFS path scan',
     '保存立即注册': 'Save & register now',
     '开机脚本会读取这些配置并按文件名通配符扫描注册 sus_path_loop。': 'The boot script reads these lists and registers matching paths with sus_path_loop.',
@@ -1397,38 +1409,38 @@
 
   const HIDDEN_CHANNELS = [
     {
-      title: T('ServiceManager 服务', 'ServiceManager services'),
+      title: T('软件包、服务与 feature', 'Packages, services and features'),
       desc: T(
-        'BinderProxy.transactNative JNI hook；枚举/调试回复在 Parcel 层过滤，应用发起的直接 lookup 在私有请求副本中等长改写（关键词 lineage，精确匹配 profile）。',
-        'BinderProxy.transactNative JNI hook; enumeration/debug replies are filtered in the Parcel layer, and direct app lookups are rewritten in place with equal length in a private request copy (keyword lineage, exact match profile).'
+        'system_server 在回复应用之前移除 ROM 的内容，因此直接发起的 Binder 调用同样得不到。',
+        'system_server removes what belongs to the ROM before it answers an app, so direct Binder calls do not get it either.'
       )
     },
     {
-      title: T('资源包', 'Resource package'),
+      title: T('服务名称', 'Service names'),
       desc: T(
-        'AssetManager 名称/ID 查询把 lineageos.platform（资源包 id 0x3f）按不存在处理。',
-        'AssetManager name/ID lookups treat lineageos.platform (package id 0x3f) as absent.'
+        '应用自身的代码查询或列出服务时，ROM 的服务不存在；同一进程中 Android 自身的代码仍可使用。',
+        'For the app\'s own code the ROM\'s services do not exist; Android\'s code in the same process can still use them.'
       )
     },
     {
-      title: T('系统 feature', 'System features'),
+      title: T('资源与 overlay', 'Resources and overlays'),
       desc: T(
-        '改写 hasSystemFeature 请求；Parcel 读取侧把 9 个 org.lineageos.* 名称（含 org.lineageos.accessories）替换为等长占位串。',
-        'Rewrites hasSystemFeature requests; the Parcel read side replaces the nine org.lineageos.* names (including org.lineageos.accessories) with equal-length placeholders.'
+        'AssetManager 不向应用提供 ROM 的资源包、资源 ID、文件路径与名称。',
+        'AssetManager gives the app no resource packages, IDs, file paths or names of the ROM.'
       )
     },
     {
-      title: T('受保护广播', 'Protected broadcasts'),
+      title: T('框架类与反射', 'Framework classes and reflection'),
       desc: T(
-        '复制外发 IActivityManager 广播请求并等长替换 10 个 lineageos Action。',
-        'Copies outbound IActivityManager broadcast requests and replaces the ten lineageos Actions with equal-length underscores.'
+        '应用自身的代码找不到 ROM 添加到框架中的类与字段。',
+        'The app\'s own code does not find classes and fields that the ROM added to the framework.'
       )
     },
     {
-      title: T('反射常量', 'Reflection constant'),
+      title: T('证书与命令输出', 'Certificates and command output'),
       desc: T(
-        '从 getDeclaredField / getField / getDeclaredFields 系列移除 AssetManager.LINEAGE_APK_PATH（仅对 AssetManager 生效）。',
-        'Removes AssetManager.LINEAGE_APK_PATH from getDeclaredField / getField / getDeclaredFields (AssetManager only).'
+        '清除系统应用证书中的 ROM 名称，并过滤应用运行的 getprop、service、pm 等命令的输出。',
+        'Removes the ROM\'s name from the certificates of system apps and from the output of commands that the app runs, such as getprop, service and pm.'
       )
     }
   ];
@@ -1438,6 +1450,7 @@
       system_packages: [],
       exclude_packages: [],
       build_hardware: '',
+      rom_names: [],
       susfs_find_roots: [],
       susfs_find_patterns: [],
       susfs_hide_paths: [],
@@ -2161,6 +2174,7 @@
     const next = Object.assign({}, state.config);
     next.exclude_packages = Array.from(state.excludeSelected).sort();
     next.build_hardware = $('build_hardware_input').value.trim();
+    next.rom_names = uniqueLines($('rom_names').value);
     next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
     next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
     next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
@@ -2466,6 +2480,15 @@ backend=
 if [ -f "$M/common.sh" ]; then . "$M/common.sh"; backend=$(vfs_backend); fi
 kv vfs.backend "$backend"
 [ "$backend" != nomount ] || kv vfs.nomount_version "$("$NOMOUNT" version 2>/dev/null | head -n 1)"
+if [ -s "$M/rom_names" ]; then
+  kv rom.known 1
+  kv rom.names "$(while IFS= read -r name; do
+    cat "$M/hidden_packages.txt" "$M/hidden_services" "$M/framework_names" 2>/dev/null | grep -qiF -e "$name" && echo "$name"
+  done < "$M/rom_names" | tr '\n' ' ')"
+  kv rom.signers "$(tr '\n' ' ' < "$M/rom_signers" 2>/dev/null)"
+  kv rom.packages "$(grep -c . "$M/hidden_packages.txt" 2>/dev/null)"
+  kv rom.services "$(grep -c . "$M/hidden_services" 2>/dev/null)"
+fi
 kv filter.state "$(head -n 1 "$M/system_filter" 2>/dev/null)"
 kv filter.boot "$(cat /proc/sys/kernel/random/boot_id)"
 printf '<<<VFS_BEGIN>>>\n'
@@ -2841,6 +2864,18 @@ printf '<<<SF_END>>>\n'
       items: sfItems
     });
 
+    const romNames = [...new Set(((kv['rom.names'] || '') + ' ' + (kv['rom.signers'] || '')).split(' ').filter(Boolean))];
+    statusRows.push({
+      title: T('ROM 识别', 'ROM recognition'),
+      status: romNames.length ? 'pass' : 'warn',
+      detail: romNames.length
+        ? T(romNames.join(' · ') + ' · 隐藏 ' + (kv['rom.packages'] || '0') + ' 个应用与 ' + (kv['rom.services'] || '0') + ' 个服务',
+          romNames.join(' · ') + ' · hiding ' + (kv['rom.packages'] || '0') + ' apps and ' + (kv['rom.services'] || '0') + ' services')
+        : (kv['rom.known'] === '1'
+          ? T('未识别到自定义 ROM；如果这是自定义 ROM，请在配置页补充其名称', 'No custom ROM recognized. If this is one, add its name on the Config page')
+          : T('安装后首次启动完成时可用', 'Available once the first start after the installation is complete'))
+    });
+
     // The record may be that of an earlier boot.
     const [filterState, filterFailures, filterBoot] = (kv['filter.state'] || '').split(' ');
     const filterCurrent = Boolean(filterBoot) && filterBoot === kv['filter.boot'];
@@ -3003,9 +3038,11 @@ prop ro.boot.vbmeta.avb_version 1.4 any
 prop ro.boot.vbmeta.hash_alg sha256 any
 prop ro.boot.vbmeta.size 4096 any
 printf 'bootmode\t%s\n' "$(getprop ro.bootmode)"
-lcount=$(getprop | grep -ci lineage 2>/dev/null)
+names=$([ ! -f "$M/common.sh" ] || (. "$M/common.sh"; rom_name_pattern))
+[ -n "$names" ] || names=lineage
+lcount=$(getprop | grep -ciE "$names" 2>/dev/null)
 [ -n "$lcount" ] || lcount=0
-lprev=$(getprop | grep -i lineage 2>/dev/null | head -n 5 | tr '\n' ';' | tr '\t' ' ')
+lprev=$(getprop | grep -iE "$names" 2>/dev/null | head -n 5 | tr '\n' ';' | tr '\t' ' ')
 printf 'lineage_props\t%s\t%s\n' "$lcount" "$lprev"
 if [ -f /data/adb/ksu/bin/ksu_susfs ]; then kv susfs_binary 1; else kv susfs_binary 0; fi
 if [ -e /sys/module/susfs_guard_lkm ]; then kv susfs_lkm 1; else kv susfs_lkm 0; fi
@@ -3128,7 +3165,7 @@ if [ -f /data/adb/zygisksu/modules_info ]; then kv zygisk_loaded "$(grep -c '^li
       title: T('属性残留清理', 'Property residue cleanup'),
       status: lineageCount === 0 ? 'pass' : 'fail',
       detail: lineageCount === 0
-        ? T('未发现名称或值包含 lineage 的系统属性', 'No system properties with lineage in their name or value were found')
+        ? T('未发现名称或值包含 ROM 名称的系统属性', 'No system property has a name of the ROM in its name or value')
         : T(
           '发现 ' + lineageCount + ' 项残留' + (lineagePreview ? '：' + lineagePreview : ''),
           'Found ' + lineageCount + ' residue item(s)' + (lineagePreview ? ': ' + lineagePreview : '')
