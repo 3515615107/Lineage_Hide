@@ -40,6 +40,7 @@ enum class Reply {
     kWebViewProvider,
     kNativePackage,   // PackageInfoNative, the AIDL variant for native callers
     kNativePackages,
+    kUsageEvents,
 };
 
 // Looks up classes and fields; call before specialization, when hidden APIs are

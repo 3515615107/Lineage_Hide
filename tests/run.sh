@@ -21,6 +21,10 @@ build parcel_codec parcel_codec.cpp &
 pids=($!)
 build config config.cpp &
 pids+=($!)
+build start_guard start_guard.cpp &
+pids+=($!)
+build shell_filter shell_filter.cpp rom_packages.cpp feature_filter.cpp service_filter.cpp &
+pids+=($!)
 build cert_scrub cert_scrub.cpp &
 pids+=($!)
 build rom_packages rom_packages.cpp environment.cpp feature_filter.cpp service_filter.cpp &
@@ -30,7 +34,9 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 "$WORK_DIR/parcel_codec_test"
 "$WORK_DIR/config_test"
 "$WORK_DIR/cert_scrub_test"
-mkdir "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages"
+mkdir "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages" "$WORK_DIR/start_guard"
+"$WORK_DIR/start_guard_test" "$WORK_DIR/start_guard"
+"$WORK_DIR/shell_filter_test" "$WORK_DIR/rom_packages"
 "$WORK_DIR/fd_alias_test" "$WORK_DIR/fd_alias"
 "$WORK_DIR/rom_packages_test" "$WORK_DIR/rom_packages"
 echo "All host tests passed."

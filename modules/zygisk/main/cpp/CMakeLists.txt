@@ -20,6 +20,9 @@ add_library(lineage_hide SHARED
     package_filter.cpp
     property_restore.cpp
     rom_packages.cpp
+    server_filter.cpp
+    shell_filter.cpp
+    start_guard.cpp
     log.cpp
 )
 

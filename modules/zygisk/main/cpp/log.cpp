@@ -1,4 +1,6 @@
 #include "log.h"
+#include "server_filter.h"
+#include "start_guard.h"
 #include "zygisk.hpp"
 
 #include <android/log.h>
@@ -15,6 +17,7 @@
 
 namespace {
 constexpr const char *kTag = "lineage_hide";
+constexpr const char *kSystemFilterState = "/data/adb/modules/lineage_hide/system_filter";
 
 std::atomic<int> g_log_socket{-1};
 pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -116,7 +119,13 @@ void log_handle_companion(int client_fd) {
         for (;;) {
             const std::size_t newline = pending.find('\n', start);
             if (newline == std::string::npos) break;
-            emit_log_line(pending.substr(start, newline - start));
+            const std::string line = pending.substr(start, newline - start);
+            if (const int process = start_guard::requesting_process(line)) {
+                serve_start_request(client_fd, process, kSystemFilterState);
+                close(client_fd);
+                return;
+            }
+            emit_log_line(line);
             start = newline + 1;
         }
         if (start > 0) pending.erase(0, start);

@@ -26,6 +26,8 @@ android {
     sourceSets {
         getByName("main") {
             manifest.srcFile("zygisk/main/AndroidManifest.xml")
+            // package.sh takes classes.dex out of the APK.
+            java.srcDir("zygisk/main/java")
         }
     }
 

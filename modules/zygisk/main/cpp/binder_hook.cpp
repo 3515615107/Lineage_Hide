@@ -8,6 +8,7 @@
 #include "service_cache.h"
 #include "service_filter.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -22,14 +23,23 @@
 #define TF_ONE_WAY 0x01
 #endif
 
-// Upper bound for the parcels we inspect.  Keep the historical 256 KiB
-// ceiling so large OEM service/debug enumerations are still filtered.
-#define MAX_REPLY_BUF (256 * 1024)
+// Upper bound for the parcels we inspect: that of a Binder transaction.
+#define MAX_PARCEL_SIZE (1024 * 1024)
 
 namespace {
-using TransactNativeFn = jboolean (*)(JNIEnv *, jobject, jint, jobject, jobject, jint);
-TransactNativeFn g_original_transact_native = nullptr;
+// Performs a transaction without any filtering.
+Transact g_transact = nullptr;
 bool g_jni_hook_installed = false;
+// Whether this process also has to filter what system_server says.
+bool g_filter_system_services = true;
+
+// system_server only.
+Transact g_proxy_transact = nullptr;
+void (*g_write_binder)(JNIEnv *env, jclass clazz, jlong parcel, jobject binder) = nullptr;
+jobject (*g_read_binder)(JNIEnv *env, jclass clazz, jlong parcel) = nullptr;
+jobject (*g_wait_for_service)(JNIEnv *env, jclass clazz, jstring name) = nullptr;
+ServerCallbacks g_server;
+jint g_add_service_code = 0;
 
 constexpr const char *kIServiceManager = "android.os.IServiceManager";
 constexpr const char *kIPackageManager = "android.content.pm.IPackageManager";
@@ -64,6 +74,7 @@ using ReplyFilter = std::optional<parcel_codec::Bytes> (*)(const parcel_codec::B
 enum class Action {
     kRewriteName,    // the first argument is a String16 name
     kScanRequest,    // the name is a string somewhere near the start
+    kRewriteIntent,  // likewise; RequestIntents.java does it in system_server
     kFilterReply,    // the reply enumerates names
     kFilterObjects,  // the reply carries package data, see package_filter.h
     kProviderLookup, // like kScanRequest once access has been denied
@@ -103,9 +114,9 @@ std::array g_rules = {
          nullptr, 0},
     Rule{kIPermissionManager, "getPermissionInfo", Action::kRewriteName, hide_rom_permission, false,
          nullptr, 0},
-    Rule{kIActivityManager, "broadcastIntent", Action::kScanRequest, hide_broadcast_action, false,
+    Rule{kIActivityManager, "broadcastIntent", Action::kRewriteIntent, hide_broadcast_action, false,
          nullptr, 0},
-    Rule{kIActivityManager, "broadcastIntentWithFeature", Action::kScanRequest,
+    Rule{kIActivityManager, "broadcastIntentWithFeature", Action::kRewriteIntent,
          hide_broadcast_action, false, nullptr, 0},
     Rule{kIActivityManager, "getContentProvider", Action::kProviderLookup, hide_rom_authority, false,
          nullptr, 0},
@@ -168,15 +179,22 @@ std::array g_rules = {
     object_rule(kITextServicesManager, "getEnabledSpellCheckers", Reply::kSpellCheckers),
     object_rule(kIInputMethodManager, "getInputMethodListLegacy", Reply::kInputMethodList),
     object_rule(kIInputMethodManager, "getEnabledInputMethodListLegacy", Reply::kInputMethodList),
+    object_rule(kIUsageStatsManager, "queryUsageStats", Reply::kSlice),
+    object_rule(kIUsageStatsManager, "getAppStandbyBuckets", Reply::kSlice),
+    object_rule(kIUsageStatsManager, "queryEvents", Reply::kUsageEvents),
+    object_rule(kIUsageStatsManager, "queryEventsWithFilter", Reply::kUsageEvents),
+    object_rule(kIUsageStatsManager, "queryEventsForUser", Reply::kUsageEvents),
     object_rule(kIBackupManager, "getTransportWhitelist", Reply::kComponentStrings),
     object_rule(kIWebViewUpdateService, "waitForAndGetProvider", Reply::kWebViewProvider),
     object_rule(kIWebViewUpdateService, "getCurrentWebViewPackage", Reply::kPackageInfo),
-    Rule{kIActivityManager, "bindService", Action::kScanRequest, hide_package_query, false, nullptr, 0},
-    Rule{kIActivityManager, "bindServiceInstance", Action::kScanRequest, hide_package_query, false, nullptr, 0},
-    Rule{kIActivityManager, "startService", Action::kScanRequest, hide_package_query, false, nullptr, 0},
-    Rule{kIActivityManager, "peekService", Action::kScanRequest, hide_package_query, false, nullptr, 0},
-    Rule{kIActivityTaskManager, "startActivity", Action::kScanRequest, hide_package_query, false, nullptr, 0},
-    Rule{kIActivityTaskManager, "startActivities", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "bindService", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "bindServiceInstance", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "startService", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "peekService", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "grantUriPermission", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityTaskManager, "getPackageScreenCompatMode", Action::kRewriteName, hide_package, false, nullptr, 0},
+    Rule{kIActivityTaskManager, "startActivity", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityTaskManager, "startActivities", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
 };
 
 struct ParcelMethods {
@@ -237,6 +255,19 @@ jint read_transaction_field(JNIEnv *env, jclass stub, const char *name) {
         return 0;
     }
     return value > 0 ? value : 0;
+}
+
+jint transaction_code(JNIEnv *env, const char *descriptor, const char *transaction) {
+    std::string name = std::string(descriptor) + "$Stub";
+    for (char &c : name) {
+        if (c == '.') c = '/';
+    }
+    jclass stub = env->FindClass(name.c_str());
+    clear_jni_exception(env);
+    if (!stub) return 0;
+    const jint code = read_transaction_field(env, stub, (std::string("TRANSACTION_") + transaction).c_str());
+    env->DeleteLocalRef(stub);
+    return code;
 }
 
 void init_transactions(JNIEnv *env) {
@@ -600,7 +631,7 @@ jobject filtered_name_request(JNIEnv *env, jobject parcel, jint name_position,
     const jint size = !env->ExceptionCheck() ? env->CallIntMethod(parcel, g_parcel_methods.data_size) : -1;
     jstring name = nullptr;
     jint end = -1;
-    if (!env->ExceptionCheck() && original_position >= 0 && size <= MAX_REPLY_BUF &&
+    if (!env->ExceptionCheck() && original_position >= 0 && size <= MAX_PARCEL_SIZE &&
         name_position >= 0 && name_position <= size - 4) {
         env->CallVoidMethod(parcel, g_parcel_methods.set_data_position, name_position);
         if (!env->ExceptionCheck()) {
@@ -692,12 +723,66 @@ bool scrub_name_at(JNIEnv *env, jobject parcel, jint position, jmethodID read, j
     return true;
 }
 
+// Copies the raw bytes of a parcel.  Fails if it carries a Binder object.
+bool read_bytes(JNIEnv *env, jobject parcel, std::string &bytes) {
+    if (!g_parcel_methods.marshall || env->PushLocalFrame(4) < 0) {
+        clear_jni_exception(env);
+        return false;
+    }
+    auto raw = static_cast<jbyteArray>(env->CallObjectMethod(parcel, g_parcel_methods.marshall));
+    const bool readable = !env->ExceptionCheck() && raw;
+    clear_jni_exception(env);
+    if (readable) {
+        bytes.resize(static_cast<std::size_t>(env->GetArrayLength(raw)));
+        env->GetByteArrayRegion(raw, 0, static_cast<jsize>(bytes.size()),
+                                reinterpret_cast<jbyte *>(bytes.data()));
+    }
+    env->PopLocalFrame(nullptr);
+    return readable;
+}
+
+// Reads up to limit bytes of a request.  Binder objects in it, which marshall()
+// refuses, read as zeros.
+bool read_request(JNIEnv *env, jobject parcel, std::string &bytes, jint limit = MAX_PARCEL_SIZE) {
+    if (read_bytes(env, parcel, bytes)) {
+        if (bytes.size() > static_cast<std::size_t>(limit)) bytes.resize(static_cast<std::size_t>(limit));
+        return true;
+    }
+    const jint original_position = env->CallIntMethod(parcel, g_parcel_methods.data_position);
+    const jint size = std::min(limit, env->CallIntMethod(parcel, g_parcel_methods.data_size));
+    env->CallVoidMethod(parcel, g_parcel_methods.set_data_position, 0);
+    bytes.clear();
+    for (jint position = 0; position + 4 <= size && !env->ExceptionCheck(); position += 4) {
+        const jint word = env->CallIntMethod(parcel, g_parcel_methods.read_int);
+        bytes.append(reinterpret_cast<const char *>(&word), sizeof(word));
+    }
+    const bool complete = !env->ExceptionCheck();
+    clear_jni_exception(env);
+    env->CallVoidMethod(parcel, g_parcel_methods.set_data_position, original_position);
+    clear_jni_exception(env);
+    return complete;
+}
+
+// Whether a name to replace starts at position, in UTF-8 or UTF-16.
+bool names_hidden_at(std::string_view bytes, std::size_t position, std::size_t length,
+                     NamePredicate hide) {
+    position += sizeof(jint);
+    if (position + length <= bytes.size() && hide(bytes.substr(position, length))) return true;
+    if (position + length * 2 > bytes.size()) return false;
+    std::string name;
+    for (std::size_t i = 0; i < length; ++i) {
+        if (bytes[position + i * 2 + 1] != 0) return false;
+        name.push_back(bytes[position + i * 2]);
+    }
+    return hide(name);
+}
+
 jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide,
                                  jint scan_limit = kMaxScanBytes) {
     if (!g_parcel_methods.obtain || !g_parcel_methods.append_from || !g_parcel_methods.recycle ||
         env->ExceptionCheck()) return nullptr;
     const jint size = env->CallIntMethod(parcel, g_parcel_methods.data_size);
-    if (env->ExceptionCheck() || size <= 0 || size > MAX_REPLY_BUF) {
+    if (env->ExceptionCheck() || size <= 0 || size > MAX_PARCEL_SIZE) {
         clear_jni_exception(env);
         return nullptr;
     }
@@ -710,20 +795,19 @@ jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide
         env->CallVoidMethod(copy, g_parcel_methods.append_from, parcel, 0, size);
     }
     int hits = 0;
-    const jint limit = size < scan_limit ? size : scan_limit;
-    for (jint position = 0; copy && !env->ExceptionCheck() && position <= limit - 4;
-         position += 4) {
-        env->CallVoidMethod(copy, g_parcel_methods.set_data_position, position);
-        if (env->ExceptionCheck()) {
-            clear_jni_exception(env);
-            break;
-        }
-        const jint length = env->CallIntMethod(copy, g_parcel_methods.read_int);
-        if (env->ExceptionCheck()) {
-            clear_jni_exception(env);
+    std::string bytes;
+    // The last name may start right before the limit.
+    const jint readable = scan_limit + 4 + 2 * kMaxScannedNameLength;
+    if (!copy || env->ExceptionCheck() || !read_request(env, copy, bytes, readable)) bytes.clear();
+    const jint limit = std::min(scan_limit, static_cast<jint>(bytes.size()));
+    for (jint position = 0; !env->ExceptionCheck() && position <= limit - 4; position += 4) {
+        jint length = 0;
+        std::memcpy(&length, bytes.data() + position, sizeof(length));
+        if (length < kMinScannedNameLength || length > kMaxScannedNameLength ||
+            !names_hidden_at(bytes, static_cast<std::size_t>(position),
+                             static_cast<std::size_t>(length), hide)) {
             continue;
         }
-        if (length < kMinScannedNameLength || length > kMaxScannedNameLength) continue;
         if (g_parcel_methods.read_string8 &&
             scrub_name_at(env, copy, position, g_parcel_methods.read_string8,
                           g_parcel_methods.write_string8, hide)) {
@@ -764,7 +848,7 @@ jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide
 void filter_reply(JNIEnv *env, jobject reply, const Rule &rule) {
     if (!g_parcel_methods.marshall || !g_parcel_methods.unmarshall) return;
     const jint size = env->CallIntMethod(reply, g_parcel_methods.data_size);
-    if (env->ExceptionCheck() || size < 8 || size > MAX_REPLY_BUF) {
+    if (env->ExceptionCheck() || size < 8 || size > MAX_PARCEL_SIZE) {
         clear_jni_exception(env);
         return;
     }
@@ -796,28 +880,10 @@ void filter_reply(JNIEnv *env, jobject reply, const Rule &rule) {
     env->PopLocalFrame(nullptr);
 }
 
-// Copies the raw bytes of a parcel.  Fails if it carries a Binder object.
-bool read_bytes(JNIEnv *env, jobject parcel, std::string &bytes) {
-    if (!g_parcel_methods.marshall || env->PushLocalFrame(4) < 0) {
-        clear_jni_exception(env);
-        return false;
-    }
-    auto raw = static_cast<jbyteArray>(env->CallObjectMethod(parcel, g_parcel_methods.marshall));
-    const bool readable = !env->ExceptionCheck() && raw;
-    clear_jni_exception(env);
-    if (readable) {
-        bytes.resize(static_cast<std::size_t>(env->GetArrayLength(raw)));
-        env->GetByteArrayRegion(raw, 0, static_cast<jsize>(bytes.size()),
-                                reinterpret_cast<jbyte *>(bytes.data()));
-    }
-    env->PopLocalFrame(nullptr);
-    return readable;
-}
-
 // Returns unknown if the request cannot be read.
 bool request_mentions_hidden_package(JNIEnv *env, jobject parcel, bool unknown) {
     std::string bytes;
-    return read_bytes(env, parcel, bytes) ? mentions_hidden_package(bytes) : unknown;
+    return read_request(env, parcel, bytes) ? mentions_hidden_package(bytes) : unknown;
 }
 
 // The server repeats names from the request, in error messages for example.
@@ -825,8 +891,8 @@ bool request_mentions_hidden_package(JNIEnv *env, jobject parcel, bool unknown) 
 void restore_names(JNIEnv *env, jobject original, jobject rewritten, jobject reply) {
     std::string before, after, bytes;
     if (!g_parcel_methods.unmarshall || !read_bytes(env, reply, bytes) ||
-        !parcel_codec::has_placeholder(bytes) || !read_bytes(env, original, before) ||
-        !read_bytes(env, rewritten, after) ||
+        !parcel_codec::has_placeholder(bytes) || !read_request(env, original, before) ||
+        !read_request(env, rewritten, after) ||
         !parcel_codec::restore_placeholders(before, after, bytes)) {
         return;
     }
@@ -848,13 +914,14 @@ void restore_names(JNIEnv *env, jobject original, jobject rewritten, jobject rep
 jobject filtered_package_query(JNIEnv *env, jobject parcel) {
     // Few requests name a hidden package, and scanning them is slow.
     return g_parcel_methods.marshall && request_mentions_hidden_package(env, parcel, true)
-               ? filtered_scanned_request(env, parcel, hide_package_query, MAX_REPLY_BUF)
+               ? filtered_scanned_request(env, parcel, hide_package_query, MAX_PARCEL_SIZE)
                : nullptr;
 }
 
 struct PackageCall {
-    jobject proxy;
+    jobject target;
     jobject request;
+    jint uid;
 };
 
 // Reads the ActivityInfo of the system's resolver through the PackageManager
@@ -887,9 +954,9 @@ jobject system_resolver(JNIEnv *env, void *cookie) {
         env->CallVoidMethod(data, m.write_string, package);
         env->CallVoidMethod(data, m.write_string, name);
         env->CallVoidMethod(data, m.write_long, static_cast<jlong>(0));
-        env->CallVoidMethod(data, m.write_int, static_cast<jint>(getuid() / 100000));
+        env->CallVoidMethod(data, m.write_int, call.uid / 100000);
         if (!env->ExceptionCheck() &&
-            g_original_transact_native(env, call.proxy, code, data, reply, 0)) {
+            g_transact(env, call.target, code, data, reply, 0)) {
             activity = package_filter::read_activity(env, reply);
         }
         clear_jni_exception(env);
@@ -914,11 +981,21 @@ bool reply_is_exception(JNIEnv *env, jobject reply) {
 }
 
 // Services that answer questions about a package given its name.
+constexpr std::array kPackageInterfaces = {
+    kIPackageManager, kIPackageManagerNative, kILauncherApps, kIPermissionManager,
+    kIAppOpsService, kIDeviceIdleController, kIUsageStatsManager,
+    kIDomainVerificationManager, kILocaleManager,
+    // These reject a package that does not belong to the caller, but in another
+    // way than one that does not exist.
+    "android.os.IPermissionController", "android.app.usage.IStorageStatsManager",
+    "android.app.admin.IDevicePolicyManager", "android.app.IWallpaperManager",
+    "android.media.session.ISessionManager", "android.hardware.fingerprint.IFingerprintService",
+    "android.app.sdksandbox.ISdkSandboxManager", "android.app.job.IJobScheduler",
+    "android.accounts.IAccountManager", "android.net.wifi.p2p.IWifiP2pManager",
+};
+
 bool is_package_interface(JNIEnv *env, jobject data) {
-    for (const char *descriptor :
-         {kIPackageManager, kIPackageManagerNative, kILauncherApps, kIPermissionManager,
-          kIAppOpsService, kIDeviceIdleController, kIUsageStatsManager,
-          kIDomainVerificationManager, kILocaleManager}) {
+    for (const char *descriptor : kPackageInterfaces) {
         if (interface_name_position(env, data, descriptor) >= 0) return true;
     }
     return false;
@@ -927,6 +1004,7 @@ bool is_package_interface(JNIEnv *env, jobject data) {
 const Rule *find_rule(JNIEnv *env, jint code, jobject data_obj, jint *name_position) {
     for (const Rule &rule : g_rules) {
         if (rule.code != code || code <= 0) continue;
+        if (!g_filter_system_services && rule.descriptor != kIServiceManager) return nullptr;
         if (!init_parcel_methods(env)) return nullptr;
         const jint position = interface_name_position(env, data_obj, rule.descriptor);
         if (position < 0) continue;
@@ -936,11 +1014,29 @@ const Rule *find_rule(JNIEnv *env, jint code, jobject data_obj, jint *name_posit
     return nullptr;
 }
 
-jboolean hook_transact_native(JNIEnv *env, jobject thiz, jint code, jobject data_obj, jobject reply_obj,
-                              jint flags) {
-    if (!g_original_transact_native) return JNI_FALSE;
-    if (!env || env->ExceptionCheck() || !data_obj || (flags & TF_ONE_WAY) != 0) {
-        return g_original_transact_native(env, thiz, code, data_obj, reply_obj, flags);
+// Sends request in place of original, and recycles it.
+jboolean transact_rewritten(JNIEnv *env, jobject target, jint code, jobject original,
+                            jobject request, jobject reply, jint flags) {
+    const jboolean result = g_transact(env, target, code, request, reply, flags);
+    if (result != JNI_FALSE && reply && (flags & TF_ONE_WAY) == 0 && !env->ExceptionCheck()) {
+        try {
+            restore_names(env, original, request, reply);
+        } catch (...) {
+            clear_jni_exception(env);
+        }
+    }
+    recycle_request(env, request);
+    return result;
+}
+
+// package_queries tells whether the target answers questions about packages; if
+// it is null, the request does.
+jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, jobject data_obj,
+                           jobject reply_obj, jint flags, const bool *package_queries) {
+    const bool one_way = (flags & TF_ONE_WAY) != 0;
+    // The framework's own one-way calls name nothing that is hidden.
+    if (!env || env->ExceptionCheck() || !data_obj || (one_way && !package_queries)) {
+        return g_transact(env, target, code, data_obj, reply_obj, flags);
     }
 
     jint name_position = -1;
@@ -952,47 +1048,37 @@ jboolean hook_transact_native(JNIEnv *env, jobject thiz, jint code, jobject data
         if (rule && rule->action == Action::kRewriteName) {
             request = filtered_name_request(env, data_obj, name_position, rule->hide,
                                             rule->app_caller_only);
-        } else if (rule && rule->action == Action::kScanRequest) {
+        } else if (rule && (rule->action == Action::kScanRequest ||
+                            (rule->action == Action::kRewriteIntent && !package_queries))) {
             request = filtered_scanned_request(env, data_obj, rule->hide);
         } else if (rule && rule->action == Action::kProviderLookup) {
             request = filtered_scanned_request(env, data_obj, hide_authority);
-        } else if (package_filter::ready() &&
-                   (rule ? rule->action == Action::kFilterObjects
-                         : is_package_interface(env, data_obj))) {
+        } else if (package_filter::ready() && g_filter_system_services &&
+                   (rule              ? rule->action == Action::kFilterObjects
+                    : package_queries ? *package_queries
+                                      : is_package_interface(env, data_obj))) {
             request = filtered_package_query(env, data_obj);
         }
     } catch (...) {
         clear_jni_exception(env);
     }
 
-    const jboolean result = g_original_transact_native(env, thiz, code, request ? request : data_obj,
-                                                       reply_obj, flags);
-    if (request) {
-        if (result != JNI_FALSE && reply_obj && !env->ExceptionCheck()) {
-            try {
-                restore_names(env, data_obj, request, reply_obj);
-            } catch (...) {
-                clear_jni_exception(env);
-            }
-        }
-        recycle_request(env, request);
-    }
+    const jboolean result =
+        request ? transact_rewritten(env, target, code, data_obj, request, reply_obj, flags)
+                : g_transact(env, target, code, data_obj, reply_obj, flags);
+    if (one_way) return result;
     if (rule && rule->action == Action::kProviderLookup && result != JNI_FALSE && reply_obj &&
         !env->ExceptionCheck() && reply_is_exception(env, reply_obj)) {
         // Files that a ROM app shares arrive through its provider, and then
         // access has been granted.  Without a grant "denied" would reveal the
         // provider, so ask again for a name that does not exist.
         jobject retry = filtered_scanned_request(env, data_obj, rule->hide);
-        if (!retry) return result;
-        const jboolean second =
-            g_original_transact_native(env, thiz, code, retry, reply_obj, flags);
-        recycle_request(env, retry);
-        return second;
+        return retry ? transact_rewritten(env, target, code, data_obj, retry, reply_obj, flags) : result;
     }
     if (rule && rule->action == Action::kFilterObjects && result != JNI_FALSE && reply_obj &&
         !env->ExceptionCheck()) {
         try {
-            PackageCall call{thiz, data_obj};
+            PackageCall call{target, data_obj, uid};
             package_filter::filter(env, reply_obj, rule->objects, system_resolver, &call);
         } catch (...) {
             clear_jni_exception(env);
@@ -1011,6 +1097,47 @@ jboolean hook_transact_native(JNIEnv *env, jobject thiz, jint code, jobject data
         clear_jni_exception(env);
     }
     return result;
+}
+
+jboolean hook_transact_native(JNIEnv *env, jobject proxy, jint code, jobject data, jobject reply,
+                              jint flags) {
+    if (!g_transact) return JNI_FALSE;
+    return transact_filtered(env, proxy, static_cast<jint>(getuid()), code, data, reply, flags, nullptr);
+}
+
+// In system_server.  Every outgoing call passes here, so the rest is cheap.
+jboolean hook_registration(JNIEnv *env, jobject proxy, jint code, jobject data, jobject reply,
+                           jint flags) {
+    if (!g_proxy_transact) return JNI_FALSE;
+    jobject request = nullptr;
+    if (code == g_add_service_code && data && !env->ExceptionCheck()) {
+        const jint name_position = interface_name_position(env, data, kIServiceManager);
+        if (name_position >= 0) {
+            request = g_server.change_registration(env, data, name_position);
+            env->CallVoidMethod(data, g_parcel_methods.set_data_position, 0);
+            clear_jni_exception(env);
+        }
+    }
+    const jboolean result = g_proxy_transact(env, proxy, code, request ? request : data, reply, flags);
+    if (request) recycle_request(env, request);
+    return result;
+}
+
+void hook_write_binder(JNIEnv *env, jclass clazz, jlong parcel, jobject binder) {
+    jobject wrapper = binder ? g_server.wrapper_of(env, binder) : nullptr;
+    g_write_binder(env, clazz, parcel, wrapper ? wrapper : binder);
+    if (wrapper) env->DeleteLocalRef(wrapper);
+}
+
+// The original functions may return a global reference, which must stay.
+jobject hook_read_binder(JNIEnv *env, jclass clazz, jlong parcel) {
+    jobject binder = g_read_binder(env, clazz, parcel);
+    return binder && !env->ExceptionCheck() ? g_server.service_of(env, binder) : binder;
+}
+
+jobject hook_wait_for_service(JNIEnv *env, jclass clazz, jstring name) {
+    jobject binder = g_wait_for_service(env, clazz, name);
+    return binder && !env->ExceptionCheck() ? g_server.service_of(env, binder) : binder;
 }
 
 // Measures where writeInterfaceToken() puts the descriptor on this release by
@@ -1051,49 +1178,133 @@ void measure_token_offset(JNIEnv *env) {
     env->PopLocalFrame(nullptr);
 }
 
+Transact hook_binder_proxy(JNIEnv *env, zygisk::Api *api, Transact hook) {
+    jclass binder_proxy = env->FindClass("android/os/BinderProxy");
+    if (!binder_proxy) {
+        clear_jni_exception(env);
+        log_error("JNI BinderProxy hook unavailable: class not found");
+        return nullptr;
+    }
+    const jmethodID transact = env->GetMethodID(
+        binder_proxy, "transactNative", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z");
+    env->DeleteLocalRef(binder_proxy);
+    if (env->ExceptionCheck() || !transact) {
+        clear_jni_exception(env);
+        log_error("JNI BinderProxy hook unavailable: transactNative signature changed");
+        return nullptr;
+    }
+
+    JNINativeMethod method{"transactNative", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z",
+                           reinterpret_cast<void *>(hook)};
+    api->hookJniNativeMethods(env, "android/os/BinderProxy", &method, 1);
+    clear_jni_exception(env);
+
+    auto original = reinterpret_cast<Transact>(method.fnPtr);
+    if (!original || original == hook) {
+        log_error("JNI BinderProxy hook did not return original function");
+        return nullptr;
+    }
+    return original;
+}
 } // namespace
 
-bool install_jni_hook(JNIEnv *env, zygisk::Api *api) {
+bool install_jni_hook(JNIEnv *env, zygisk::Api *api, bool system_filter_active) {
     if (g_jni_hook_installed) return true;
     if (!env || !api || !init_parcel_methods(env)) {
         log_error("JNI BinderProxy hook unavailable: Parcel methods not found");
         return false;
     }
+    g_filter_system_services = !system_filter_active;
     init_transactions(env);
     measure_token_offset(env);
-    if (!package_filter::init(env)) log_error("package filter unavailable; ROM packages stay visible");
+    if (g_filter_system_services && !package_filter::init(env)) {
+        log_error("package filter unavailable; ROM packages stay visible");
+    }
     if (!init_caller_methods(env)) {
         log_error("caller classification unavailable; direct service lookups left unchanged");
     }
-
-    jclass binder_proxy = env->FindClass("android/os/BinderProxy");
-    if (!binder_proxy) {
-        clear_jni_exception(env);
-        log_error("JNI BinderProxy hook unavailable: class not found");
-        return false;
-    }
-    const jmethodID transact = env->GetMethodID(
-        binder_proxy, "transactNative", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z");
-    if (env->ExceptionCheck() || !transact) {
-        clear_jni_exception(env);
-        env->DeleteLocalRef(binder_proxy);
-        log_error("JNI BinderProxy hook unavailable: transactNative signature changed");
-        return false;
-    }
-
-    JNINativeMethod method{"transactNative", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z",
-                           reinterpret_cast<void *>(hook_transact_native)};
-    api->hookJniNativeMethods(env, "android/os/BinderProxy", &method, 1);
-    env->DeleteLocalRef(binder_proxy);
-    clear_jni_exception(env);
-
-    auto original = reinterpret_cast<TransactNativeFn>(method.fnPtr);
-    if (!original || original == hook_transact_native) {
-        log_error("JNI BinderProxy hook did not return original function");
-        return false;
-    }
-    g_original_transact_native = original;
+    g_transact = hook_binder_proxy(env, api, hook_transact_native);
+    if (!g_transact) return false;
     g_jni_hook_installed = true;
     log_info("BinderProxy.transactNative hook installed");
     return true;
+}
+
+bool install_server_hook(JNIEnv *env, zygisk::Api *api, const ServerCallbacks &callbacks) {
+    if (!init_parcel_methods(env) || !g_parcel_methods.obtain || !g_parcel_methods.append_from ||
+        !g_parcel_methods.recycle || !g_parcel_methods.marshall || !g_parcel_methods.unmarshall ||
+        !package_filter::init(env)) {
+        return false;
+    }
+    init_transactions(env);
+    measure_token_offset(env);
+    g_add_service_code = transaction_code(env, kIServiceManager, "addService");
+    if (g_add_service_code <= 0) return false;
+    g_server = callbacks;
+    g_transact = callbacks.forward;
+
+    // Services must not be wrapped without any of these.
+    struct {
+        const char *class_name;
+        JNINativeMethod method;
+        void **original;
+    } hooks[] = {
+        {"android/os/Parcel",
+         {"nativeWriteStrongBinder", "(JLandroid/os/IBinder;)V", reinterpret_cast<void *>(hook_write_binder)},
+         reinterpret_cast<void **>(&g_write_binder)},
+        {"android/os/Parcel",
+         {"nativeReadStrongBinder", "(J)Landroid/os/IBinder;", reinterpret_cast<void *>(hook_read_binder)},
+         reinterpret_cast<void **>(&g_read_binder)},
+        {"android/os/ServiceManager",
+         {"waitForServiceNative", "(Ljava/lang/String;)Landroid/os/IBinder;",
+          reinterpret_cast<void *>(hook_wait_for_service)},
+         reinterpret_cast<void **>(&g_wait_for_service)},
+    };
+    bool complete = true;
+    for (auto &hook : hooks) {
+        void *const replacement = hook.method.fnPtr;
+        api->hookJniNativeMethods(env, hook.class_name, &hook.method, 1);
+        clear_jni_exception(env);
+        if (hook.method.fnPtr == replacement) hook.method.fnPtr = nullptr;
+        *hook.original = hook.method.fnPtr;
+        if (hook.method.fnPtr) continue;
+        log_error("%s.%s cannot be hooked", hook.class_name, hook.method.name);
+        complete = false;
+        break;
+    }
+    if (complete) g_proxy_transact = hook_binder_proxy(env, api, hook_registration);
+    if (g_proxy_transact) return true;
+    // Our library is unloaded after a failure.
+    for (auto &hook : hooks) {
+        if (*hook.original) api->hookJniNativeMethods(env, hook.class_name, &hook.method, 1);
+        clear_jni_exception(env);
+    }
+    return false;
+}
+
+jboolean filter_transaction(JNIEnv *env, jobject target, jint uid, jint code, jobject data,
+                            jobject reply, jint flags, bool answers_package_queries) {
+    return transact_filtered(env, target, uid, code, data, reply, flags, &answers_package_queries);
+}
+
+void restore_request_names(JNIEnv *env, jobject original, jobject rewritten, jobject reply) {
+    try {
+        restore_names(env, original, rewritten, reply);
+    } catch (...) {
+        clear_jni_exception(env);
+    }
+}
+
+jint service_kind(std::string_view descriptor) {
+    jint kind = 0;
+    for (const Rule &rule : g_rules) {
+        if (descriptor != rule.descriptor || descriptor == kIServiceManager) continue;
+        kind |= kFiltered;
+        if (rule.action == Action::kRewriteIntent) kind |= kTakesIntents;
+    }
+    if (std::find(kPackageInterfaces.begin(), kPackageInterfaces.end(), descriptor) !=
+        kPackageInterfaces.end()) {
+        kind |= kFiltered | kAnswersPackageQueries;
+    }
+    return kind;
 }

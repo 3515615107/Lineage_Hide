@@ -62,7 +62,8 @@ struct {
     Class package, application, item, component, activity, service, provider, resolve, permission,
         instrumentation, library, versioned, signature, signing_info, signing_details, launcher,
         component_name, widget, accessibility, input_method, input_methods, property, intent_filter,
-        changed_packages, spell_checker, webview_provider, native_package, native_signing, native_signature;
+        changed_packages, spell_checker, webview_provider, native_package, native_signing, native_signature,
+        usage_stats, usage_bucket, usage_events, usage_event;
 
     jmethodID read_exception, write_no_exception, read_typed, write_typed, read_string, write_string,
         read_int, write_int, create_strings, write_strings, create_string_list, write_string_list,
@@ -83,7 +84,8 @@ struct {
     jfieldID launcher_activity, component_package, widget_provider, widget_activity,
         accessibility_resolve, input_method_resolve, property_package, changed_names,
         spell_checker_resolve, webview_package, native_name, native_signing_info, native_signers,
-        native_signature_bytes;
+        native_signature_bytes, usage_stats_package, usage_bucket_package, usage_events_list,
+        usage_events_count, usage_event_package, usage_event_class, usage_event_root;
     jmethodID input_methods_extract, input_methods_create;
 } g;
 bool g_ready = false;
@@ -384,6 +386,25 @@ bool keep(JNIEnv *env, jobject element) {
         return names && env->CallIntMethod(names, g.list_size) > 0;
     }
     if (is(g.property)) return !hide_package(get_string(env, element, g.property_package));
+    if (is(g.usage_stats)) return !hide_package(get_string(env, element, g.usage_stats_package));
+    if (is(g.usage_bucket)) {
+        // Android remembers any name that an app has asked about, even one that
+        // replaced a hidden name.
+        const std::string name = get_string(env, element, g.usage_bucket_package);
+        return !name.starts_with('_') && !hide_package(name);
+    }
+    if (is(g.usage_event)) {
+        return !hide_package(get_string(env, element, g.usage_event_package)) &&
+               !hide_package(get_string(env, element, g.usage_event_root)) &&
+               !hide_system_class(get_string(env, element, g.usage_event_class));
+    }
+    if (is(g.usage_events)) {
+        // Releases before Android 16 keep the events in another form.
+        filter_list_field(env, element, g.usage_events_list);
+        jobject events = get(env, element, g.usage_events_list);
+        if (events) env->SetIntField(element, g.usage_events_count, env->CallIntMethod(events, g.list_size));
+        return true;
+    }
     return true;
 }
 
@@ -625,6 +646,10 @@ bool init(JNIEnv *env) {
     g.intent_filter.find(env, "android/content/IntentFilter");
     g.changed_packages.find(env, "android/content/pm/ChangedPackages");
     g.spell_checker.find(env, "android/view/textservice/SpellCheckerInfo");
+    g.usage_stats.find(env, "android/app/usage/UsageStats");
+    g.usage_bucket.find(env, "android/app/usage/AppStandbyInfo");
+    g.usage_events.find(env, "android/app/usage/UsageEvents");
+    g.usage_event.find(env, "android/app/usage/UsageEvents$Event");
     g.webview_provider.find(env, "android/webkit/WebViewProviderResponse");
 
     g.native_package.find(env, "android/content/pm/PackageInfoNative");
@@ -726,6 +751,13 @@ bool init(JNIEnv *env) {
     g.native_signers = g.native_signing.field(env, "apkContentSigners",
                                               "[Landroid/content/pm/SignatureNative;");
     g.native_signature_bytes = g.native_signature.field(env, "signature", "[B");
+    g.usage_stats_package = g.usage_stats.field(env, "mPackageName", kString);
+    g.usage_bucket_package = g.usage_bucket.field(env, "mPackageName", kString);
+    g.usage_events_list = g.usage_events.field(env, "mEventsToWrite", "Ljava/util/List;");
+    g.usage_events_count = g.usage_events.field(env, "mEventCount", "I");
+    g.usage_event_package = g.usage_event.field(env, "mPackage", kString);
+    g.usage_event_class = g.usage_event.field(env, "mClass", kString);
+    g.usage_event_root = g.usage_event.field(env, "mTaskRootPackage", kString);
     g.input_methods_extract = g.input_methods.static_method(
         env, "extractFrom",
         "(Lcom/android/internal/inputmethod/InputMethodInfoSafeList;)Ljava/util/List;");
@@ -814,6 +846,7 @@ void filter(JNIEnv *env, jobject reply, Reply kind, Resolver resolver, void *coo
         case Reply::kNativePackage: filter_object(env, reply, g.native_package); break;
         case Reply::kNativePackages: filter_typed_array(env, reply, g.native_package); break;
         case Reply::kWebViewProvider: filter_object(env, reply, g.webview_provider); break;
+        case Reply::kUsageEvents: filter_object(env, reply, g.usage_events); break;
         case Reply::kStringList: {
             jobject list = env->CallObjectMethod(reply, g.create_string_list);
             jobject filtered = !clear_exception(env) && list ? filter_list(env, list) : nullptr;

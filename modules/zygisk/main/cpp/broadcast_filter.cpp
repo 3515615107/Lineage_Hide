@@ -24,3 +24,7 @@ bool hide_broadcast_action(std::string_view action) {
     }
     return false;
 }
+
+bool hide_component_action(std::string_view action) {
+    return action.starts_with("lineageos.") || action.starts_with("org.lineageos.");
+}

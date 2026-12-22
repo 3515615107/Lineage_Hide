@@ -9,7 +9,9 @@
 #include "reflection_filter.h"
 #include "resource_hook.h"
 #include "rom_packages.h"
+#include "server_filter.h"
 #include "service_cache.h"
+#include "start_guard.h"
 #include "zygisk.hpp"
 
 #include <jni.h>
@@ -19,6 +21,7 @@
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 // Android assigns application processes uids starting at 10000; system
@@ -40,6 +43,10 @@ constexpr const char *kHiddenPackageListName = "hidden_packages.txt";
 constexpr const char *kHiddenPathListName = "hidden_paths.txt";
 constexpr const char *kFdAliasMapName = "fd_aliases";
 constexpr const char *kPropertyListName = "rom_properties";
+constexpr const char *kVisibleUidListName = "visible_uids";
+constexpr const char *kDexName = "classes.dex";
+// Of the running system, written by post-fs-data.sh.
+constexpr const char *kBootIdName = "boot_id";
 constexpr const char *kFallbackModuleDir = "/data/adb/modules/lineage_hide";
 
 std::array<char, 256> g_process_name{};
@@ -144,6 +151,13 @@ bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
     return parse_module_config(json, config);
 }
 
+bool system_filter_is_active(zygisk::Api *api) {
+    const std::vector<std::string> state = read_list(open_module_file(api, start_guard::kStateName));
+    const std::vector<std::string> boot = read_list(open_module_file(api, kBootIdName));
+    return !state.empty() && !boot.empty() &&
+           start_guard::is_active(start_guard::parse(state.front()), boot.front());
+}
+
 bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
     if (package.empty()) return false;
     if (config.exclude_packages.count(package)) return true;
@@ -219,7 +233,7 @@ public:
         // the boot-class native methods here, before post-specialization API
         // calls become implementation-defined.
         try {
-            install_jni_hook(env_, api_);
+            install_jni_hook(env_, api_, system_filter_is_active(api_));
         } catch (...) {
             log_error("JNI hook setup failed; Binder filtering is skipped");
         }
@@ -272,10 +286,17 @@ public:
     }
 
     void preServerSpecialize(zygisk::ServerSpecializeArgs *) override {
-        // lineage_hide is app-scoped. Do not leave the module resident in
-        // system_server, where no filtering is needed and a native mapping
-        // would only add observable surface.
-        if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+        if (!api_) return;
+        bool installed = false;
+        try {
+            load_hidden_packages(open_module_file(api_, kHiddenPackageListName));
+            load_hidden_paths(open_module_file(api_, kHiddenPathListName));
+            installed = install_server_filter(env_, api_, open_module_file(api_, kDexName),
+                                              open_module_file(api_, kVisibleUidListName));
+        } catch (...) {
+            // Out of memory; the apps filter for themselves.
+        }
+        if (!installed) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
     }
 
 private:
