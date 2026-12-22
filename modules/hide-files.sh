@@ -13,7 +13,10 @@
 BUSYBOX=/data/adb/ksu/bin/busybox
 if [ -z "$PRIVATE_VIEW" ] && [ -x "$BUSYBOX" ]; then
     export ASH_STANDALONE=1 PATH="/data/adb/ksu/bin:$PATH" PRIVATE_VIEW=1
-    ! "$BUSYBOX" unshare -m true || exec "$BUSYBOX" unshare -m "$BUSYBOX" sh "$0" "$@"
+    # keep_in_memory stays in this view: "slave" lets it follow the removal of an
+    # SD card, for example.
+    ! "$BUSYBOX" unshare -m --propagation slave true ||
+        exec "$BUSYBOX" unshare -m --propagation slave "$BUSYBOX" sh "$0" "$@"
     exec "$BUSYBOX" sh "$0" "$@"
 fi
 
@@ -212,14 +215,30 @@ redirect_file() {
     for_ordinary_apps "$1" "$2"
 }
 
+# keep_in_memory < lines of a plan
+# SUSFS marks a file in memory only, so the ROM would show again as soon as the
+# kernel drops the file from its cache.  It keeps files that somebody watches;
+# this process sleeps until one of them is deleted.
+keep_in_memory() {
+    local TYPE FILE COPY ITEM
+    set --
+    while IFS="$TAB" read -r TYPE FILE COPY; do
+        case "$TYPE" in path | map | copy) ;; *) continue ;; esac
+        for ITEM in "$FILE" "$COPY"; do
+            case "$ITEM" in *:*) continue ;; esac # precedes the event
+            [ ! -e "$ITEM" ] || set -- "$@" "$ITEM:D"
+        done
+    done
+    # The lock must not stay open.
+    [ $# = 0 ] || setsid inotifyd /system/bin/true "$@" </dev/null >/dev/null 2>&1 9>&- &
+}
+
 # hide < lines of a plan: notes in DONE what has worked.
 hide() {
     local TYPE FILE COPY
     while IFS="$TAB" read -r TYPE FILE COPY; do
         [ -e "$FILE" ] || continue
         case "$TYPE" in
-            # Every start of an app marks the paths of the loop again; the kernel
-            # loses a mark when it drops the inode.
             path) ksu_susfs add_sus_path_loop "$FILE" ;;
             map) ksu_susfs add_sus_map "$FILE" ;;
             package)
@@ -282,6 +301,7 @@ boot=$(cat /proc/sys/kernel/random/boot_id)
 find "$MODDIR/zygisk" -type f | sed "s/^/map$TAB/" > "$MODDIR/.library"
 if [ "$mode" = --saved ]; then
     last_plan > "$MODDIR/.plan"
+    cat "$MODDIR/.library" "$MODDIR/.plan" | keep_in_memory
     # Zygote may hold open what lies in the other directories; see below.
     cat "$MODDIR/.library" "$MODDIR/.plan" | grep -vE '/(overlay|framework|resource-cache)/' | hide
 fi
@@ -313,6 +333,7 @@ awk -F '\t' -v held="$MODDIR/.held" -v later="$MODDIR/.later" '
             if (files[i] == $2 || index(files[i], $2 "/") == 1) { print > later; next }
     }
     { print }' "$DONE" "$MODDIR/.library" "$MODDIR/.plan" > "$MODDIR/.now"
+[ "$mode" = --saved ] || keep_in_memory < "$MODDIR/.now"
 hide < "$MODDIR/.now"
 
 if [ -s "$MODDIR/.later" ]; then

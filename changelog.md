@@ -36,6 +36,7 @@
 - Files that another module covers with a bind mount, for example `hide_vendor_sepolicy` of SUSFS for KernelSU, no longer show the ROM. Zygisk removes such mounts from apps.
 - The library no longer leaves executable memory without a file in apps, which detectors report as an injection.
 - The transition from `shell` to the `su` domain of debug builds is removed from the SELinux policy.
+- Files stay hidden: SUSFS lost track of replaced files when memory got short, and apps saw the originals again.
 - The LineageOS Updater accepts updates while the module is active.
 - The installer searches for the ROM's files, so they are hidden from the first boot on. After an OTA the last list is used until the new search is done.
 
@@ -68,6 +69,7 @@
 - 被其他模块以 bind mount 覆盖的文件（例如 SUSFS for KernelSU 的 `hide_vendor_sepolicy`）不再暴露 ROM；Zygisk 会对应用移除这类挂载。
 - 模块库不再在应用中留下没有对应文件的可执行内存，检测器会将其报告为注入。
 - 从 SELinux 策略中移除只有调试版本才有的 `shell` 到 `su` 域的转换。
+- 文件保持隐藏：此前内存紧张时 SUSFS 会丢失被替换文件的标记，应用又能看到原文件。
 - 模块启用时，LineageOS 更新器可以正常通过更新包校验。
 - 安装器会搜索 ROM 文件，使其从首次开机起即被隐藏；OTA 之后在新的搜索完成前沿用上次的列表。
 
