@@ -153,6 +153,7 @@ jobs:
             boot-completed.sh \
             hide-files.sh \
             service.sh \
+            sepolicy.rule \
             properties.sh \
             uninstall.sh \
             classes.dex \

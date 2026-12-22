@@ -1,0 +1,3 @@
+# User builds do not have the transition to the "su" domain of debug builds.  Root
+# solutions use domains of their own.
+deny shell su process transition

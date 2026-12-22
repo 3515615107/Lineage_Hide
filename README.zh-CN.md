@@ -360,7 +360,8 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
    安装模块或 OTA 后的首次开机没有该列表，文件要到解锁后数秒才会隐藏。
    `libstagefright.so` 永远不会被隐藏：系统库依赖它，隐藏会破坏流媒体
    播放，并使 `app_process`（以及 Termux:X11）无法启动；
-6. `post-mount.sh` 对模块 `apex/` 目录下的所有改写文件调用
+6. `sepolicy.rule` 移除只有调试版本才有的 `shell` 到 `su` 域的转换；root 方案使用自己的域；
+7. `post-mount.sh` 对模块 `apex/` 目录下的所有改写文件调用
    Hybrid Mount（`vfs rule add`）或 NoMount（`nm rule add`）注册 VFS 规则。
 
 卸载模块时由 `uninstall.sh` 还原持久化修改。
@@ -607,6 +608,7 @@ modules/                     Magisk/KernelSU 模块源码
   service.sh                 隐藏上次开机找到的文件
   boot-completed.sh          启动完成阶段：刷新 system_packages、属性与服务
   hide-files.sh              查找 ROM 文件并用 ksu_susfs 隐藏
+  sepolicy.rule              用户版本没有的 SELinux 规则
   properties.sh              属性伪装，boot-completed.sh 的一部分
   uninstall.sh               还原 build.prop、Tricky Store 与浏览器
   local/README.md            辅助二进制来源与校验值（英文）

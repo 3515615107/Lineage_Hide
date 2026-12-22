@@ -433,7 +433,9 @@ state; its property part is in `properties.sh`:
    `libstagefright.so` is never hidden: system libraries link against it,
    and hiding it breaks streaming media and keeps `app_process`, and with it
    Termux:X11, from starting;
-6. `post-mount.sh` registers every patched file under the module's `apex/`
+6. `sepolicy.rule` removes the transition from `shell` to the `su` domain, which
+   only debug builds have.  Root solutions use domains of their own;
+7. `post-mount.sh` registers every patched file under the module's `apex/`
    tree with Hybrid Mount (`vfs rule add`) or NoMount (`nm rule add`).
 
 `uninstall.sh` reverts the persistent changes when the module is removed.
@@ -675,6 +677,7 @@ modules/                     Magisk/KernelSU module source
   service.sh                 hides the files that the previous boot has found
   boot-completed.sh          boot-completed stage: system_packages refresh, properties and services
   hide-files.sh              finds the ROM's files and hides them with ksu_susfs
+  sepolicy.rule              SELinux rule that user builds do not have
   properties.sh              property spoofing, part of boot-completed.sh
   uninstall.sh               restores build.prop, Tricky Store and the browser
   local/README.md            helper binary provenance and checksums (English)

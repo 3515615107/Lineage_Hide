@@ -228,6 +228,7 @@ for entry in \
     boot-completed.sh \
     hide-files.sh \
     service.sh \
+    sepolicy.rule \
     properties.sh \
     post-mount.sh \
     post-fs-data.sh \
