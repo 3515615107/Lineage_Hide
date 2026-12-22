@@ -7,6 +7,8 @@ WORK_DIR=$2
 RESOURCE_CACHE="$WORK_DIR/cache"
 STATE_DIR="$WORK_DIR/state"
 . "$ROOT_DIR/modules/common.sh"
+# BusyBox's own grep stops at the first NUL byte, unlike Android's.
+[ -x "$SYSTEM_GREP" ] || SYSTEM_GREP=/usr/bin/grep
 
 command -v xxd >/dev/null || xxd() { "${BUSYBOX:-busybox}" xxd "$@"; }
 
