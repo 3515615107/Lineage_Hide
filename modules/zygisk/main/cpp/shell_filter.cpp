@@ -49,7 +49,8 @@ bool is_hidden(std::string_view text) {
         while (end < text.size() && is_word(text[end])) ++end;
         if (end > at) {
             const std::string_view word = text.substr(at, end - at);
-            if (names_rom(word) || hide_package(word)) return true;
+            // Also true for the package itself.
+            if (names_rom(word) || hide_rom_permission(word)) return true;
         }
         at = end + 1;
     }

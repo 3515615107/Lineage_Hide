@@ -59,6 +59,8 @@ int main(int argc, char **argv) {
     CHECK(dropped("package:/data/app/j==/base.apk=org.lineageos.jelly uid:10001"));
     CHECK(dropped("feature:org.lineageos.android"));
     CHECK(stays("feature:android.hardware.wifi"));
+    CHECK(dropped("permission:com.mtg.gms.OPEN"));
+    CHECK(stays("permission:com.mtg.gmsx.OPEN"));
 
     CHECK(dropped("  resourcePath=/product/overlay/X__lineage_tegu.apk"));
     CHECK(dropped("    com.android.launcher3/.lineage.trust.TrustAppsActivity"));
