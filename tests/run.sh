@@ -19,8 +19,12 @@ build() {
 
 build parcel_codec parcel_codec.cpp &
 pids=($!)
-build config config.cpp
+build config config.cpp &
+pids+=($!)
+build fd_alias fd_alias.cpp
 for pid in "${pids[@]}"; do wait "$pid"; done
 "$WORK_DIR/parcel_codec_test"
 "$WORK_DIR/config_test"
+mkdir "$WORK_DIR/fd_alias"
+"$WORK_DIR/fd_alias_test" "$WORK_DIR/fd_alias"
 echo "All host tests passed."

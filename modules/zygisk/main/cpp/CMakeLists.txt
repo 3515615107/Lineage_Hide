@@ -13,6 +13,8 @@ add_library(lineage_hide SHARED
     feature_filter.cpp
     broadcast_filter.cpp
     parcel_codec.cpp
+    fd_alias.cpp
+    build_fields.cpp
     log.cpp
 )
 

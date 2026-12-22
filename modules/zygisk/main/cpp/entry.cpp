@@ -1,6 +1,8 @@
 #include "binder_hook.h"
+#include "build_fields.h"
 #include "build_hook.h"
 #include "config.h"
+#include "fd_alias.h"
 #include "log.h"
 #include "reflection_filter.h"
 #include "resource_hook.h"
@@ -28,6 +30,8 @@ constexpr jint kUidsPerUser = 100000;
 // Prefer the module-directory fd supplied by Zygisk; keep a path fallback for
 // unusual Zygisk implementations where getModuleDir() is unavailable.
 constexpr const char *kConfigFileName = "config.json";
+// Copies of the files that zygote holds open; see fd_alias.h.
+constexpr const char *kFdAliasMapName = "fd_aliases";
 constexpr const char *kFallbackModuleDir = "/data/adb/modules/lineage_hide";
 
 std::array<char, 256> g_process_name{};
@@ -88,20 +92,25 @@ bool is_fallback_system_component(const std::string &package) {
     return false;
 }
 
-bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
+int open_module_file(zygisk::Api *api, const char *name) {
     int fd = -1;
     const int dir_fd = api ? api->getModuleDir() : -1;
     if (dir_fd >= 0) {
-        fd = openat(dir_fd, kConfigFileName, O_RDONLY | O_CLOEXEC);
+        fd = openat(dir_fd, name, O_RDONLY | O_CLOEXEC);
         close(dir_fd);
     }
     if (fd < 0) {
         const int fallback_dir = open(kFallbackModuleDir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (fallback_dir >= 0) {
-            fd = openat(fallback_dir, kConfigFileName, O_RDONLY | O_CLOEXEC);
+            fd = openat(fallback_dir, name, O_RDONLY | O_CLOEXEC);
             close(fallback_dir);
         }
     }
+    return fd;
+}
+
+bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
+    const int fd = open_module_file(api, kConfigFileName);
     if (fd < 0) return false;
 
     std::string json;
@@ -163,7 +172,19 @@ public:
         const std::string package = resolve_package(env_, args);
         ModuleConfig config;
         read_module_config(api_, config);
-        if (should_skip_injection(config, package)) {
+        const bool skip = should_skip_injection(config, package);
+        // App Zygotes of system packages (a preinstalled Chrome, for example)
+        // reopen the inherited descriptors as well and would crash the same way.
+        const bool child_zygote = args->is_child_zygote && *args->is_child_zygote;
+        int aliased = 0;
+        if (!skip || child_zygote) {
+            try {
+                aliased = alias_inherited_fds(open_module_file(api_, kFdAliasMapName));
+            } catch (...) {
+                // Out of memory; the inherited descriptors stay as they are.
+            }
+        }
+        if (skip) {
             if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
         }
@@ -190,6 +211,11 @@ public:
         } catch (...) {
             log_error("field hook setup failed; LINEAGE_APK_PATH stays visible");
         }
+        try {
+            sync_build_fields(env_);
+        } catch (...) {
+            log_error("Build fields keep their boot-time values");
+        }
         if (!config.build_hardware.empty()) {
             try {
                 apply_build_hardware_override(env_, config.build_hardware);
@@ -197,7 +223,8 @@ public:
                 log_error("Build.HARDWARE override failed");
             }
         }
-        log_info("enabled uid=%d process=%s", args->uid, g_process_name.data());
+        log_info("enabled uid=%d process=%s aliased_fds=%d", args->uid, g_process_name.data(),
+                 aliased);
         // Close the companion socket before returning from preAppSpecialize;
         // Zygisk Next flags every connectCompanion() fd that survives the
         // callback as a module FD-leak issue.
