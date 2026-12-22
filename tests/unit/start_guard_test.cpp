@@ -31,6 +31,9 @@ std::string boot = "boot-1";
 std::atomic<long> uptime{100};
 std::atomic<bool> shutting_down{false};
 std::atomic<bool> in_use{true};
+std::atomic<bool> booted{true};
+// How system_server has ended according to the log.
+std::atomic<bool> crash_logged{true};
 
 std::string file() {
     std::ifstream stream(path);
@@ -69,8 +72,9 @@ bool start(Start behaviour) {
     // supervise() must notice the end of the process, so somebody has to reap it.
     std::thread reaper([&] { waitpid(child, &status, 0); });
     start_guard::supervise(sockets[0], child, path.c_str(),
-                           {boot, [] { return uptime.fetch_add(20) + 20; }, [] { return in_use.load(); },
-                            [] { return shutting_down.load(); }, 5, 180});
+                           {boot, [] { return uptime.fetch_add(20) + 20; }, [] { return booted.load(); },
+                            [] { return in_use.load(); }, [] { return shutting_down.load(); }, 5, 180,
+                            [](int) { return crash_logged.load(); }});
     reaper.join();
     close(sockets[0]);
     return WEXITSTATUS(status) == 1;
@@ -100,12 +104,32 @@ int main(int, char **argv) {
     reboot();
     CHECK(start(Start::kWorks) && state() == "on 0");
 
-    // Two failures: off for good.
+    // Two failures: off for a few boots, and after a third for longer.
+    booted = false;
     CHECK((uptime += 25 * 3600) && start(Start::kCrashesLater) && state() == "starting 0");
     CHECK(!start(Start::kWorks));
     reboot();
     CHECK(start(Start::kCrashesLater) && state() == "starting 1");
-    for (int i = 0; i < 3; ++i, reboot()) CHECK(!start(Start::kWorks) && state() == "off 2");
+    booted = true;
+    CHECK(!start(Start::kWorks) && !start(Start::kWorks) && state() == "off 2");
+    const auto pause = [] {
+        int boots = 0;
+        for (reboot(); !start(Start::kCrashes); reboot()) ++boots;
+        return boots;
+    };
+    CHECK(pause() == 4 && state() == "starting 2");
+    CHECK(!start(Start::kWorks) && state() == "off 3");
+    CHECK(pause() == 8 && state() == "starting 3");
+    CHECK(!start(Start::kWorks) && state() == "off 4");
+    // It works again.
+    for (int i = 0; i < 16; ++i) {
+        reboot();
+        CHECK(!start(Start::kWorks));
+    }
+    reboot();
+    CHECK(start(Start::kWorks) && state() == "on 4");
+    reboot();
+    CHECK(start(Start::kWorks) && state() == "on 0");
 
     // system_server dies again and again after it has been confirmed, if only
     // every few hours.
@@ -119,17 +143,33 @@ int main(int, char **argv) {
 
     // It never gets ready: no confirmation, however long it takes.
     reboot();
-    in_use = false;
+    booted = false;
     CHECK(start(Start::kWorks) && state() == "starting 0");
-    shutting_down = true; // from the recovery menu, for example
     reboot();
     CHECK(!start(Start::kWorks) && state() == "off 1");
+
+    // The user restarts the device from the lock screen, again and again, with
+    // the menu or by force.
     reinstall();
-    // The user restarts the device before the confirmation.
-    in_use = true;
-    CHECK(start(Start::kWorks) && state() == "new 0");
+    booted = true;
+    in_use = false;
+    for (int i = 0; i < 6; ++i, reboot()) {
+        shutting_down = i % 2 == 0;
+        CHECK(start(Start::kWorks) && state() == "booted 0" && active());
+    }
     shutting_down = false;
-    reboot();
+    // Or only Android, like some tools do.
+    crash_logged = false;
+    for (int i = 0; i < 6; ++i) CHECK(start(Start::kWorks) && state() == "booted 0");
+    in_use = true;
+    for (int i = 0; i < 6; ++i) CHECK(start(Start::kWorks) && state() == "on 0");
+    // A crash at the lock screen counts at once.
+    in_use = false;
+    CHECK(start(Start::kWorks) && state() == "booted 0");
+    crash_logged = true;
+    CHECK(!start(Start::kWorks) && state() == "off 1");
+    in_use = true;
+    reinstall();
     CHECK(start(Start::kWorks) && state() == "on 0");
 
     // A framework it does not know does no harm.
@@ -148,5 +188,18 @@ int main(int, char **argv) {
     CHECK(!start_guard::is_active(start_guard::parse("on 0"), ""));
     CHECK(start_guard::parse("").status == Status::kNew);
     CHECK(start_guard::requesting_process("I [1] text") == 0);
+
+    const char *const kCrashes[] = {
+        "E/AndroidRuntime( 2617): *** FATAL EXCEPTION IN SYSTEM PROCESS: main",
+        "W/Watchdog( 2617): *** WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler on main thread",
+        "F/DEBUG   ( 4000): pid: 2617, tid: 2700, name: binder:2617_3  >>> system_server <<<",
+    };
+    for (const char *line : kCrashes) {
+        CHECK(start_guard::reports_crash(line, 2617));
+        CHECK(!start_guard::reports_crash(line, 617) && !start_guard::reports_crash(line, 26170));
+    }
+    CHECK(start_guard::reports_crash("E/AndroidRuntime(12617): *** FATAL EXCEPTION IN SYSTEM PROCESS: x", 12617));
+    CHECK(!start_guard::reports_crash("E/AndroidRuntime( 2617): FATAL EXCEPTION: main", 2617));
+    CHECK(!start_guard::reports_crash("F/DEBUG   ( 4000): pid: 2617, tid: 2617, name: app  >>> com.app <<<", 2617));
     std::puts("start_guard: ok");
 }

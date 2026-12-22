@@ -2848,11 +2848,12 @@ printf '<<<SF_END>>>\n'
       on: T('system_server 在回复应用之前过滤，对 native 代码同样有效',
         'system_server filters what it tells apps, native code included'),
       starting: T('已启用，解锁并使用三分钟后确认', 'Active; confirmed after three minutes of use'),
+      booted: T('已启用，解锁并使用三分钟后确认', 'Active; confirmed after three minutes of use'),
       off: Number(filterFailures) > 1
-        ? T('system_server 两次未能稳定运行，已停用；重新安装模块后重试。各应用自行过滤',
-          'Off after system_server failed twice; reinstall the module to try again. Apps filter for themselves')
-        : T('system_server 上次未能稳定运行，本次停用，下次启动时重试。各应用自行过滤',
-          'Off for now, because the last start of system_server was not confirmed. The next one tries again. Apps filter for themselves'),
+        ? T('system_server 多次崩溃，暂时停用，数次开机后自动重试。各应用自行过滤',
+          'Off for a few boots, because system_server has crashed more than once. Apps filter for themselves')
+        : T('system_server 上次崩溃，本次停用，下次启动时重试。各应用自行过滤',
+          'Off for now, because system_server has crashed. The next start tries again. Apps filter for themselves'),
       unsupported: T('不支持此 Android 版本；各应用自行过滤',
         'Not supported on this version of Android; apps filter for themselves')
     };

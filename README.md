@@ -276,10 +276,12 @@ before `system_server` gets the filter, and `on` once the device has been
 unlocked and in use for three minutes.  If it finds `starting` on the next start,
 that one runs without the filter (`off 1`), and the hook in the apps filters what
 it can, as in earlier versions.  The start after that tries again.  A confirmed
-`system_server` that dies within a day, in the same boot, counts as a failure,
-too; restarting an unlocked device does not.  After two failures without a stable
-run in between (`off 2`) the filter stays off until the module is installed again.
-The WebUI shows the state.
+`system_server` that crashes within a day, in the same boot, counts as a failure,
+too.  Once Android has started (`booted`), only a crash in the log counts:
+restarting the device or only Android does not, not even from the lock screen.
+After two failures without a stable run in between (`off 2`) the filter pauses for
+four boots and tries again; every further failure doubles the pause, up to 64
+boots.  The WebUI shows the state.
 
 ### What remains visible
 

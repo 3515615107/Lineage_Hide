@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <fcntl.h>
@@ -293,6 +294,21 @@ bool property_is_set(const char *name, std::string_view value = {}) {
     return length > 0 && (value.empty() || value == current);
 }
 
+// Without a log there is no telling, so the answer is yes.
+bool system_server_crashed(int pid) {
+    std::FILE *log = popen("exec /system/bin/logcat -d -v brief -b crash,system 2>/dev/null", "re");
+    if (!log) return true;
+    bool crashed = false, empty = true;
+    char *line = nullptr;
+    std::size_t capacity = 0;
+    for (ssize_t length; (length = getline(&line, &capacity, log)) >= 0;) {
+        empty = false;
+        crashed = crashed || start_guard::reports_crash({line, static_cast<std::size_t>(length)}, pid);
+    }
+    std::free(line);
+    return pclose(log) != 0 || empty || crashed;
+}
+
 // There is one system_server at a time.
 std::atomic<std::uint32_t> g_previous_serial;
 } // namespace
@@ -306,12 +322,12 @@ void serve_start_request(int client_fd, int pid, const char *state_path) {
         clock_gettime(CLOCK_BOOTTIME, &now);
         return static_cast<long>(now.tv_sec);
     };
-    const auto in_use = [] {
-        return boot_completed_serial() != g_previous_serial && property_is_set("sys.boot_completed", "1") &&
-               property_is_set("sys.user.0.ce_available", "true");
+    const auto booted = [] {
+        return boot_completed_serial() != g_previous_serial && property_is_set("sys.boot_completed", "1");
     };
+    const auto in_use = [] { return property_is_set("sys.user.0.ce_available", "true"); };
     const auto shutting_down = [] {
         return property_is_set("sys.shutdown.requested") || property_is_set("sys.powerctl");
     };
-    start_guard::supervise(client_fd, pid, state_path, {boot, uptime, in_use, shutting_down, 2000, 180});
+    start_guard::supervise(client_fd, pid, state_path, {boot, uptime, booted, in_use, shutting_down, 2000, 180, system_server_crashed});
 }

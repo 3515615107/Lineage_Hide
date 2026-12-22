@@ -1,5 +1,6 @@
 #include "start_guard.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -21,14 +22,18 @@ using Status = State::Status;
 
 constexpr std::string_view kRequest = "?start ";
 constexpr int kMaxFailures = 2;
+// Whatever crashed system_server may be gone after an update or a fix.
+constexpr int kFirstPause = 4;
+constexpr int kLongestPause = 64;
 // A confirmed system_server that dies earlier than this has failed, too.  A
 // mistake may need hours to show, and one death alone changes nothing.
 constexpr long kStableSeconds = 24 * 60 * 60;
 // The companion only has to write a short file.
 constexpr timeval kAnswerTimeout = {10, 0};
-constexpr std::array<std::pair<Status, std::string_view>, 5> kNames = {{
+constexpr std::array<std::pair<Status, std::string_view>, 6> kNames = {{
     {Status::kNew, "new"},
     {Status::kStarting, "starting"},
+    {Status::kBooted, "booted"},
     {Status::kOn, "on"},
     {Status::kOff, "off"},
     {Status::kUnsupported, "unsupported"},
@@ -71,6 +76,13 @@ bool store(const std::string &path, const State &state) {
     return stored;
 }
 
+// In boots, after this many failures.
+int pause_after(int failures) {
+    int pause = kFirstPause;
+    for (int i = kMaxFailures; i < failures && pause < kLongestPause; ++i) pause *= 2;
+    return std::min(pause, kLongestPause);
+}
+
 // Returns 0 if the other side has gone away or does not answer in time.
 char read_byte(int fd) {
     char byte = 0;
@@ -87,7 +99,7 @@ State parse(std::string_view text) {
     std::istringstream words{std::string(text)};
     std::string word;
     State state;
-    words >> word >> state.failures >> state.boot >> state.started;
+    words >> word >> state.failures >> state.boot >> state.started >> state.paused >> state.pid;
     for (const auto &[status, name] : kNames) {
         if (word == name) state.status = status;
     }
@@ -99,35 +111,60 @@ std::string format(const State &state) {
     for (const auto &[status, name] : kNames) {
         if (status == state.status) text << name;
     }
-    text << ' ' << state.failures << ' ' << state.boot << ' ' << state.started << '\n';
+    text << ' ' << state.failures << ' ' << state.boot << ' ' << state.started << ' '
+         << state.paused << ' ' << state.pid << '\n';
     return text.str();
 }
 
-State next(const State &last, const std::string &boot, long uptime) {
-    int failures = last.failures;
-    bool allowed = true;
+State next(const State &last, const std::string &boot, long uptime, bool crashed) {
+    const bool same_boot = last.boot == boot;
+    State state{Status::kStarting, last.failures, boot, uptime};
+    bool failed = false;
     switch (last.status) {
     case Status::kStarting:
-        ++failures;
-        allowed = false;
+        failed = true;
+        break;
+    case Status::kBooted:
+        failed = same_boot && crashed;
         break;
     case Status::kOn:
-        // In the same boot, system_server has died since.
-        failures = last.boot == boot && uptime - last.started < kStableSeconds ? failures + 1 : 0;
+        // One such crash does not switch the filter off.
+        if (!same_boot || uptime - last.started >= kStableSeconds) {
+            state.failures = 0;
+        } else if (crashed && ++state.failures >= kMaxFailures) {
+            state.status = Status::kOff;
+        }
         break;
-    default:
+    case Status::kOff:
+        state.paused = last.paused + (same_boot ? 0 : 1);
+        if (state.failures >= kMaxFailures && state.paused <= pause_after(state.failures)) {
+            state.status = Status::kOff;
+        } else {
+            state.paused = 0;
+        }
+        break;
+    case Status::kNew:
+    case Status::kUnsupported:
         break;
     }
-    return {allowed && failures < kMaxFailures ? Status::kStarting : Status::kOff, failures, boot, uptime};
+    if (failed) {
+        ++state.failures;
+        state.status = Status::kOff;
+    }
+    return state;
 }
 
 bool is_active(const State &state, std::string_view boot) {
     return !boot.empty() && state.boot == boot &&
-           (state.status == Status::kStarting || state.status == Status::kOn);
+           (state.status == Status::kStarting || state.status == Status::kBooted ||
+            state.status == Status::kOn);
 }
 
 void supervise(int client_fd, int pid, const char *state_path, const Device &device) {
-    State state = next(load(state_path), device.boot, device.uptime());
+    const State last = load(state_path);
+    State state = next(last, device.boot, device.uptime(),
+                       last.boot == device.boot && device.crashed(last.pid));
+    state.pid = pid;
     // Without a record nobody would notice a failure.
     const bool allowed = store(state_path, state) && state.status == Status::kStarting;
     write_byte(client_fd, allowed ? 'y' : 'n');
@@ -143,19 +180,34 @@ void supervise(int client_fd, int pid, const char *state_path, const Device &dev
         return;
     }
     for (long in_use_since = -1; kill(pid, 0) == 0;) {
-        if (device.in_use()) {
+        if (state.status == Status::kStarting && device.booted()) {
+            state.status = Status::kBooted;
+            store(state_path, state);
+        }
+        if (state.status == Status::kBooted) {
+            // system_server ends with every regular restart of the device.
+            if (device.shutting_down()) return;
             const long now = device.uptime();
-            if (in_use_since < 0) in_use_since = now;
-            // A restart by the user is not a failure.
-            const bool restart = device.shutting_down();
-            if (restart || now - in_use_since >= device.confirm_after) {
-                state.status = restart ? Status::kNew : Status::kOn;
+            if (in_use_since < 0 && device.in_use()) in_use_since = now;
+            if (in_use_since >= 0 && now - in_use_since >= device.confirm_after) {
+                state.status = Status::kOn;
                 store(state_path, state);
                 return;
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(device.poll_ms));
     }
+}
+
+bool reports_crash(std::string_view line, int pid) {
+    const std::string number = std::to_string(pid);
+    const auto contains = [&](const std::string &text) { return line.find(text) != line.npos; };
+    // Written by the process itself; the tag is followed by its ID.
+    if (contains("FATAL EXCEPTION IN SYSTEM PROCESS") || contains("WATCHDOG KILLING SYSTEM PROCESS")) {
+        return contains("(" + number + "): ") || contains(" " + number + "): ");
+    }
+    // Written by the dumper of native crashes.
+    return contains(">>> system_server <<<") && contains("pid: " + number + ",");
 }
 
 bool request_start(int companion_fd) {
