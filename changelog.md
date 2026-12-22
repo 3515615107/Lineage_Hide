@@ -5,7 +5,7 @@
 >
 > 历史条目保留当时的命名（`service.sh` 后续更名为 `boot-completed.sh`，`module/` 迁移为 `modules/`）。
 
-## Unreleased / 未发布
+## 4.0
 
 ### English
 
@@ -15,6 +15,7 @@
 - Expanded the WebUI with bottom navigation (Overview, Config, Logs, Theme), overview/install status including Zygisk Hidden channels, a scrollable three-row exclusion list with immediate save, SUSFS circular save buttons calling `boot-completed.sh --susfs-only`, boot-rule checks, live logs and complete Material theme controls; the WebUI follows the system language (Chinese locales use Chinese, all non-Chinese locales use English).
 - Replaced Python helpers with dual-ABI C++ `rename_symbol` / `patch_osversion`; stagefright patches are staged in a temporary directory and deployed only on success, failed entries keep the SUSFS path-loop fallback, successful copies remove stale SUSFS path entries, and `post-mount.sh` registers APEX copies only when the detector symbol is absent.
 - ServiceManager filtering is limited to `lineage` (case-insensitive substring) plus exact `profile`; Zygisk hooks, `pm`/`service` wrappers and the kernel procfs patch now use case-insensitive equal-length `_______` underscore masking instead of `unknown`/`Unknown`/`UNKNOWN`.
+- Added an optional `build_hardware` override in `config.json` that replaces `android.os.Build.HARDWARE` in injected app processes; it can be set from the WebUI Config tab and takes effect after restarting the target app.
 - Normalized all shell scripts to POSIX `sh` with shared helpers and data-driven checks, updated stale doc/wiki/comment references, and CI packaging now invokes `sh scripts/package.sh`.
 
 ### 中文
@@ -25,6 +26,7 @@
 - WebUI 扩展为底部导航（概览、配置、日志、主题）：概览显示系统信息、安装/实现状态与 Zygisk Hidden 通道；配置页提供约三行可滚动的三方应用排除列表（勾选即存）、SUSFS 卡片圆形保存按钮（调用 `boot-completed.sh --susfs-only` 立即重新注册）；日志页自动复查开机规则并实时显示 logcat；主题页提供完整的 Material 主题调整；WebUI 跟随系统语言，中文环境显示中文、非中文环境统一显示英文。
 - 用双 ABI 的 C++ `rename_symbol` / `patch_osversion` 取代 Python 辅助脚本；stagefright 改写先落入临时目录，仅成功且非空的结果移入模块目录并移除旧 SUSFS 路径条目，失败保留 path-loop 回退；`post-mount.sh` 仅在目标符号已不存在时注册 APEX VFS 规则。
 - ServiceManager 过滤仅保留 `lineage`（大小写不敏感子串）及精确 `profile`；Zygisk 钩子、`pm`/`service` wrapper 与内核 procfs 补丁统一改为大小写不敏感的等长 `_______` 下划线占位，不再使用 `unknown`/`Unknown`/`UNKNOWN`。
+- 新增 `config.json` 可选的 `build_hardware` 覆盖项：对被注入的应用进程替换 `android.os.Build.HARDWARE`；可在 WebUI 配置页设置，重启目标应用后生效。
 - 所有 shell 脚本按 POSIX `sh` 风格整理，使用公共函数与数据驱动检查；同步清理文档/wiki/注释中的过时描述，CI 改为 `sh scripts/package.sh`。
 
 ## 3.2

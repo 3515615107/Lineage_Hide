@@ -356,6 +356,11 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--md-primary) 20%, transparent);
   }
 
+  input[type="text"].wide {
+    width: 100%;
+    flex: none;
+  }
+
   input[type="checkbox"].check {
     appearance: none;
     -webkit-appearance: none;
@@ -1060,6 +1065,12 @@
       </div>
 
       <div class="card">
+        <h2>Build.HARDWARE 伪装</h2>
+        <p class="hint">配置后，被注入的三方应用读取 Build.HARDWARE 时返回该值；留空表示保持原值，重启应用生效。</p>
+        <input id="build_hardware_input" class="wide" type="text" placeholder="例如 qcom" autocomplete="off" spellcheck="false" aria-label="Build.HARDWARE 值">
+      </div>
+
+      <div class="card">
         <div class="card-head">
           <h2>SUSFS 路径扫描</h2>
           <button id="susfs-apply-btn" class="icon-action-btn primary" title="保存立即注册" aria-label="保存立即注册">
@@ -1304,6 +1315,10 @@
     '正在读取 SUSFS 信息...': 'Reading SUSFS information...',
     '排除的三方应用': 'Excluded third-party apps',
     '排除注册钩子的应用，重启应用生效。': 'Exclude apps from hook registration; restart the app to apply.',
+    'Build.HARDWARE 伪装': 'Build.HARDWARE spoof',
+    '配置后，被注入的三方应用读取 Build.HARDWARE 时返回该值；留空表示保持原值，重启应用生效。': 'When set, injected third-party apps read this value for Build.HARDWARE; leave empty to keep the original value. Restart the app to apply.',
+    '例如 qcom': 'e.g. qcom',
+    'Build.HARDWARE 值': 'Build.HARDWARE value',
     'SUSFS 路径扫描': 'SUSFS path scan',
     '保存立即注册': 'Save & register now',
     '开机脚本会读取这些配置并按文件名通配符扫描注册 sus_path_loop。': 'The boot script reads these lists and registers matching paths with sus_path_loop.',
@@ -1405,6 +1420,7 @@
     config: {
       system_packages: [],
       exclude_packages: [],
+      build_hardware: '',
       susfs_find_roots: [],
       susfs_find_patterns: [],
       susfs_hide_paths: []
@@ -2088,7 +2104,7 @@
         if (checked) state.excludeSelected.add(pkg);
         else state.excludeSelected.delete(pkg);
         updateCount('exclude_packages');
-        scheduleExcludeSave();
+        scheduleConfigSave();
       },
       emptyText
     );
@@ -2115,6 +2131,9 @@
     const excluded = normalizeArray(state.config.exclude_packages);
     state.excludeSelected = new Set(excluded);
     renderExcludeList();
+    $('build_hardware_input').value = typeof state.config.build_hardware === 'string'
+      ? state.config.build_hardware
+      : '';
     for (const key of EDITABLE_KEYS) {
       setTextarea(key, normalizeArray(state.config[key]));
     }
@@ -2123,6 +2142,7 @@
   function collectConfig() {
     const next = Object.assign({}, state.config);
     next.exclude_packages = Array.from(state.excludeSelected).sort();
+    next.build_hardware = $('build_hardware_input').value.trim();
     next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
     next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
     next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
@@ -2170,7 +2190,7 @@
     return task;
   }
 
-  function scheduleExcludeSave() {
+  function scheduleConfigSave() {
     if (immediateSaveTimer) clearTimeout(immediateSaveTimer);
     immediateSaveTimer = setTimeout(() => {
       immediateSaveTimer = 0;
@@ -3219,6 +3239,7 @@ kv zygisk_loaded "$loaded"
     for (const key of EDITABLE_KEYS) {
       $(key).addEventListener('input', () => updateCount(key));
     }
+    $('build_hardware_input').addEventListener('input', scheduleConfigSave);
 
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));

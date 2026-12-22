@@ -26,6 +26,8 @@ class JsonParser {
                     if (!parse_string_array(config.system_packages)) return false;
                 } else if (key == "exclude_packages") {
                     if (!parse_string_array(config.exclude_packages)) return false;
+                } else if (key == "build_hardware") {
+                    if (!parse_string(config.build_hardware)) return false;
                 } else if (!skip_value(0)) {
                     return false;
                 }
@@ -233,6 +235,7 @@ class JsonParser {
 bool parse_module_config(const std::string &json, ModuleConfig &config) {
     config.system_packages.clear();
     config.exclude_packages.clear();
+    config.build_hardware.clear();
     JsonParser parser(json);
     return parser.parse(config);
 }

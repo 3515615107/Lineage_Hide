@@ -180,6 +180,7 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 | 系统 feature | 改写 `hasSystemFeature` 请求；`Parcel` 读取侧把 9 个 `org.lineageos.*` 名称（含 `org.lineageos.accessories`）替换为等长 `_` 占位串 |
 | 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 10 个 lineage Action 为 `_` |
 | 反射常量 | `AssetManager.LINEAGE_APK_PATH` 从 `getDeclaredField`/`getField`/`getDeclaredFields` 系列中移除（仅对 `AssetManager` 生效） |
+| `Build.HARDWARE` | 当 `config.json` 的 `build_hardware` 非空时，被注入的应用进程会把 `android.os.Build.HARDWARE` 覆盖为该值 |
 
 所有进程内通道都**常开**、只作用于被注入的应用进程、保持长度不变，且不写 Binder
 回复缓冲区。
@@ -196,6 +197,8 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 - `system_packages`：由 `customize.sh` 从 `pm list packages -s` 生成，并在每次
   开机时由 `boot-completed.sh` 自动刷新；列表中的包视为系统应用；
 - `exclude_packages`：额外排除、不注入的三方应用包名；
+- `build_hardware`：可选的 `Build.HARDWARE` 覆盖值，作用于被注入的应用进程
+  （留空保持原值）；
 - `susfs_find_roots`、`susfs_find_patterns`、`susfs_hide_paths`：供
   `boot-completed.sh` 使用的 SUSFS 路径扫描与隐藏配置。
 
@@ -208,9 +211,9 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 - **概览**：系统信息、安装结果与运行时实现状态、5 个 Zygisk Hidden 通道以及
   SUSFS 信息；
 - **配置**：以约三行高度可滚动的列表勾选排除注册钩子的三方应用，勾选后立即
-  保存 `exclude_packages`（重启目标应用生效）；下方编辑 SUSFS 路径扫描根目录、
-  通配符与隐藏路径，两张卡片右上角的圆形保存按钮会保存配置并立即调用
-  `boot-completed.sh --susfs-only` 重新注册隐藏；
+  保存 `exclude_packages`（重启目标应用生效）；提供 `Build.HARDWARE` 覆盖输入框；
+  下方编辑 SUSFS 路径扫描根目录、通配符与隐藏路径，两张卡片右上角的圆形保存
+  按钮会保存配置并立即调用 `boot-completed.sh --susfs-only` 重新注册隐藏；
 - **日志**：自动复查 `boot-completed.sh` 开机规则并显示逐项结果，同时实时累积
   显示 `lineage_hide` logcat 日志；
 - **主题**：完整的 Material 主题调整（跟随系统/浅色/深色、系统 Monet/自定义
@@ -410,7 +413,9 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
     App Zygote `NETLINK_SELINUX` socket 的 `security.selinux` setxattr 探测
     `u:r:adbroot:s0`、`u:r:su:s0`、`u:r:magisk:s0`、`u:r:ksu:s0` 等被拦截
     上下文均返回 `EINVAL`；root/shell 进程不受影响；
-15. **抖音**：抖音可正常启动并通过环境检测（见上方演示截图）。
+15. **抖音**：抖音可正常启动并通过环境检测（见上方演示截图）；
+16. **Build.HARDWARE**：当 `config.json` 的 `build_hardware` 非空时，重启后的
+    三方应用读取 `android.os.Build.HARDWARE` 返回配置值；留空保持原值。
 
 ## 设计约束与经验
 
@@ -460,7 +465,7 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
 ```
 modules/                     Magisk/KernelSU 模块源码
   module.prop                模块标识（id=lineage_hide）
-  config.json                安装器/开机脚本/WebUI 管理的配置（系统包、排除包、SUSFS 数组）
+  config.json                安装器/开机脚本/WebUI 管理的配置（包列表、build_hardware、SUSFS 数组）
   webroot/index.html         模块 WebUI（概览/配置/日志/主题标签页）
   build.gradle.kts           Gradle 构建；指向 zygisk/main/cpp
   customize.sh               安装脚本（校验、VFS 配置、wrapper、build.prop、暂存 stagefright、Tricky Store）
@@ -478,7 +483,8 @@ modules/                     Magisk/KernelSU 模块源码
     AndroidManifest.xml      Gradle 模块使用的 manifest
     cpp/                     Zygisk native 代码
       entry.cpp              注入判定（uid + config.json 包列表）与 specialization 入口
-      config.{h,cpp}         读取 system_packages/exclude_packages 的轻量 config.json 解析器
+      config.{h,cpp}         解析包列表与 build_hardware 的轻量 config.json 解析器
+      build_hook.{h,cpp}     对被注入应用覆盖 Build.HARDWARE 的可选钩子
       binder_hook.{h,cpp}    ServiceManager BinderProxy JNI 钩子与过滤
       service_filter.{h,cpp} 服务名匹配
       service_cache.{h,cpp}  sCache 清理

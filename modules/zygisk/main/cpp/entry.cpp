@@ -1,4 +1,5 @@
 #include "binder_hook.h"
+#include "build_hook.h"
 #include "config.h"
 #include "log.h"
 #include "reflection_filter.h"
@@ -178,6 +179,13 @@ public:
             install_field_hooks(env_, api_);
         } catch (...) {
             log_error("field hook setup failed; LINEAGE_APK_PATH stays visible");
+        }
+        if (!config.build_hardware.empty()) {
+            try {
+                apply_build_hardware_override(env_, config.build_hardware);
+            } catch (...) {
+                log_error("Build.HARDWARE override failed");
+            }
         }
         log_info("enabled uid=%d process=%s", args->uid, g_process_name.data());
         // Close the companion socket before returning from preAppSpecialize;

@@ -1,6 +1,7 @@
 {
   "system_packages": [],
   "exclude_packages": [],
+  "build_hardware": "",
   "susfs_find_roots": [
     "/data/resource-cache",
     "/system",

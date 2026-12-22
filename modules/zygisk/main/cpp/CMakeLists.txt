@@ -4,6 +4,7 @@ project(lineage_hide)
 add_library(lineage_hide SHARED
     entry.cpp
     config.cpp
+    build_hook.cpp
     service_filter.cpp
     service_cache.cpp
     binder_hook.cpp

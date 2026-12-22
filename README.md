@@ -201,6 +201,7 @@ compatibility note above for the recommended Zygisk Next build.
 | System features | `hasSystemFeature` requests are rewritten and the Parcel read path returns equal-length `_` placeholders for the nine `org.lineageos.*` names (including `org.lineageos.accessories`) |
 | Protected broadcasts | the ten lineage protected actions are replaced with equal-length `_` in a private copy of outbound `IActivityManager` requests |
 | Reflection constant | `AssetManager.LINEAGE_APK_PATH` is removed from `getDeclaredField`, `getField` and the `getDeclaredFields` family (AssetManager only) |
+| `Build.HARDWARE` | when `build_hardware` is non-empty in `config.json`, injected app processes override `android.os.Build.HARDWARE` with that value |
 
 All in-process channels are always on, length-preserving, process-local and
 never write into Binder reply buffers.
@@ -219,6 +220,8 @@ root:
   refreshed automatically by `boot-completed.sh` on every boot; packages in
   this list are treated as system apps;
 - `exclude_packages`: additional third-party packages to skip injection;
+- `build_hardware`: optional `Build.HARDWARE` override for injected app
+  processes (empty keeps the original value);
 - `susfs_find_roots`, `susfs_find_patterns`, `susfs_hide_paths`: SUSFS path
   scanning and hiding configuration consumed by `boot-completed.sh`.
 
@@ -232,10 +235,11 @@ The module includes a WebUI (`webroot/index.html`) with four bottom tabs:
 - **Overview**: system information, installer/runtime results, the five Zygisk
   Hidden channels and SUSFS information;
 - **Config**: a scrollable three-row list of third-party apps whose checkboxes
-  immediately save `exclude_packages` (restart the target app to apply), plus
-  the SUSFS scan roots/patterns and hide-path editors.  Each SUSFS card has a
-  circular save button that writes the config and runs
-  `boot-completed.sh --susfs-only` to re-register hiding immediately;
+  immediately save `exclude_packages` (restart the target app to apply), a
+  `Build.HARDWARE` override field, plus the SUSFS scan roots/patterns and
+  hide-path editors.  Each SUSFS card has a circular save button that writes
+  the config and runs `boot-completed.sh --susfs-only` to re-register hiding
+  immediately;
 - **Logs**: automatic `boot-completed.sh` rule verification and a live,
   cumulative `lineage_hide` logcat view;
 - **Theme**: full Material theme controls (system/light/dark mode, system Monet
@@ -426,7 +430,8 @@ module updates from the repository's releases.
 12. **libstagefright symbols**: after successful patching, `/system/lib64/libstagefright.so`, `/system/lib/libstagefright.so` and the matching APEX copies no longer export `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the rest of the library keep working; if patching fails, the original library keeps its SUSFS path-loop fallback;
 13. **Tricky Store**: if installed, `classes.dex` no longer contains the `160000` fallback and Tag 705 `osVersion` reports `<Android release>0000` (the patcher keeps `classes.dex.orig`);
 14. **KSU privileged probes**: after enabling `selinux_hide`, app probes for blocked contexts such as `u:r:adbroot:s0`, `u:r:su:s0`, `u:r:magisk:s0`, and `u:r:ksu:s0` through `/sys/fs/selinux/context`, `/sys/fs/selinux/access`, setprocattr or the App Zygote `NETLINK_SELINUX` socket `security.selinux` setxattr path all return `EINVAL`; root/shell processes are unaffected;
-15. **Douyin**: Douyin launches normally and passes its environment checks (see the screenshots above).
+15. **Douyin**: Douyin launches normally and passes its environment checks (see the screenshots above);
+16. **Build.HARDWARE**: when `build_hardware` is set in `config.json`, a restarted third-party app reports the configured value for `android.os.Build.HARDWARE`; an empty value keeps the original.
 
 ## Design notes
 
@@ -486,7 +491,7 @@ module updates from the repository's releases.
 ```
 modules/                     Magisk/KernelSU module source
   module.prop                module identity (id=lineage_hide)
-  config.json                installer/boot/WebUI-managed settings (system/exclude packages, SUSFS arrays)
+  config.json                installer/boot/WebUI-managed settings (packages, build_hardware, SUSFS arrays)
   webroot/index.html         Module WebUI (overview/config/logs/theme tabs)
   build.gradle.kts           Gradle build; points to zygisk/main/cpp
   customize.sh               installer (checks, VFS setup, wrappers, build.prop, staged stagefright, Tricky Store)
@@ -504,7 +509,8 @@ modules/                     Magisk/KernelSU module source
     AndroidManifest.xml      manifest used by the Gradle module
     cpp/                     Zygisk native code
       entry.cpp              injection decision (uid + config.json package lists) and specialization entry
-      config.{h,cpp}         minimal config.json parser for system_packages/exclude_packages
+      config.{h,cpp}         minimal config.json parser for package lists and build_hardware
+      build_hook.{h,cpp}     optional Build.HARDWARE override for injected apps
       binder_hook.{h,cpp}    ServiceManager BinderProxy JNI hook and filtering
       service_filter.{h,cpp} service name matching
       service_cache.{h,cpp}  sCache cleanup

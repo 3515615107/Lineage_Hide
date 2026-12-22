@@ -4,8 +4,8 @@
 
 | Version / 版本 | Supported / 支持 |
 | --- | --- |
-| 3.2.x | ✅ |
-| < 3.2 | ❌ |
+| 4.0.x | ✅ |
+| < 4.0 | ❌ |
 
 Only the latest release receives security fixes. Older releases may contain
 known issues and should be upgraded before reporting a problem.
