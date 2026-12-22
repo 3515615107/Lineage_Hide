@@ -24,9 +24,9 @@ su -c 'logcat -s lineage_hide'
 
 ## Why is `libstagefright.so` still visible? / 为什么 `libstagefright.so` 仍然可见？
 
-Hiding the core media library breaks streaming playback and apps such as Termux:X11, so the module instead renames the detector symbol in place with the bundled C++ `rename_symbol` tool at install time; the library stays visible, and only failed patches fall back to SUSFS path-loop hiding.
+Hiding the core media library breaks streaming playback and apps such as Termux:X11, so the module instead renames the detector symbol in place with the bundled C++ `rename_symbol` tool at install time; the library always stays visible.
 
-隐藏核心媒体库会破坏流媒体播放和 Termux:X11 等应用，因此模块改为安装时由内置 C++ `rename_symbol` 工具原地等长重命名特征符号；库本身保持可见，只有改写失败时才回退到 SUSFS path-loop 隐藏。
+隐藏核心媒体库会破坏流媒体播放和 Termux:X11 等应用，因此模块改为安装时由内置 C++ `rename_symbol` 工具原地等长重命名特征符号；库本身始终保持可见。
 
 ## Why can a memory scan still find `lineage`? / 为什么内存扫描仍可能搜到 `lineage`？
 

@@ -5,6 +5,60 @@
 >
 > 历史条目保留当时的命名（`service.sh` 后续更名为 `boot-completed.sh`，`module/` 迁移为 `modules/`）。
 
+## Unreleased / 未发布
+
+### English
+
+- Fixed a crash of apps that read the service list through Binder, and `hasSystemFeature` still reporting some LineageOS features. Hidden entries are now removed instead of being replaced by placeholders.
+- Fixed apps with an App Zygote crashing while overlay or platform resource APKs are hidden (#3). The files that apps inherit from zygote are now replaced by randomly named copies, without a kernel patch.
+- Also hidden: ROM permissions, the `lineagesettings` provider and outdated `Build` fields.
+- The ROM's preinstalled apps, its signing certificate, its classes and its files are hidden from ordinary apps. The ROM's own apps and the launcher still see them; more apps can be allowed in the WebUI (`susfs_visible_packages`).
+- The packages, features and permissions of the ROM are now filtered in `system_server`, before the answer reaches the app. This covers native code, commands such as `cmd package` and apps with usage access, too. If `system_server` fails with the filter, its next start runs without it and the hook in the apps takes over.
+- The ROM's services are no longer on the lists of `service`, `cmd` and `dumpsys`. The replaced `pm` and `service` commands and the fixed list for the OnePlus 8T are gone.
+- An app can no longer switch the module off by naming an isolated process after a system app.
+- Apps that ask for a camera still find one: the system's app chooser stands in for a hidden app.
+- The LineageOS Updater finds updates again. The ROM's own apps now get the properties that are deleted for others.
+- After an OTA the patched `libstagefright.so` is no longer used; it could keep the new system from starting. Reinstall the module to patch the new library.
+- Fixed a property value with quotes being run as a command by root during boot.
+- SUSFS only exempts the ROM's own packages and the few that need their files, no longer every system app.
+- Deleting properties leaves no gap in areas of their own, and the property index does not name the ROM any more.
+- Files that 2.0 and 2.1 left in `/data/system` are removed at the next boot.
+- The kernel patch `selinux_hide_expand.sh` also denies the SELinux types of LineageOS.
+- `/data/storage_area` is part of Android 16 and is not hidden any more; an update removes it from `config.json`, together with other entries of 4.0 that stock builds have, too.
+- System apps are recognized by package instead of process name, so custom-named processes of Google Play services are no longer hooked.
+- NoMount is supported as an alternative to Hybrid Mount, and the WebUI shows its state.
+- The module package no longer contains the C++ sources of the Zygisk library.
+- The vendor fingerprint shipped with the ROM is kept; build id and incremental now match it.
+- `service call` no longer runs twice for root, and root sees the unmodified output.
+- `libstagefright.so` is never hidden, not even when patching fails or `config.json` lists it.
+- The installer no longer waits forever for a volume key. Removing the module restores the files it changed.
+
+### 中文
+
+- 修复通过 Binder 读取服务列表的应用崩溃，以及 `hasSystemFeature` 仍报告部分 LineageOS feature 的问题；隐藏的条目现在直接移除，不再使用占位串。
+- 修复隐藏 overlay 或平台资源 APK 时，使用 App Zygote 的应用崩溃的问题（#3）；应用从 zygote 继承的文件会换成随机名称的副本，无需内核补丁。
+- 新增隐藏 ROM 权限、`lineagesettings` 提供者，并更新过期的 `Build` 字段。
+- 对普通应用隐藏 ROM 自带应用、签名证书、类与文件；ROM 自带应用与桌面仍可正常访问，其他应用可在 WebUI 中放行（`susfs_visible_packages`）。
+- ROM 的软件包、feature 与权限现在由 `system_server` 在回复应用之前过滤，因此对 native 代码、`cmd package` 等命令以及拥有使用情况访问权限的应用同样有效。如果 `system_server` 在启用过滤时未能稳定运行，下一次启动会停用它，由应用内的钩子接管。
+- `service`、`cmd` 与 `dumpsys` 的服务列表中不再出现 ROM 服务；不再替换 `pm` 与 `service` 命令，也移除了 OnePlus 8T 的固定列表。
+- 应用不能再通过把隔离进程命名为系统应用来绕过模块。
+- 请求相机的应用仍能找到相机：由系统的应用选择器代替被隐藏的应用。
+- LineageOS 更新器可以重新检查更新；ROM 自带应用现在能读到对其他应用删除的属性。
+- OTA 之后不再使用旧的 `libstagefright.so` 改写副本，避免新系统无法启动；重新安装模块即可改写新的库。
+- 修复开机时含引号的属性值会被 root 当作命令执行的问题。
+- SUSFS 只放行 ROM 自带软件包与少数需要其文件的软件包，不再放行所有系统应用。
+- 删除独立区域中的属性不再留下空洞，属性索引中也不再出现 ROM 名称。
+- 2.0 与 2.1 遗留在 `/data/system` 中的文件会在下次开机时删除。
+- 内核补丁 `selinux_hide_expand.sh` 新增拒绝 LineageOS 自有的 SELinux 类型。
+- `/data/storage_area` 属于 Android 16 自身，不再隐藏；更新时会将其与 4.0 默认列出、但原厂系统同样具有的其他条目从 `config.json` 中移除。
+- 按包名而非进程名识别系统应用，不再注入 Google Play 服务的自定义名称进程。
+- 支持以 NoMount 代替 Hybrid Mount，WebUI 会显示其状态。
+- 模块包中不再包含 Zygisk 库的 C++ 源码。
+- 保留 ROM 自带的原厂指纹，build id 与 incremental 与其保持一致。
+- root 执行 `service call` 不再重复运行，并可看到未修改的输出。
+- 无论改写是否成功，也无论 `config.json` 是否列出，都不会隐藏 `libstagefright.so`。
+- 安装器不再无限等待音量键；卸载模块时恢复被修改的文件。
+
 ## 4.0
 
 ### English

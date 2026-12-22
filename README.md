@@ -36,16 +36,17 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 
 ## Installation
 
-1. Use **BakaSU** with **SUSFS** enabled and the **MetaModule** with Hybrid Mount
-   (`meta-hybrid_mount`) installed; the installer verifies SUSFS and Hybrid
-   Mount's VFS support before continuing; installer output is shown in a single
+1. Use **BakaSU** with **SUSFS** enabled and a metamodule that redirects paths
+   inside the kernel: Hybrid Mount (`meta-hybrid_mount`) or NoMount; the
+   installer verifies both before continuing; installer output is shown in a single
    language selected from system properties, and a localized Chinese or English
    `module.prop` description ending with an OTA reinstall reminder is written;
 2. Flash `Lineage_Hide.zip` in the BakaSU module manager and reboot.  The module
    requires **Android 15 (API 35) or newer**; the installer also checks the
-   kernel options `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` and
-   `CONFIG_KSU_SELINUX_HIDE_EXPAND=y` and offers volume-key shortcuts to the
-   patcher pages when a patch is missing;
+   kernel options `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` (informational) and
+   `CONFIG_KSU_SELINUX_HIDE_EXPAND=y`, and offers a volume-key shortcut to the
+   patcher page when the latter is missing.  Prompts are skipped after 30
+   seconds;
 3. A Zygisk implementation is required (Zygisk Next on BakaSU/KernelSU); apply
    the three settings in "Important Zygisk Next settings" below;
 4. Full hiding also needs the two kernel patches under `scripts/kernel_patch/`,
@@ -56,12 +57,12 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 
 ## Compatibility
 
-- **Requires BakaSU + SUSFS + MetaModule Hybrid Mount (VFS)**:
+- **Requires BakaSU + SUSFS + Hybrid Mount (VFS) or NoMount**:
   - the installer aborts when neither `/data/adb/ksu/bin/ksu_susfs` nor the
     SUSFS LKM marker exists;
-  - Hybrid Mount is required and must pass `hybrid-mount vfs-doctor`; the
-    installer configures the module's rule in
-    `/data/adb/hybrid-mount/config.toml` with `default_mode = "vfs"`;
+  - Hybrid Mount must pass `hybrid-mount vfs-doctor`; the installer
+    configures the module's rule in `/data/adb/hybrid-mount/config.toml` with
+    `default_mode = "vfs"`.  NoMount needs no configuration;
   - when integrating the kernel, choose BakaSU's **`main`** branch for maximum
     compatibility support;
 - Supports both **`arm64-v8a`** (64-bit ARM) and **`armeabi-v7a`** (32-bit ARM).
@@ -74,28 +75,35 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 - Requires **Android 15 (API 35) or newer**; theoretically supports LineageOS
   23.2 and newer; tested on OnePlus 8T with LineageOS 24 (Android 17);
 - **The installer edits system files and configures VFS**:
-  - it installs the `pm`/`service` wrappers under the module's `system/bin`
-    and snapshots the current `/system/bin/service` as `service.orig`;
   - it scans every `build.prop` under `/product`, `/system`, `/system_ext`,
     `/vendor` and `/odm` during installation: `userdebug` becomes `user`,
-    `ro.product.*.model` values are normalized, `*.build.fingerprint` values
-    are rebuilt as
-    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`
-    (using `getprop ro.product.device` for the device), `ro.build.description`
-    is rewritten in every `build.prop`, and `/vendor/build.prop` gets the
-    current security patch date;
-  - patches `libstagefright.so` into a temporary staging tree first; only a
+    `ro.product.*.model` values are normalized (except the stock value
+    `mainline`), `*.build.fingerprint` is set to the vendor's fingerprint
+    shipped with the ROM, `ro.build.description` is made to match it,
+    `ro.product.product.device` is set from `ro.lineage.device`, and
+    `ro.vendor.build.security_patch` gets the current security patch date.  Only
+    when the ROM ships no stock fingerprint is one generated as
+    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`.
+    The originals are kept in `/data/adb/lineage_hide/backup`.  Read-only files
+    stay as they are; the properties are corrected at boot in any case;
+  - it patches `libstagefright.so` into a temporary staging tree first; only a
     successful, non-empty `rename_symbol` output (without the detector symbol)
-    is moved into the module directory and registered by `post-mount.sh`
-    through Hybrid Mount VFS rules for APEX copies;
-  - the installer removes the patched libraries from `boot-completed.sh`'s
-    SUSFS path list so they stay visible; if patching fails it keeps the SUSFS
-    path-loop fallback for that library;
+    is moved into the module directory.  `post-mount.sh` registers the APEX
+    copies as VFS rules.  The library is never hidden, even if patching fails.
+    After an OTA the copies no longer match the system, so `post-fs-data.sh`
+    removes them; reinstall the module to patch the new library;
   - if `/data/adb/modules/tricky_store/classes.dex` exists, the installer
     patches TEESimulator-RS's Tag 705 `osVersion` fallback to
-    `<Android release>0000` in place with the bundled C++ `patch_osversion`
-    helper (`classes.dex.orig` is kept as backup);
-  - it disables `org.lineageos.jelly`;
+    `<Android release>0000` with the bundled C++ `patch_osversion` helper and
+    keeps `classes.dex.orig` as a backup;
+  - it disables `org.lineageos.jelly` and writes the installed system packages
+    to `config.json` in the module directory;
+  - removing the module restores the changed files, unless an update replaced
+    them in the meantime, and enables the browser again;
+- **SUSFS has a single UID filter for all modules**, and this module replaces it
+  on every boot.  Add packages that another module exempts in the WebUI
+  (`susfs_visible_packages` in `config.json`).  If another module sets the
+  filter later, the ROM's own apps lose access to their files;
 - If the module mount or `/system/bin/service` / `/system/bin/pm` path is still
   exposed after installing the module, install the MetaModule:
   <https://kernelsu.org/guide/metamodule.html>;
@@ -106,6 +114,20 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
   <https://t.me/c/2022002916/124739> — the newer Zygisk injection
   implementation has a spin issue when injecting 360-hardened apps; also apply
   "Important Zygisk Next settings" below.
+
+## Recovery
+
+If the device does not start or an app misbehaves after an installation:
+
+- Press Volume Down more than three times after the first boot screen.
+  KernelSU then starts in safe mode, with all modules disabled.
+- With a root shell, for example over adb, run
+  `ksud module disable lineage_hide` and reboot.
+- The **Logs** tab of the WebUI, or `logcat -d -s lineage_hide` as root, shows what
+  the boot scripts skipped and why.
+
+Nothing on the system partitions keeps the device from starting without the
+module.  Uninstalling it restores the files it changed.
 
 ## Demo
 
@@ -171,9 +193,10 @@ for it:
 - it also hides the module's own `zygisk/arm64-v8a.so`,
   `zygisk/armeabi-v7a.so` and the Zygisk library from application
   `/proc/self/maps`;
-- `/proc/<pid>/fd/*` readlink targets inherited from zygote need the kernel
-  patch from `scripts/kernel_patch/add_sus_lineage_hide.sh`; SUSFS alone does
-  not rewrite them.
+- `/proc/<pid>/fd/*` readlink targets inherited from zygote are replaced by the
+  Zygisk part, see "Inherited descriptors" below.  The kernel patch from
+  `scripts/kernel_patch/add_sus_lineage_hide.sh` additionally covers `maps` and
+  processes the module does not run in; SUSFS alone does not rewrite them.
 
 ## Important Zygisk Next settings (otherwise some apps crash)
 
@@ -196,50 +219,144 @@ compatibility note above for the recommended Zygisk Next build.
 
 | Channel | Mechanism |
 | --- | --- |
-| ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are filtered in the Parcel layer, direct app lookups are rewritten in a private request copy. Keyword: `lineage`, plus the exact name `profile` |
+| ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are replaced by a filtered copy, direct app lookups are rewritten in a private request copy. Keywords: `lineage`, `crdroid`, `aospa`, `pixelexperience`, `omnirom`, `protonaosp`, plus the exact name `profile` |
 | Resource package | AssetManager name/ID lookups treat `lineageos.platform` (resource package id `0x3f`) as absent |
-| System features | `hasSystemFeature` requests are rewritten and the Parcel read path returns equal-length `_` placeholders for the nine `org.lineageos.*` names (including `org.lineageos.accessories`) |
-| Protected broadcasts | the ten lineage protected actions are replaced with equal-length `_` in a private copy of outbound `IActivityManager` requests |
+| System features | `hasSystemFeature` requests are rewritten and every `org.lineageos.*` entry is removed from the feature list |
+| Installed packages | the ROM's packages are missing from the replies of PackageManager, LauncherApps, AppWidget, input method, spell checker, accessibility, device idle, backup, usage statistics and WebView services. Requests that name one, also to start or bind a component, are rewritten, so the server answers as for an unknown package. Overlay paths, ROM permissions and components that the ROM added are removed from the packages that stay visible. If only a hidden app handles an intent, for example the camera, the system's app chooser takes its place, so the intent still works |
+| Signing certificate | certificates with a ROM as their subject are replaced by a well-formed one of the device manufacturer with another key and digest |
+| Framework resources and classes | strings and asset paths that name the ROM's apps, `android.adbroot.*`, and the ROM's jar in `SYSTEMSERVERCLASSPATH` |
+| Files | SUSFS hides them from ordinary apps; files that stock builds have, too, are redirected to a neutral copy of the same size |
+| Native code and commands | `system_server` applies the same rules to its answers (packages, features, permissions, `cmd package`, `cmd settings`), so native code gets no other answer than Java code |
+| Lists of services | the ROM's services are not on the lists of `service`, `cmd` and `dumpsys`; they still work |
+| Property index | `/dev/__properties__/property_info` no longer lists `ro.lineage.*` and `custom_version_prop` |
+| Permissions and settings provider | `getPermissionInfo` for ROM permissions, and `resolveContentProvider`/`getContentProvider` for `lineagesettings`, behave as on a device without them |
+| Inherited descriptors | ROM-named APKs that zygote keeps open are replaced by copies with a random name |
+| `android.os.Build` | fields that zygote cached before the properties were corrected are updated |
+| Protected broadcasts | the ten lineage protected actions are replaced in a private copy of outbound `IActivityManager` requests |
 | Reflection constant | `AssetManager.LINEAGE_APK_PATH` is removed from `getDeclaredField`, `getField` and the `getDeclaredFields` family (AssetManager only) |
 | `Build.HARDWARE` | when `build_hardware` is non-empty in `config.json`, injected app processes override `android.os.Build.HARDWARE` with that value |
 
-All in-process channels are always on, length-preserving, process-local and
-never write into Binder reply buffers.
+All in-process channels are process-local and never write into Binder reply
+buffers.  Replaced request names keep their length.  While `system_server`
+filters, apps leave its answers alone, so nothing is filtered twice.
+
+The packages are determined at boot and stored in `hidden_packages.txt` in the
+module directory.  Only system packages can be on that list, so no app that a
+user installed is hidden because of its name.  The output of `cmd package` is
+text: it lists such an app, but drops other lines that mention a package starting
+with `org.lineageos.`.
+
+### The filter in system_server
+
+The hook in an app's process only covers the framework's Java classes; native
+code can ask `system_server` without them.  The Zygisk part therefore also runs
+in `system_server`: when a service such as `package` is registered at Android's
+service manager, a wrapper takes its place.  It passes the calls of the system,
+of root and of the ROM's own apps on unchanged, and applies the same rules as
+the hook to those of all other apps.
+
+Code in `system_server`, Android's own and that of modules such as HMA-OSS, relies
+on the class of a service, so it must never get a wrapper.  Service and wrapper
+are therefore exchanged where a Binder object leaves or enters the process.  This
+takes four JNI methods of the framework: those that write and read a Binder
+object, the one for outgoing Binder calls, which registers services, and that of
+`ServiceManager.waitForService()`.  No method of a service is hooked.
+
+A mistake there could keep the device from starting.  The root companion of the
+module therefore writes `starting` to `system_filter` in the module directory
+before `system_server` gets the filter, and `on` once the device has been
+unlocked and in use for three minutes.  If it finds `starting` on the next start,
+that one runs without the filter (`off 1`), and the hook in the apps filters what
+it can, as in earlier versions.  The start after that tries again.  A confirmed
+`system_server` that dies within a day, in the same boot, counts as a failure,
+too; restarting an unlocked device does not.  After two failures without a stable
+run in between (`off 2`) the filter stays off until the module is installed again.
+The WebUI shows the state.
+
+### What remains visible
+
+- Native code can ask the service manager for debug information, which lists all
+  services, and can look up `profile`, a service that LineageOS allows every app
+  to use.  While `system_server` runs without its filter, native code and `cmd`
+  see the packages as well.
+- An app that the user lets read notifications or the screen sees what the ROM's
+  apps show there.  On some older releases of Android, an app with usage access
+  finds the ROM's apps among the usage events.
+- The APKs of AOSP components are signed by the ROM.  They must stay readable, so
+  an app that parses `framework-res.apk` or `framework.jar` itself still finds
+  the certificate or ROM-only strings.  The same goes for `libandroidfw.so`,
+  `libandroid_runtime.so` and `linker64`, which every process has in memory; a
+  file that differs from memory would be easier to notice than the string.
+- `sys.lineage_settings_*_version` exists again once a LineageOS setting has been
+  changed after the boot.  Deleting it again would leave the ROM's apps with
+  outdated settings.  The gap that a deleted property leaves in an area shared
+  with others stays, because closing it would move properties that are in use.
+- Native code can look up ROM classes with `FindClass`.
+- `queryIntentActivities` returns the system's app chooser when only a hidden app
+  can take a picture or record a sound.  Without it, apps would find no camera;
+  a stock device names a camera app instead.  Installing another camera app
+  avoids it.
+- An app can see that a descriptor it inherited, named like the idmap of an
+  overlay, holds an APK.
+- SELinux types such as `adbroot` can be queried from an App Zygote.  Only the
+  [kernel patch](#kernelsu-selinux_hide-hardening) can deny them.
+- AOSP apps that a stock Pixel does not have, and the absence of Google's own.
 
 ## Injection scope and configuration
 
 The module injects a process when:
 
 1. its uid is an application uid (`>= 10000`), and
-2. its package is not a system package or excluded by `config.json`.
+2. its package is neither a system package, nor the current launcher, nor
+   excluded in `config.json`.
+
+The package is taken from the app's data directory; a process name is chosen by
+the app and proves nothing.  Isolated processes and App Zygotes have no data
+directory and always count as ordinary apps.
 
 System packages and user exclusions are stored in `config.json` in the module
 root:
 
-- `system_packages`: generated by `customize.sh` from `pm list packages -s` and
-  refreshed automatically by `boot-completed.sh` on every boot; packages in
-  this list are treated as system apps;
-- `exclude_packages`: additional third-party packages to skip injection;
+- `system_packages`: generated by `customize.sh` from `pm list packages -s` plus
+  the current launcher, and refreshed automatically by `boot-completed.sh` on
+  every boot; packages in this list are treated as system apps;
+- `exclude_packages`: additional third-party packages to skip injection.  They
+  see the ROM, but not the files that SUSFS hides.  `system_server` reads the
+  list when it starts, so a change needs a reboot;
 - `build_hardware`: optional `Build.HARDWARE` override for injected app
   processes (empty keeps the original value);
-- `susfs_find_roots`, `susfs_find_patterns`, `susfs_hide_paths`: SUSFS path
-  scanning and hiding configuration consumed by `boot-completed.sh`.
+- `susfs_find_roots`, `susfs_find_patterns`, `susfs_hide_paths`: paths to hide in
+  addition to those that `boot-completed.sh` detects on its own.
+  `libstagefright.so` is ignored here, because hiding it breaks apps;
+- `susfs_visible_packages`: apps from which SUSFS hides nothing, for example a
+  backup tool.  They also see root traces that other modules hide.
 
 If `config.json` is missing or invalid, or `system_packages` is empty, a small
 hardcoded fallback protects SystemUI, Settings, the permission controller, core
 providers, core services and `org.lineageos.*` apps.
 `FORCE_DENYLIST_UNMOUNT` is always requested.
 
+The SUSFS filter is shorter, because an exempt package sees everything that any
+module hides: the ROM's own packages, those that load one of its overlays, the
+launcher, a few that show the icons of other apps (SystemUI, permission
+controller, share sheet, package installer, Files) and the packages in
+`susfs_visible_packages`.  Google Play services, the Google services framework and
+the Play Store are never exempt; they check the integrity of the device.
+
+The ROM's own apps are injected for one purpose: `SystemProperties.get()`
+returns the values that `boot-completed.sh` deletes for everybody else.  Without
+them the LineageOS Updater asks its server for a device without a name.
+
 The module includes a WebUI (`webroot/index.html`) with four bottom tabs:
 
 - **Overview**: system information, installer/runtime results, the five Zygisk
   Hidden channels and SUSFS information;
 - **Config**: a scrollable three-row list of third-party apps whose checkboxes
-  immediately save `exclude_packages` (restart the target app to apply), a
-  `Build.HARDWARE` override field, plus the SUSFS scan roots/patterns and
-  hide-path editors.  Each SUSFS card has a circular save button that writes
-  the config and runs `boot-completed.sh --susfs-only` to re-register hiding
-  immediately;
+  immediately save `exclude_packages` (reboot to apply), a
+  `Build.HARDWARE` override field, plus editors for the SUSFS scan
+  roots/patterns, hidden paths and exempt apps.  Each SUSFS card has a circular
+  save button that writes the config and runs `boot-completed.sh --susfs-only`
+  to re-register hiding immediately;
 - **Logs**: automatic `boot-completed.sh` rule verification and a live,
   cumulative `lineage_hide` logcat view;
 - **Theme**: full Material theme controls (system/light/dark mode, system Monet
@@ -253,51 +370,78 @@ installed into the module directory for `boot-completed.sh` and WebUI support.
 ## Installation and boot integration
 
 Installation (`customize.sh`) performs the persistent work: it verifies
-SUSFS/Hybrid Mount VFS and the kernel config options, checks for module updates,
-unloads old mount rules, extracts the wrappers/tools/Zygisk libraries,
-snapshots `/system/bin/service` as `service.orig`, patches
-`libstagefright.so`, sets the module's Hybrid Mount rule to `vfs`, updates the
-`build.prop` files under `/product`, `/system`, `/system_ext`, `/vendor` and
-`/odm`, optionally patches Tricky Store's `classes.dex`, installs
-`config.json` / WebUI assets and the runtime `jq` binary, and disables
-`org.lineageos.jelly`.  At boot, `boot-completed.sh` refreshes
-`system_packages` from `pm list packages -s` and handles the runtime state:
+SUSFS, the VFS backend and the kernel config options, checks for module updates,
+unloads old mount rules, extracts the scripts/tools/Zygisk libraries, merges the
+previous `config.json`, patches `libstagefright.so`,
+sets the module's Hybrid Mount rule to `vfs`, creates the descriptor aliases,
+updates the `build.prop` files under `/product`, `/system`, `/system_ext`,
+`/vendor` and `/odm`, optionally patches Tricky Store's `classes.dex`, installs
+the WebUI and the runtime `jq` binary, and disables `org.lineageos.jelly`.
+`post-fs-data.sh` checks the aliases and the patched
+libraries against the installed ROM before anything is mounted, and lists the
+apps that get unfiltered answers from `system_server`.  `boot-completed.sh` refreshes `system_packages` and handles the runtime
+state; its property part is in `properties.sh`:
 
-1. overrides `pm`: the module ships `system/bin/pm`, which forwards calls to
-   `cmd package` and, for application processes (uid >= 10000), rewrites
-   `lineage` (case-insensitive) to equal-length `_______` underscores in the
-   output;
-2. overrides `service`: the module ships `system/bin/service`.  On a OnePlus
-   8T (`ro.product.model=KB2000`) an application's `service list` call receives
-   a fixed 392-entry list; other calls delegate to the original service binary
-   (`service.orig`) and apply the same length-preserving rewrite to
-   `_______` underscores.  On every other device all application calls are
-   proxied and rewritten;
-3. waits for CE storage (`sys.user.0.ce_available`) and synchronizes the
-   runtime property spoofing: `ro.boot.flash.locked=1`,
-   `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`,
-   `ro.boot.vbmeta.avb_version=1.4`, `ro.boot.vbmeta.hash_alg=sha256`,
-   `ro.boot.vbmeta.size=4096`, `ro.debuggable=0`, `ro.force.debuggable=0`,
-   `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`,
-   `ro.build.tags=release-keys`, `ro.config.ringtone=unknown`, clears
-   `init.svc.adb_root` (sets it empty), and rewrites `ro.bootmode` containing
-   `recovery` to `unknown`;
-4. deletes runtime system properties whose name contains `lineage`/`Lineage`
-   and removes `lineage`/`lineage_` fragments from property values;
-5. enables the SUSFS registrations by walking `/data/resource-cache`,
-   `/system`, `/system_ext`, `/vendor` and `/product` for `*lineage*` and
-   `*gapps*` entries and registering them with `ksu_susfs add_sus_path_loop`
-   (`add_sus_map` for regular files), then registers `addon.d`, the LineageOS
-   update directory, SELinux policy files, `sqlite3`, `/data/storage_area`,
-   `/data/ssh`, the module's native libraries, the Zygisk libraries and the
-   module's `libstagefright.so` paths that were not patched; the LKM fallback
-   writes to `/proc/susfs_path` and `/proc/susfs_map`.  `/system/lib64`,
-   `/system/lib` and the matching APEX `libstagefright.so` copies are removed
-   from this list by the installer when their symbol patch succeeds, because
-   hiding the core media library breaks streaming media and can make apps such
-   as Termux:X11 unusable; they stay visible and are patched instead;
+1. waits for CE storage (`sys.user.0.ce_available`) and refreshes the package
+   lists;
+2. spoofs bootloader/verified-boot state: `ro.boot.flash.locked=1`,
+   `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`;
+   `ro.boot.vbmeta.{avb_version,hash_alg,size}` are filled in only when missing.
+   `ro.debuggable`, `ro.force.debuggable`, `ro.secure`, `ro.adb.secure`,
+   `ro.build.type`, `ro.build.tags`, a recovery `ro.bootmode` and
+   `ro.config.ringtone` are corrected if they exist, and `init.svc.adb_root` is
+   deleted.  `ro.rom.version`, `ro.build.version.ota` and
+   `ro.build.ota.versionname` are added on OnePlus, OPPO and realme only;
+3. replaces `userdebug`, `test-keys` and `dev-keys` in the remaining values, sets
+   `ro.product.*.model`, every `*.build.fingerprint`,
+   `ro.build.description`, `ro.product.product.device` and
+   `ro.vendor.build.security_patch`, makes the
+   build id and incremental agree with the fingerprint, and deletes properties
+   whose name contains `lineage`/`Lineage` or scrubs the value.  A property that
+   already has the right value is not written.  A deletion
+   leaves a gap, so an area without other properties is rebuilt.  The names are
+   replaced in the property index;
+4. logs whether `system_server` runs without its filter, and registers the ROM's
+   services of other processes again without a dump priority, which takes them
+   off the lists of `service list`, `cmd -l` and `dumpsys -l`;
+5. sets the SUSFS UID filter to the packages described above and hides, for
+   everyone else, the directories of the ROM's packages, everything below the
+   system partitions and `/data/resource-cache` that is named after the ROM, the
+   matches and paths of `config.json` (by default `addon.d`, the LineageOS update
+   directory, `/data/adbroot`, `sqlite3` and `/data/ssh`), and
+   configuration files that only a ROM has, as well as licence notices, update
+   scripts and compiled system code that mention it and that no app opens.
+   Files that a stock build has, too, are redirected (`add_open_redirect`) to a
+   copy with neutral contents.  The module's native libraries and the Zygisk
+   libraries are hidden from memory maps; the LKM fallback writes to `/proc/susfs_path` and
+   `/proc/susfs_map`.  Without a UID filter the package directories stay
+   visible, because the ROM's own apps would break.  Files that zygote holds
+   open are hidden only when a running process proves that the aliases are in
+   use.  `libstagefright.so` is never hidden: system libraries link against it,
+   and hiding it breaks streaming media and keeps `app_process`, and with it
+   Termux:X11, from starting;
 6. `post-mount.sh` registers every patched file under the module's `apex/`
-   tree with `/data/adb/metamodule/hybrid-mount vfs rule add`.
+   tree with Hybrid Mount (`vfs rule add`) or NoMount (`nm rule add`).
+
+`uninstall.sh` reverts the persistent changes when the module is removed.
+
+### Inherited descriptors
+
+Zygote keeps overlay APKs such as `/vendor/overlay/LineageSdkOverlay*.apk` and
+`/system/framework/org.lineageos.platform-res.apk` open, and every app inherits
+them.  Hiding only their paths has two problems: `readlink` on `/proc/self/fd`
+still prints the name, and an App Zygote aborts because it has to reopen every
+inherited file by path.
+
+The installer therefore copies these files to `/data/resource-cache` under a
+random name, and `fd_aliases` in the module directory maps the originals to the
+copies.  While a process specializes, the module opens the copy and places it on
+the same descriptor number with `dup3()`.  Content, offset and ownership of the
+number stay the same.
+
+Any app can test whether a path in `/data/resource-cache` exists, so no copy has
+a name that another device would have.  `/data/adb/lineage_hide/copies` records
+them; `post-fs-data.sh` and `uninstall.sh` remove those no longer in use.
 
 When SUSFS is provided as a kernel module (LKM), path/map registration uses
 `/proc/susfs_path` and `/proc/susfs_map`.
@@ -309,9 +453,9 @@ When SUSFS is provided as a kernel module (LKM), path/map registration uses
 > and lineage property cleanup listed above, while `build.prop` model,
 > fingerprint and security-patch fixes require the installation-time rewrite.
 
-The `pm` and `service` wrappers only rewrite output for application processes
-(uid >= 10000); root/shell still sees the original output.  The boot steps are
-written to be repeatable; the installer is also safe to run again.  Unlike the
+The filter in `system_server` only concerns application processes (uid >= 10000,
+also in other user profiles); root and shell get the original answers.  The lists
+of services are the same for everybody.  The boot steps are written to be repeatable; the installer is also safe to run again.  Unlike the
 in-process hooks, the property rewrites and SUSFS registrations are global.
 
 ## Kernel-side path hiding
@@ -364,7 +508,8 @@ to `kernel/feature/selinux_hide/selinux_hide_auto.c` so the fallbacks return
 Blocked contexts cover `ksu`/`ksu_file`, `magisk`/`magisk_file`,
 `lsposed_file`, `droidspacesd`, `msd_app`/`msd_daemon`,
 `xposed_data`/`xposed_file`, `adbroot`, `zygisk_file`, `yukizygisk_file` and
-`kp`.  These probes are used by environment detectors to confirm
+`kp`, and every type whose name contains `lineage`, `livedisplay` or `adbroot`,
+as well as `custom_version_prop`.  These probes are used by environment detectors to confirm
 privileged domains (`su`, `adbroot`, root-hiding frameworks) behind the
 sanitized policy; refusing them keeps the answer negative no matter which
 policy the kernel really runs.  Root and shell processes are not affected.
@@ -417,32 +562,38 @@ module updates from the repository's releases.
 ## Verification
 
 1. **Module loading**: after a third-party app launches, root logcat (tag `lineage_hide`) should show `enabled uid=<uid> process=<process>` (hook logs come from the root companion to logcat, with no module-root log file); system apps (Settings, SystemUI, `org.lineageos.*`) must not show this line;
-2. **ServiceManager**: service enumeration in a third-party app must not contain keyword services; Settings and other system apps still see them;
+2. **ServiceManager**: service enumeration in a third-party app must not contain ROM services, and their number matches a stock build; Settings and other system apps still see them;
 3. **Resource package**: in a third-party app, `getIdentifier("config_enableLiveDisplay", "bool", "lineageos.platform")` returns `0`; system apps still return the real ID;
-4. **Features**: in a third-party app, `hasSystemFeature("org.lineageos.livedisplay")` and `hasSystemFeature("org.lineageos.accessories")` are both `false`, and `getSystemAvailableFeatures()` contains no real `org.lineageos.*` names;
+4. **Features**: in a third-party app, `hasSystemFeature("org.lineageos.livedisplay")` and `hasSystemFeature("org.lineageos.accessories")` are both `false`, and `getSystemAvailableFeatures()` contains neither `org.lineageos.*` names nor placeholders;
 5. **Broadcasts**: sending `lineageos.intent.action.REFRESH_PREFERENCE` from a third-party app does not throw, and the received broadcast action has been replaced with an equal-length value (it no longer matches `lineageos.*`);
 6. **Reflection constant**: in a third-party app, `AssetManager.class.getDeclaredField("LINEAGE_APK_PATH")` throws `NoSuchFieldException`; system apps still see it;
 7. **SUSFS registration**: `ksu_susfs` registration status is available in the manager/SUSFS state; app `/proc/self/maps` must not show module `.so` files or lineage paths;
 8. **Kernel patch**: procfs path output for `/proc/self/fd/*` and related paths containing keywords is rewritten to equal-length underscores (`_______`); root processes are unaffected;
-9. **Service list**: third-party app `service list` contains no `lineage` service names (matching substrings become `_______`; OnePlus 8T returns the static 392-entry list); root/shell still sees the original output;
-10. **pm command**: third-party app `pm list packages` output contains no `lineage` (shown as equal-length `_______` underscores); root/shell still sees the original output;
-11. **Bootloader properties**: `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.boot.vbmeta.avb_version` is `1.4`, `ro.boot.vbmeta.hash_alg` is `sha256`, `ro.boot.vbmeta.size` is `4096`, `ro.build.type` is `user`, `ro.build.tags` is `release-keys`, `ro.debuggable` is `0`, `ro.force.debuggable` is `0`, `ro.secure` is `1`, `ro.adb.secure` is `1`, `ro.config.ringtone` is `unknown`, `init.svc.adb_root` is empty, and `ro.bootmode` must not contain `recovery`; `getprop ro.build.fingerprint` must still contain `:user/` (not the bare value `user`), and `ro.build.flavor` must not be truncated to `user`;
-12. **libstagefright symbols**: after successful patching, `/system/lib64/libstagefright.so`, `/system/lib/libstagefright.so` and the matching APEX copies no longer export `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the rest of the library keep working; if patching fails, the original library keeps its SUSFS path-loop fallback;
+9. **Service list**: third-party app `service list` and `dumpsys -l` contain no ROM services, for root and shell either;
+10. **cmd and pm**: third-party app `pm list packages`, `cmd package list packages` and `cmd -l` contain no ROM names; root/shell still sees all packages;
+11. **Bootloader properties**: `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.boot.vbmeta.{avb_version,hash_alg,size}` are not empty, `ro.build.type` is `user`, `ro.build.tags` is `release-keys`, `ro.debuggable` is `0`, `ro.secure` is `1`, `ro.force.debuggable`, `ro.adb.secure` and `ro.config.ringtone` are `0`, `1` and `unknown` if they exist, `init.svc.adb_root` is empty, and `ro.bootmode` must not contain `recovery`; `getprop ro.build.fingerprint` must still contain `:user/` (not the bare value `user`), and `ro.build.flavor` must not be truncated to `user`;
+12. **libstagefright symbols**: after successful patching, `/system/lib64/libstagefright.so`, `/system/lib/libstagefright.so` and the matching APEX copies no longer export `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the rest of the library keep working; if patching fails, the original library stays in place and visible;
 13. **Tricky Store**: if installed, `classes.dex` no longer contains the `160000` fallback and Tag 705 `osVersion` reports `<Android release>0000` (the patcher keeps `classes.dex.orig`);
 14. **KSU privileged probes**: after enabling `selinux_hide`, app probes for blocked contexts such as `u:r:adbroot:s0`, `u:r:su:s0`, `u:r:magisk:s0`, and `u:r:ksu:s0` through `/sys/fs/selinux/context`, `/sys/fs/selinux/access`, setprocattr or the App Zygote `NETLINK_SELINUX` socket `security.selinux` setxattr path all return `EINVAL`; root/shell processes are unaffected;
 15. **Douyin**: Douyin launches normally and passes its environment checks (see the screenshots above);
-16. **Build.HARDWARE**: when `build_hardware` is set in `config.json`, a restarted third-party app reports the configured value for `android.os.Build.HARDWARE`; an empty value keeps the original.
+16. **Build.HARDWARE**: when `build_hardware` is set in `config.json`, a restarted third-party app reports the configured value for `android.os.Build.HARDWARE`; an empty value keeps the original;
+17. **ROM apps**: Aperture, Etar and the Updater start normally, keep their icons in the launcher, and the Updater finds updates;
+18. **Camera**: a website that lets you upload a photo offers the camera in Chrome;
+19. **Signature**: `getPackageInfo("android", GET_SIGNING_CERTIFICATES)` in a third-party app returns a certificate that does not name LineageOS;
+20. **Descriptors**: `ls -l /proc/self/fd` in a third-party app shows no ROM names, and apps that use an App Zygote, such as Firefox, start normally.
 
 ## Design notes
 
 - **Never write into a Binder reply Parcel.** A reply may be a data-reference
   into the binder buffer; rewriting it in place caused `Parcel::writeInt32`
-  SIGSEGV in several apps.  Feature enumeration is replaced on the read side,
-  broadcasts and service lookups are rewritten in private request copies.
+  SIGSEGV in several apps, and in 3.2 still did for `listServices`.  A reply
+  is marshalled, filtered and written to a parcel of our own; broadcasts and
+  lookups are rewritten in private request copies.  Package replies are read
+  with the framework's own classes and written back only after
+  `setDataSize(0)`, which releases the binder buffer.
 - **Never close fds owned by the resource system.** The overlay/platform-res
   fds inherited from zygote belong to `ZipArchive`; an external `close()`
-  triggers fdsan and SIGABRT.  The kernel patch covers their path exposure
-  instead.
+  triggers fdsan and SIGABRT.  `dup3()` onto the same number keeps the owner.
 - **A module update requires a reboot.** Zygote keeps the module `.so` mapped;
   hot-replacing a mapped file mixes old and new pages and crashes zygote.
 - **Native boundary.** The in-process hooks only cover Java/framework paths;
@@ -457,26 +608,35 @@ module updates from the repository's releases.
   hash tables and bloom filter updated, replacement name seeded from
   `/dev/urandom` per installation, mode/xattrs/timestamps preserved, and
   unchanged libraries are not overlaid).  Patched system and APEX copies stay
-  visible; `post-mount.sh` wires the APEX copies with Hybrid Mount VFS rules.
-  If patching fails, the installer leaves that library's SUSFS path-loop entry
-  in `boot-completed.sh` as a fallback.
-- **Hybrid Mount VFS is mandatory.** The installer checks
-  `hybrid-mount vfs-doctor`, unloads the previous module mount/rules before
-  extracting, and writes `default_mode = "vfs"` for the module rule with the
-  bundled `yq`.
+  visible; `post-mount.sh` wires the APEX copies with VFS rules.
+- **Do not change build properties before `boot-completed`.** LineageOS derives
+  its package cache key from the partition fingerprints and
+  `ro.build.version.incremental`; changing them before `system_server` starts
+  looks like an OTA on every boot.
+- **A mount-free VFS backend is mandatory.** `common.sh` wraps Hybrid Mount and
+  NoMount.  The installer unloads the previous rules before extracting and, for
+  Hybrid Mount, writes `default_mode = "vfs"` with the bundled `yq`.
 - **Never keep the companion socket past `preAppSpecialize`.** Zygisk Next
   1.3.4+ treats a `connectCompanion()` fd still open when the callback returns
   as a module FD leak, shows `module(s) with issue` in its `module.prop` status
   and forcibly closes the fd. The module therefore calls `log_detach()` before
   returning from `preAppSpecialize`; only hook-installation logs from that
   callback are emitted to logcat.
-- **The OnePlus 8T service list is a fixed snapshot.** When a ROM update
-  changes the service set, the wrapper must be regenerated to match.
-- **`service.orig` is a compatibility tradeoff.** The wrapper runs as the
-  application uid, so it must execute the original binary with that uid; the
-  backup cannot be hidden from the same uid. A detector that knows the path can
-  invoke it directly. The static `service list` path and the output scrubber
-  cover the normal probes; treat the raw path as residual, not as a secret.
+- **Nothing an app can read may explain the module.** Scripts in place of
+  programs, comments and fixed file names are easier to find than the ROM.
+- **Filter at the source.** What `system_server` does not say needs no filter in
+  each program that an app could run.  Replaced commands were easier to notice
+  than what they hid, and the originals stayed reachable.
+- **Wrap services, do not patch them.** The hooks sit on JNI methods that
+  have been the same for years; the methods of PackageManager change with every
+  version of Android.  The wrapper exists only outside `system_server`: inside,
+  Android itself casts `getService("package")` to the class of the service, and
+  the launcher does not start if that fails.
+- **Set the SUSFS filter before hiding package directories.** SUSFS hides a path
+  from every application UID, the ROM's own apps and the launcher included.
+- **Never hide a file that zygote holds open without an alias.** That is every
+  static overlay of the framework, not only those with `lineage` in their name.
+  One missing file stops every App Zygote, for example that of Firefox.
 - **Bundled helpers stay offline.** `curl`, `jq`, `yq` and the C++ build
   helpers (`rename_symbol`, `patch_osversion`) are shipped in the module ZIP
   for both ARM variants (`_arm` / `_arm64`), and the installer picks the pair
@@ -493,12 +653,15 @@ modules/                     Magisk/KernelSU module source
   module.prop                module identity (id=lineage_hide)
   config.json                installer/boot/WebUI-managed settings (packages, build_hardware, SUSFS arrays)
   webroot/index.html         Module WebUI (overview/config/logs/theme tabs)
-  build.gradle.kts           Gradle build; points to zygisk/main/cpp
-  customize.sh               installer (checks, VFS setup, wrappers, build.prop, staged stagefright, Tricky Store)
-  post-mount.sh              post-mount hook: registers patched APEX copies with Hybrid Mount VFS
-  boot-completed.sh          boot-completed stage: system_packages refresh, property spoofing, ksu_susfs registration
-  system/bin/pm              pm wrapper (application output scrubbing)
-  system/bin/service         service wrapper (OnePlus 8T static list + output scrubbing)
+  build.gradle.kts           Gradle build; points to zygisk/main/cpp and zygisk/main/java
+  customize.sh               installer (checks, VFS setup, build.prop, staged stagefright, Tricky Store)
+  common.sh                  functions shared by the scripts (configuration, VFS backend, fingerprint, aliases, ROM files)
+  config.json                settings; the WebUI edits them
+  post-fs-data.sh            brings aliases and patched libraries in line with the ROM
+  post-mount.sh              post-mount hook: APEX libstagefright copies
+  boot-completed.sh          boot-completed stage: system_packages refresh and ksu_susfs registration
+  properties.sh              property spoofing, part of boot-completed.sh
+  uninstall.sh               restores build.prop, Tricky Store and the browser
   local/README.md            helper binary provenance and checksums (English)
   local/README.zh-CN.md      helper binary provenance and checksums (Chinese)
   local/bin/{curl,jq,yq}_{arm,arm64}  bundled ARM/ARM64 external helper binaries for the installer
@@ -511,20 +674,33 @@ modules/                     Magisk/KernelSU module source
       entry.cpp              injection decision (uid + config.json package lists) and specialization entry
       config.{h,cpp}         minimal config.json parser for package lists and build_hardware
       build_hook.{h,cpp}     optional Build.HARDWARE override for injected apps
-      binder_hook.{h,cpp}    ServiceManager BinderProxy JNI hook and filtering
+      binder_hook.{h,cpp}    BinderProxy JNI hook and the table of filtered transactions
+      parcel_codec.{h,cpp}   filtering of marshalled replies
+      package_filter.{h,cpp} packages, components and certificates in replies
+      rom_packages.{h,cpp}   the lists of hidden packages and paths
+      cert_scrub.{h,cpp}     certificates that name the ROM
+      environment.{h,cpp}    environment variables
+      property_restore.{h,cpp} real property values for the ROM's own apps
+      server_filter.{h,cpp}  the same filter in system_server
+      start_guard.{h,cpp}    switches it off after a failure
+      shell_filter.{h,cpp}   arguments and output of cmd
+      fd_alias.{h,cpp}       aliases for inherited descriptors
+      build_fields.{h,cpp}   android.os.Build fields
       service_filter.{h,cpp} service name matching
       service_cache.{h,cpp}  sCache cleanup
-      resource_hook.{h,cpp}  resource package hiding
+      resource_hook.{h,cpp}  resource package, asset path and framework string hiding
       feature_filter.{h,cpp} system features
       broadcast_filter.{h,cpp} protected broadcasts
-      reflection_filter.{h,cpp} LINEAGE_APK_PATH reflection
+      reflection_filter.{h,cpp} LINEAGE_APK_PATH reflection and ROM classes
       log.{h,cpp}            logging (root companion -> logcat tag lineage_hide)
+    java/                    classes.dex: FilteredService, the wrapper, with RequestIntents, and HideServices for boot-completed.sh
 scripts/
   package.sh                 package Lineage_Hide.zip (development only, not packaged)
   verify_stealth.sh          ELF symbol and /proc maps helper checks (development only, not packaged)
   kernel_patch/
     add_sus_lineage_hide.sh  kernel procfs path and dirty-suffix scrubbing patch
     selinux_hide_expand.sh   KernelSU selinux_hide privileged-context & setxattr probe guards
+tests/run.sh                 host tests for the native parsers, the start guard and the shell library
 images/                      README screenshots (demo and test results)
 ```
 
