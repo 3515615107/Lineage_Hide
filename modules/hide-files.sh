@@ -1,10 +1,12 @@
 #!/system/bin/sh
-# hide-files.sh [--saved|--now]: hides the ROM's files from apps with SUSFS.
+# hide-files.sh [--search|--saved|--now]: hides the ROM's files from apps with
+# SUSFS.
 #
 # An app can start seconds after the unlock, and the search for the files takes
-# longer than that.  With --saved, for service.sh, this hides what the previous
-# boot has found.  boot-completed.sh searches again and adds what is new, and so
-# does the WebUI with --now after a change of the configuration.
+# longer than that.  With --saved, for service.sh, this hides what the last search
+# has found: that of the installer, with --search, or that of the previous boot.
+# boot-completed.sh searches again and adds what is new, and so does the WebUI
+# with --now after a change of the configuration.
 
 # The view of the mounts is private to this script; see uncover_rom_files.
 # The WebUI runs the system's shell; KernelSU runs scripts with its own BusyBox.
@@ -28,14 +30,13 @@ DONE="$MODDIR/.done"           # what this boot has hidden, after the ID of the 
 TAB=$(printf '\t')
 
 # The run for boot-completed.sh waits for the one for service.sh.
-exec 9> "$MODDIR/.lock"
+mkdir -p "$STATE_DIR"
+exec 9> "$STATE_DIR/lock"
 flock 9
+[ "$mode" != --saved ] || [ -s "$PLAN" ] || exit 0
 
 uncover_rom_files || log "files that other modules have replaced may still mention the ROM"
 build=$(build_id)
-if [ "$mode" = --saved ] && [ "$(head -n 1 "$PLAN" 2>/dev/null)" != "build$TAB$build" ]; then
-    exit 0 # first boot or OTA
-fi
 
 if [ -e /sys/module/susfs_guard_lkm ]; then
     ksu_susfs() {
@@ -59,7 +60,10 @@ else
     viewer_candidates "$MODDIR" | sort -u | path_viewers
 fi > "$MODDIR/.viewers"
 filter=
-if ksu_susfs set_sus_path_uid_filter "$(tr '\n' ',' < "$MODDIR/.viewers" | sed 's/,$//')" \
+if [ "$mode" = --search ]; then
+    # The running version of the module keeps its filter.
+    ! ksu_susfs 2>&1 | grep -q set_sus_path_uid_filter || filter=1
+elif ksu_susfs set_sus_path_uid_filter "$(tr '\n' ',' < "$MODDIR/.viewers" | sed 's/,$//')" \
     >/dev/null 2>&1; then
     filter=1
 elif [ "$mode" = --saved ]; then
@@ -86,7 +90,7 @@ EOF
 
 # Writes the plan for this boot to standard output.
 search() {
-    local LINE APK COPY
+    local LINE APK
     if [ -n "$filter" ]; then
         # With the idmap of each overlay.
         sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap#' "$MODDIR/hidden_paths.txt"
@@ -128,15 +132,7 @@ search() {
         fi
     done
 
-    refresh_copies "$CLEAN_COPIES" < "$MODDIR/.shared"
-    while IFS= read -r LINE; do
-        COPY=$(awk -F '\t' -v file="$LINE" '$1 == file { print $2 }' "$CLEAN_COPIES")
-        if [ -n "$COPY" ]; then
-            printf 'copy\t%s\t%s\n' "$LINE" "$COPY"
-        else
-            no_copy "$LINE"
-        fi
-    done < "$MODDIR/.shared"
+    copies < "$MODDIR/.shared"
 
     # The names of these files must not show in the memory maps, which every app
     # inherits from zygote.  An app cannot map a hidden file on its own.
@@ -148,10 +144,35 @@ search() {
             /\/libzygisk\.so$/ { print; next }
             { for (i = 1; i <= count; i++) if (index($0 "/", hidden[i]) == 1) { print; next } }
         ' "$MODDIR/.named" "$MODDIR/.packages" -
-        find "$MODDIR/zygisk" -type f
         cat "$MODDIR/.rom_held"
     } | sort -u | sed "s/^/map$TAB/"
     rm -f "$MODDIR/.named" "$MODDIR/.packages" "$MODDIR/.config" "$MODDIR/.shared"
+}
+
+# copies < files: brings the copies up to date.
+copies() {
+    local FILES LINE COPY
+    FILES=$(cat)
+    echo "$FILES" | refresh_copies "$CLEAN_COPIES"
+    echo "$FILES" | while IFS= read -r LINE; do
+        COPY=$(awk -F '\t' -v file="$LINE" '$1 == file { print $2 }' "$CLEAN_COPIES")
+        if [ -n "$COPY" ]; then
+            printf 'copy\t%s\t%s\n' "$LINE" "$COPY"
+        elif [ -f "$LINE" ]; then
+            no_copy "$LINE"
+        fi
+    done
+}
+
+# The result of the last search.  After an OTA, most of it still applies, but the
+# copies are those of other files.
+last_plan() {
+    if [ "$(head -n 1 "$PLAN")" = "build$TAB$build" ]; then
+        cat "$PLAN"
+    else
+        grep -v "^copy$TAB" "$PLAN"
+        sed -n "s/^copy$TAB\([^$TAB]*\)$TAB.*/\1/p" "$PLAN" | copies
+    fi
 }
 
 # What to do about a file whose contents cannot be replaced.
@@ -256,19 +277,29 @@ mapped() {
 }
 
 boot=$(cat /proc/sys/kernel/random/boot_id)
-[ "$(head -n 1 "$DONE" 2>/dev/null)" = "$boot" ] || echo "$boot" > "$DONE"
+[ "$mode" = --search ] || [ "$(head -n 1 "$DONE" 2>/dev/null)" = "$boot" ] || echo "$boot" > "$DONE"
 
-# Zygote may hold open what lies in these directories; see below.
-[ "$mode" != --saved ] || grep -vE '/(overlay|framework|resource-cache)/' "$PLAN" | hide
+find "$MODDIR/zygisk" -type f | sed "s/^/map$TAB/" > "$MODDIR/.library"
+if [ "$mode" = --saved ]; then
+    last_plan > "$MODDIR/.plan"
+    # Zygote may hold open what lies in the other directories; see below.
+    cat "$MODDIR/.library" "$MODDIR/.plan" | grep -vE '/(overlay|framework|resource-cache)/' | hide
+fi
 wait_until an_app_runs
 zygote_held_files > "$MODDIR/.held"
 rom_files "$MODDIR/hidden_paths.txt" < "$MODDIR/.held" > "$MODDIR/.rom_held"
-
-if [ "$mode" = --saved ]; then
-    cat "$PLAN"
-else
-    search
-fi > "$MODDIR/.plan"
+if [ "$mode" != --saved ]; then
+    search > "$MODDIR/.plan"
+    {
+        printf 'build\t%s\n' "$build"
+        sed "s/^/viewer$TAB/" "$MODDIR/.viewers"
+        cat "$MODDIR/.plan"
+    } > "$PLAN.new" && sync "$PLAN.new" && mv -f "$PLAN.new" "$PLAN"
+fi
+if [ "$mode" = --search ]; then
+    rm -f "$MODDIR/.held" "$MODDIR/.library" "$MODDIR/.plan" "$MODDIR/.rom_held" "$MODDIR/.viewers"
+    exit 0
+fi
 
 # An App Zygote reopens every file zygote holds open.  If one of these files
 # were hidden without a working alias, its children would abort.
@@ -281,7 +312,7 @@ awk -F '\t' -v held="$MODDIR/.held" -v later="$MODDIR/.later" '
         for (i = 1; i <= count; i++)
             if (files[i] == $2 || index(files[i], $2 "/") == 1) { print > later; next }
     }
-    { print }' "$DONE" "$MODDIR/.plan" > "$MODDIR/.now"
+    { print }' "$DONE" "$MODDIR/.library" "$MODDIR/.plan" > "$MODDIR/.now"
 hide < "$MODDIR/.now"
 
 if [ -s "$MODDIR/.later" ]; then
@@ -302,17 +333,11 @@ if [ -s "$MODDIR/.later" ]; then
 fi
 
 if [ "$mode" != --saved ]; then
-    {
-        printf 'build\t%s\n' "$build"
-        sed "s/^/viewer$TAB/" "$MODDIR/.viewers"
-        cat "$MODDIR/.plan"
-    } > "$PLAN.new" && mv -f "$PLAN.new" "$PLAN"
-
     # Pick up files that zygote started to hold since the map was written.
     while IFS= read -r line; do
         mapped "$line" || echo missing
     done < "$MODDIR/.rom_held" | grep -q missing &&
         refresh_aliases "$MODDIR/fd_aliases" < "$MODDIR/.rom_held"
 fi
-rm -f "$MODDIR/.held" "$MODDIR/.later" "$MODDIR/.now" "$MODDIR/.plan" "$MODDIR/.rom_held" "$MODDIR/.viewers"
+rm -f "$MODDIR/.held" "$MODDIR/.later" "$MODDIR/.library" "$MODDIR/.now" "$MODDIR/.plan" "$MODDIR/.rom_held" "$MODDIR/.viewers"
 exit 0

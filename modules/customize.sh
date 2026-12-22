@@ -396,3 +396,6 @@ if pm list packages -e org.lineageos.jelly | grep -qx "package:org.lineageos.jel
     touch "$STATE_DIR/jelly_disabled" # tells uninstall.sh to enable it again
     print_msg "* Disabled the Lineage browser." "* 已禁用lineage浏览器。"
 fi
+
+print_msg "* Searching for the ROM's files." "* 正在搜索 ROM 文件。"
+sh "$MODPATH/hide-files.sh" --search

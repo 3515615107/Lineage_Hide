@@ -428,8 +428,8 @@ state; its property part is in `properties.sh`:
    without what other modules have mounted over files of the ROM, because Zygisk
    removes those mounts from ordinary apps, too.  It saves what it has found, and
    `service.sh` hides the same files in the next boot before the unlock.  The
-   first boot after installing the module or an OTA has no such list, so apps see
-   the files until some seconds after the unlock.
+   installer creates the first list.  After an OTA the list of the old build is
+   used, with new copies; files that are new are hidden after the unlock.
    `libstagefright.so` is never hidden: system libraries link against it,
    and hiding it breaks streaming media and keeps `app_process`, and with it
    Termux:X11, from starting;
