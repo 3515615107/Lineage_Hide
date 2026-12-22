@@ -234,9 +234,6 @@ bool g_caller_methods_ready = false;
 ParcelMethods g_parcel_methods;
 pthread_mutex_t g_parcel_mutex = PTHREAD_MUTEX_INITIALIZER;
 std::atomic<bool> g_parcel_methods_ready{false};
-// Offset of the interface descriptor inside a request parcel, or -1 when it
-// could not be measured.
-jint g_token_offset = -1;
 
 void clear_jni_exception(JNIEnv *env) {
     if (env && env->ExceptionCheck()) env->ExceptionClear();
@@ -423,6 +420,55 @@ jstring replacement_for(JNIEnv *env, jstring value) {
     }
 }
 
+// Measures where writeInterfaceToken() puts the interface descriptor on this
+// release by writing one and looking for it.  Returns -1 if that fails.
+jint measure_token_offset(JNIEnv *env) {
+    if (!g_parcel_methods.obtain || !g_parcel_methods.recycle || !g_parcel_methods.marshall) return -1;
+    if (env->PushLocalFrame(8) < 0) {
+        clear_jni_exception(env);
+        return -1;
+    }
+    jint result = -1;
+    constexpr char kProbe[] = "lh";
+    const jmethodID write_token =
+        env->GetMethodID(g_parcel_methods.cls, "writeInterfaceToken", "(Ljava/lang/String;)V");
+    jstring probe = !env->ExceptionCheck() ? env->NewStringUTF(kProbe) : nullptr;
+    jobject parcel = probe && !env->ExceptionCheck()
+                         ? env->CallStaticObjectMethod(g_parcel_methods.cls, g_parcel_methods.obtain)
+                         : nullptr;
+    if (parcel && !env->ExceptionCheck()) {
+        env->CallVoidMethod(parcel, write_token, probe);
+        auto raw = !env->ExceptionCheck() ? static_cast<jbyteArray>(env->CallObjectMethod(
+                                                parcel, g_parcel_methods.marshall))
+                                          : nullptr;
+        if (raw && !env->ExceptionCheck()) {
+            // int length, two UTF-16 units, terminator and padding.
+            constexpr std::uint8_t kEncoded[] = {2, 0, 0, 0, 'l', 0, 'h', 0, 0, 0, 0, 0};
+            const jsize length = env->GetArrayLength(raw);
+            const jsize offset = length - static_cast<jsize>(sizeof(kEncoded));
+            std::uint8_t tail[sizeof(kEncoded)] = {};
+            if (offset >= 0 && offset <= 64) {
+                env->GetByteArrayRegion(raw, offset, sizeof(tail), reinterpret_cast<jbyte *>(tail));
+                if (std::memcmp(tail, kEncoded, sizeof(tail)) == 0) result = offset;
+            }
+        }
+        clear_jni_exception(env);
+        env->CallVoidMethod(parcel, g_parcel_methods.recycle);
+    }
+    clear_jni_exception(env);
+    env->PopLocalFrame(nullptr);
+    return result;
+}
+
+// Measured at the first transaction and never during the setup:
+// writeInterfaceToken() opens /dev/binder.  Before the process is specialized
+// that happens in zygote's SELinux domain, and the kernel then refuses every
+// transaction of the app; system_server loses the descriptor altogether.
+jint token_offset(JNIEnv *env) {
+    static const jint offset = measure_token_offset(env);
+    return offset;
+}
+
 jint interface_name_position(JNIEnv *env, jobject parcel, const char *descriptor) {
     if (!env || !parcel || !descriptor) return -1;
     const jint original_position = env->CallIntMethod(parcel, g_parcel_methods.data_position);
@@ -438,13 +484,13 @@ jint interface_name_position(JNIEnv *env, jobject parcel, const char *descriptor
     // writeInterfaceToken prepends a kernel request header.  Its size changed
     // across releases: one int (O/P), two ints (Q), three ints (R), and four
     // ints on newer builds.  RPC parcels have no header and use offset zero.
-    // The offset is measured once at install time; common transaction codes are
-    // shared by many interfaces, so a mismatch must stay cheap.
+    // The offset is measured once; common transaction codes are shared by many
+    // interfaces, so a mismatch must stay cheap.
     constexpr std::array<jint, 5> kCandidateOffsets = {0, 4, 8, 12, 16};
-    const std::array<jint, 1> measured_offset = {g_token_offset};
-    const jint *offsets = g_token_offset >= 0 ? measured_offset.data() : kCandidateOffsets.data();
-    const std::size_t offset_count =
-        g_token_offset >= 0 ? measured_offset.size() : kCandidateOffsets.size();
+    const std::array<jint, 1> measured_offset = {token_offset(env)};
+    const bool measured = measured_offset[0] >= 0;
+    const jint *offsets = measured ? measured_offset.data() : kCandidateOffsets.data();
+    const std::size_t offset_count = measured ? measured_offset.size() : kCandidateOffsets.size();
     const jint descriptor_length = static_cast<jint>(std::strlen(descriptor));
     const jint descriptor_bytes = 4 + ((2 * (descriptor_length + 1) + 3) & ~3);
     for (std::size_t index = 0; index < offset_count; ++index) {
@@ -1140,44 +1186,6 @@ jobject hook_wait_for_service(JNIEnv *env, jclass clazz, jstring name) {
     return binder && !env->ExceptionCheck() ? g_server.service_of(env, binder) : binder;
 }
 
-// Measures where writeInterfaceToken() puts the descriptor on this release by
-// writing one and looking for it.
-void measure_token_offset(JNIEnv *env) {
-    if (!g_parcel_methods.obtain || !g_parcel_methods.recycle || !g_parcel_methods.marshall) return;
-    if (env->PushLocalFrame(8) < 0) {
-        clear_jni_exception(env);
-        return;
-    }
-    constexpr char kProbe[] = "lh";
-    const jmethodID write_token =
-        env->GetMethodID(g_parcel_methods.cls, "writeInterfaceToken", "(Ljava/lang/String;)V");
-    jstring probe = !env->ExceptionCheck() ? env->NewStringUTF(kProbe) : nullptr;
-    jobject parcel = probe && !env->ExceptionCheck()
-                         ? env->CallStaticObjectMethod(g_parcel_methods.cls, g_parcel_methods.obtain)
-                         : nullptr;
-    if (parcel && !env->ExceptionCheck()) {
-        env->CallVoidMethod(parcel, write_token, probe);
-        auto raw = !env->ExceptionCheck() ? static_cast<jbyteArray>(env->CallObjectMethod(
-                                                parcel, g_parcel_methods.marshall))
-                                          : nullptr;
-        if (raw && !env->ExceptionCheck()) {
-            // int length, two UTF-16 units, terminator and padding.
-            constexpr std::uint8_t kEncoded[] = {2, 0, 0, 0, 'l', 0, 'h', 0, 0, 0, 0, 0};
-            const jsize length = env->GetArrayLength(raw);
-            const jsize offset = length - static_cast<jsize>(sizeof(kEncoded));
-            std::uint8_t tail[sizeof(kEncoded)] = {};
-            if (offset >= 0 && offset <= 64) {
-                env->GetByteArrayRegion(raw, offset, sizeof(tail), reinterpret_cast<jbyte *>(tail));
-                if (std::memcmp(tail, kEncoded, sizeof(tail)) == 0) g_token_offset = offset;
-            }
-        }
-        clear_jni_exception(env);
-        env->CallVoidMethod(parcel, g_parcel_methods.recycle);
-    }
-    clear_jni_exception(env);
-    env->PopLocalFrame(nullptr);
-}
-
 Transact hook_binder_proxy(JNIEnv *env, zygisk::Api *api, Transact hook) {
     jclass binder_proxy = env->FindClass("android/os/BinderProxy");
     if (!binder_proxy) {
@@ -1216,7 +1224,6 @@ bool install_jni_hook(JNIEnv *env, zygisk::Api *api, bool system_filter_active) 
     }
     g_filter_system_services = !system_filter_active;
     init_transactions(env);
-    measure_token_offset(env);
     if (g_filter_system_services && !package_filter::init(env)) {
         log_error("package filter unavailable; ROM packages stay visible");
     }
@@ -1237,7 +1244,6 @@ bool install_server_hook(JNIEnv *env, zygisk::Api *api, const ServerCallbacks &c
         return false;
     }
     init_transactions(env);
-    measure_token_offset(env);
     g_add_service_code = transaction_code(env, kIServiceManager, "addService");
     if (g_add_service_code <= 0) return false;
     g_server = callbacks;
