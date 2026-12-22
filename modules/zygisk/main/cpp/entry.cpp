@@ -1,6 +1,6 @@
 #include "binder_hook.h"
 #include "build_fields.h"
-#include "build_hook.h"
+#include "caller.h"
 #include "code_mapping.h"
 #include "config.h"
 #include "environment.h"
@@ -27,7 +27,7 @@
 namespace {
 // Android assigns application processes uids starting at 10000; system
 // components live below that.  Injection is controlled by config.json
-// (system_packages / exclude_packages) and the fallback protection below.
+// (system_packages / exclude_packages).
 constexpr jint kAppUidStart = 10000;
 // Every Android user owns a block of 100000 uids; com.android.phone is 1001 for
 // the owner but 1001001 in a work profile.
@@ -40,6 +40,10 @@ constexpr const char *kConfigFileName = "config.json";
 // Written by the boot scripts: the system packages that only a ROM has and
 // where they are installed, copies of the files that zygote holds open (see
 // fd_alias.h) and original property values (see property_restore.h).
+constexpr const char *kRomNameListName = "rom_names";
+constexpr const char *kRomSignerListName = "rom_signers";
+constexpr const char *kFrameworkNameListName = "framework_names";
+constexpr const char *kHiddenServiceListName = "hidden_services";
 constexpr const char *kHiddenPackageListName = "hidden_packages.txt";
 constexpr const char *kHiddenPathListName = "hidden_paths.txt";
 constexpr const char *kFdAliasMapName = "fd_aliases";
@@ -48,6 +52,8 @@ constexpr const char *kVisibleUidListName = "visible_uids";
 constexpr const char *kDexName = "classes.dex";
 // Of the running system, written by post-fs-data.sh.
 constexpr const char *kBootIdName = "boot_id";
+// Holds the ID of a boot in which an ordinary app got filtered answers.
+constexpr const char *kFilterCheckedName = "system_filter_checked";
 // Holds the ID of a boot in which the kernel hides these files from maps.
 constexpr const char *kHiddenLibraryName = "hidden_library";
 #if defined(__LP64__)
@@ -90,30 +96,6 @@ std::string resolve_package(JNIEnv *env, const zygisk::AppSpecializeArgs *args) 
     const std::string data_dir = jstr_to_str(env, args->app_data_dir);
     const std::size_t slash = data_dir.rfind('/');
     return slash == std::string::npos ? std::string() : data_dir.substr(slash + 1);
-}
-
-// Safety boundary for the boot window before boot-completed.sh has written
-// the package list: never inject the ROM's own critical components.
-bool is_fallback_system_component(const std::string &package) {
-    constexpr const char *kExcludedPrefixes[] = {
-        "android.process.",
-        "com.android.systemui",
-        "com.android.settings",
-        "com.android.permissioncontroller",
-        "com.android.providers.",
-        "com.android.externalstorage",
-        "com.android.documentsui",
-        "com.android.phone",
-        "com.android.server.telecom",
-        "com.android.bluetooth",
-        "com.android.nfc",
-        "com.android.inputmethod.",
-        "org.lineageos.",
-    };
-    for (const char *prefix : kExcludedPrefixes) {
-        if (package.rfind(prefix, 0) == 0) return true;
-    }
-    return false;
 }
 
 int open_module_file(zygisk::Api *api, const char *name) {
@@ -159,10 +141,19 @@ bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
     return parse_module_config(json, config);
 }
 
+// Written by the scripts of the module, see RomPackages.java.
+void load_rom_lists(zygisk::Api *api) {
+    load_rom_names(open_module_file(api, kRomNameListName));
+    load_rom_signers(open_module_file(api, kRomSignerListName));
+    load_hidden_packages(open_module_file(api, kHiddenPackageListName));
+    load_hidden_paths(open_module_file(api, kHiddenPathListName));
+    load_hidden_services(open_module_file(api, kHiddenServiceListName));
+}
+
 bool system_filter_is_active(zygisk::Api *api) {
     const std::vector<std::string> state = read_list(open_module_file(api, start_guard::kStateName));
     const std::vector<std::string> boot = read_list(open_module_file(api, kBootIdName));
-    return !state.empty() && !boot.empty() &&
+    return !state.empty() && !boot.empty() && boot == read_list(open_module_file(api, kFilterCheckedName)) &&
            start_guard::is_active(start_guard::parse(state.front()), boot.front());
 }
 
@@ -172,10 +163,9 @@ bool library_is_hidden(zygisk::Api *api) {
 }
 
 bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
-    if (package.empty()) return false;
-    if (config.exclude_packages.count(package)) return true;
-    if (!config.system_packages.empty()) return config.system_packages.count(package) != 0;
-    return is_fallback_system_component(package);
+    // Without the installer's list there is no telling who needs the ROM.
+    if (config.system_packages.empty()) return true;
+    return config.exclude_packages.count(package) != 0 || config.system_packages.count(package) != 0;
 }
 } // namespace
 
@@ -188,7 +178,6 @@ public:
 
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
         g_enabled_for_process = false;
-        resource_hook_ready_ = false;
         g_process_name.fill('\0');
         if (!args) return;
 
@@ -237,23 +226,21 @@ public:
         if (api_) api_->setOption(zygisk::Option::FORCE_DENYLIST_UNMOUNT);
         log_attach(api_);
         try {
-            load_hidden_packages(open_module_file(api_, kHiddenPackageListName));
-            load_hidden_paths(open_module_file(api_, kHiddenPathListName));
+            load_rom_lists(api_);
         } catch (...) {
-            log_error("hidden package list unavailable");
+            log_error("lists of the ROM's parts unavailable");
         }
-        // The Zygisk API is guaranteed to be live in preAppSpecialize.  Hook
-        // the boot-class native methods here, before post-specialization API
-        // calls become implementation-defined.
+        // The Zygisk API is guaranteed to be live in preAppSpecialize only, so
+        // the native methods are hooked here.  Everything else that touches the
+        // framework waits for postAppSpecialize; see prepare_binder_hook().
         try {
             install_jni_hook(env_, api_, system_filter_is_active(api_));
         } catch (...) {
             log_error("JNI hook setup failed; Binder filtering is skipped");
         }
         try {
-            resource_hook_ready_ = install_resource_hook(env_, api_);
+            install_resource_hook(env_, api_);
         } catch (...) {
-            resource_hook_ready_ = false;
             log_error("resource hook setup failed; resources stay visible");
         }
         try {
@@ -272,18 +259,8 @@ public:
             // Out of memory; the code stays where it is.
         }
         scrub_environment();
-        try {
-            sync_build_fields(env_);
-        } catch (...) {
-            log_error("Build fields keep their boot-time values");
-        }
-        if (!config.build_hardware.empty()) {
-            try {
-                apply_build_hardware_override(env_, config.build_hardware);
-            } catch (...) {
-                log_error("Build.HARDWARE override failed");
-            }
-        }
+        build_hardware_ = config.build_hardware;
+        if (!build_hardware_.empty()) log_info("Build.HARDWARE override: %s", build_hardware_.c_str());
         log_info("enabled uid=%d process=%s aliased_fds=%d", args->uid, g_process_name.data(),
                  aliased);
         // Close the companion socket before returning from preAppSpecialize;
@@ -297,30 +274,53 @@ public:
         // The logging companion socket was closed at the end of
         // preAppSpecialize (required by Zygisk Next); keep the remaining
         // setup work silent and never let a cleanup failure crash the app.
-        try {
-            clear_cache(env_);
-        } catch (...) {
-        }
+        const auto run = [&](auto step) {
+            try {
+                step();
+            } catch (...) {
+                // Out of memory; the other steps do not depend on it.
+            }
+        };
+        run([&] { prepare_binder_hook(env_); });
+        run([&] { prepare_resource_hook(env_); });
+        run([&] { prepare_field_hooks(env_); });
+        run([&] { sync_build_fields(env_, build_hardware_); });
+        run([&] { clear_cache(env_); });
+        // Until here, nobody counts as an app.
+        run([&] { prepare_caller_check(env_); });
     }
 
     void preServerSpecialize(zygisk::ServerSpecializeArgs *) override {
         if (!api_) return;
         bool installed = false;
         try {
-            load_hidden_packages(open_module_file(api_, kHiddenPackageListName));
-            load_hidden_paths(open_module_file(api_, kHiddenPathListName));
-            installed = install_server_filter(env_, api_, open_module_file(api_, kDexName),
+            load_rom_lists(api_);
+            const int framework_names = open_module_file(api_, kFrameworkNameListName);
+            load_framework_names(framework_names);
+            // After an OTA, nobody knows yet what the new framework needs.
+            installed = framework_names >= 0 && install_server_filter(env_, api_, open_module_file(api_, kDexName),
                                               open_module_file(api_, kVisibleUidListName));
         } catch (...) {
             // Out of memory; the apps filter for themselves.
         }
         if (!installed) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+        filters_server_ = installed;
+    }
+
+    void postServerSpecialize(const zygisk::ServerSpecializeArgs *) override {
+        if (!filters_server_) return;
+        try {
+            prepare_server_filter(env_);
+        } catch (...) {
+            // Out of memory; the apps filter for themselves.
+        }
     }
 
 private:
     zygisk::Api *api_ = nullptr;
     JNIEnv *env_ = nullptr;
-    bool resource_hook_ready_ = false;
+    std::string build_hardware_;
+    bool filters_server_ = false;
 };
 
 REGISTER_ZYGISK_MODULE(lineage_hide_module)

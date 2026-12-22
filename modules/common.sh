@@ -175,8 +175,8 @@ remove_old_wrappers() {
 # brand/product/device:release/id/incremental:user/release-keys
 is_stock_fingerprint() {
     case "$1" in
-        *[Ll]ineage*|*[[:space:]]*|*/*/*/*/*/*/*) return 1 ;;
-        ?*/?*/?*:?*/?*/?*:user/release-keys) return 0 ;;
+        *[[:space:]]*|*/*/*/*/*/*/*) return 1 ;;
+        ?*/?*/?*:?*/?*/?*:user/release-keys) ! echo "$1" | grep -qiE "$(rom_name_pattern)" ; return ;;
     esac
     return 1
 }
@@ -200,7 +200,7 @@ choose_fingerprint() {
 
 # generate_fingerprint BRAND PRODUCT DEVICE RELEASE ID INCREMENTAL
 generate_fingerprint() {
-    echo "$1/${2#lineage_}/${3#lineage_}:$4/$5/$6:user/release-keys"
+    echo "$1/$2/$3:$4/$5/$6:user/release-keys" | sed -E "s#/($(rom_name_pattern))_#/#g"
 }
 
 escape_replacement() {
@@ -258,7 +258,7 @@ new_copy_path() {
     local OVERLAY NAME
     OVERLAY=$(for NAME in "$SYSTEM_ROOT"/product/overlay/*.apk "$SYSTEM_ROOT"/vendor/overlay/*.apk; do
         echo "${NAME#"$SYSTEM_ROOT"/}"
-    done | grep -viE "$ROM_NAMES|gms|__|[*]" | sed 's/[0-9]*[.]apk$//' |
+    done | grep -viE "$(rom_name_pattern)|gms|__|[*]" | sed 's/[0-9]*[.]apk$//' |
         awk -v seed="$(random_number)" 'BEGIN { srand(seed % 1000000) } rand() * NR < 1 { name = $0 } END { print name }')
     NAME="$RESOURCE_CACHE/$(echo "${OVERLAY:-product/overlay/FrameworkOverlay}" | tr / @)$(random_number).apk@idmap"
     mkdir -p "$STATE_DIR"
@@ -316,7 +316,7 @@ file_targets() {
 # rom_files HIDDEN_PATHS < files: prints the APKs that belong to the ROM, by
 # their name or because they are in the list.
 rom_files() {
-    awk -v list="$1" -v pattern="$ROM_NAMES" '
+    awk -v list="$1" -v pattern="$(rom_name_pattern)" '
         BEGIN { while ((getline path < list) > 0) hidden[++count] = path }
         !/\.apk$/ { next }
         tolower($0) ~ pattern { print; next }
@@ -356,70 +356,131 @@ SYSTEM_ROOT="${SYSTEM_ROOT:-}"
 SYSTEM_GREP=/system/bin/grep
 [ -x "$SYSTEM_GREP" ] || SYSTEM_GREP="grep"
 
-# Names of files, directories and packages: lower case, extended regexp.
-ROM_NAMES='lineage|crdroid|aospa|pixelexperience|omnirom|protonaosp|seedvault|calyxos|gapps|adb_root'
+# The module knows no ROM by itself.  write_rom_lists notes its names, such as
+# "lineage", from the certificate and the packages of the device and from
+# config.json, one per line and in lower case.
+ROM_NAME_LIST="${ROM_NAME_LIST:-${MODPATH:-${MODDIR:-/data/adb/modules/lineage_hide}}/rom_names}"
+ROM_TYPE_LIST="${ROM_NAME_LIST%/*}/rom_types"
 
-# rom_packages < output of "cmd package list packages -f"
-# Prints the packages that only exist because of the ROM.  Overlays of AOSP
-# packages carry the ROM's product name in their path only.
-rom_packages() {
-    sed -n 's/^package://p' | awk -v pattern="$ROM_NAMES" '{
-        at = match($0, /=[^=]*$/)
-        name = substr($0, at + 1)
-        # MindTheGapps and the camera that LineageOS ships.
-        if (tolower($0) ~ pattern || name ~ /^com\.mtg\.gms|googlecamera\.fishfood$/) print name
-    }' | sort -u
+# The names as an extended regular expression.  An empty one would match everything.
+rom_name_pattern() {
+    if [ -s "$ROM_NAME_LIST" ]; then
+        sed 's/[.]/[.]/g' "$ROM_NAME_LIST" | tr '\n' '|' | sed 's/|$//'
+    else
+        echo "no name of a ROM is known"
+    fi
 }
 
-# rom_services < output of "service list": the names that service_filter.cpp hides.
-rom_services() {
-    sed -n 's/^[0-9]*[[:space:]]*\([^[:space:]]*\): \[.*/\1/p' |
-        grep -iE 'lineage|crdroid|aospa|pixelexperience|omnirom|protonaosp|^(profile|adbroot_service)$'
+# The device by the name that the ROM uses: ro.lineage.device, for example.
+rom_device() {
+    local NAME DEVICE
+    while IFS= read -r NAME; do
+        DEVICE=$(sed -n "s/^ro[.]${NAME}[.]device=//p" "$SYSTEM_ROOT/system/build.prop" 2>/dev/null)
+        [ -n "$DEVICE" ] || DEVICE=$(getprop "ro.$NAME.device")
+        [ -z "$DEVICE" ] || break
+    done < "$ROM_NAME_LIST"
+    [ -n "$DEVICE" ] || DEVICE=$(getprop ro.product.device)
+    echo "$DEVICE"
 }
 
-# Writes the package lists of the Zygisk part to directory $1.  Fails, and
-# keeps the previous lists, if PackageManager does not answer.  The list of
-# system packages is part of config.json.
-write_package_lists() {
-    local INSTALLED LIST
-    INSTALLED=$(/system/bin/cmd package list packages -s -f -u 2>/dev/null)
-    [ -n "$INSTALLED" ] || return 1
-    echo "$INSTALLED" | rom_packages > "$1/hidden_packages.txt.new" || return 1
+# rom_property_types: the SELinux types that only properties of the ROM have,
+# each with another type of the same length.
+rom_property_types() {
+    cat "$SYSTEM_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
+        awk -v pattern="$(rom_name_pattern)" '
+            $1 ~ /^#/ || $2 !~ /^u:object_r:/ { next }
+            {
+                split($2, label, ":")
+                if (tolower($1) ~ pattern) rom[label[3]] = 1; else other[label[3]] = 1
+            }
+            END {
+                for (type in rom) {
+                    if (type in other) continue
+                    best = ""
+                    for (name in other)
+                        if (length(name) == length(type) && (best == "" || name < best)) best = name
+                    if (best != "") print type "\t" best
+                }
+            }'
+}
+
+# rom_name_guesses < build.prop: "lineage_tegu-userdebug" comes from a ROM that
+# calls itself "lineage", perhaps.
+rom_name_guesses() {
+    sed -n 's/^ro[.]build[.]flavor=\(.*\)_[^_-]*-[a-z]*$/guess:\1/p' | tr '[:upper:]' '[:lower:]' |
+        grep -vE 'aosp|generic|sdk|full' | sort -u
+}
+
+# rom_facts DIR NAME...: runs RomPackages.java.
+rom_facts() {
+    local DIR="$1"
+    shift
+    # A service that it asks may never answer.
+    CLASSPATH="$DIR/classes.dex" timeout 60 /system/bin/app_process /system/bin \
+        com.lineage_hide.module.RomPackages "$@" 2>"$DIR/.errors"
+}
+
+# values KIND < output of rom_facts
+values() {
+    awk -F '\t' -v kind="$1" '$1 == kind { print $2 }'
+}
+
+# Writes what belongs to the ROM to directory $1, for the Zygisk part and for
+# hide-files.sh.  Fails, and keeps the previous lists, if PackageManager does not
+# answer.  The list of system packages is part of config.json.
+write_rom_lists() {
+    local FACTS LIST
+    # shellcheck disable=SC2046 # names without spaces
+    set -- "$1" $(config_list "$1" rom_names) $(cat "$SYSTEM_ROOT"/system/build.prop \
+        "$SYSTEM_ROOT"/product/etc/build.prop "$SYSTEM_ROOT"/vendor/build.prop 2>/dev/null | rom_name_guesses)
+    FACTS=$(rom_facts "$@")
+    [ ! -s "$1/.errors" ] || log "RomPackages: $(grep -m 1 -E 'Exception|Error' "$1/.errors")"
+    rm -f "$1/.errors"
+    [ -n "$(echo "$FACTS" | values system)" ] || return 1
+    # A launcher has to list all apps, and its icons come from their files.
+    HOME_APPS=$(/system/bin/cmd role get-role-holders android.app.role.HOME 2>/dev/null | tr ';' '\n' |
+        grep -E '^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z0-9_]+)*$')
+    echo "$FACTS" | values name > "$1/rom_names.new"
+    echo "$FACTS" | values signer > "$1/rom_signers.new"
+    ROM_NAME_LIST="$1/rom_names.new" rom_property_types > "$1/rom_types.new"
+    echo "$FACTS" | values hidden > "$1/hidden_packages.txt.new"
+    echo "$FACTS" | values path > "$1/hidden_paths.txt.new"
+    echo "$FACTS" | values needed > "$1/needed_files.new"
+    echo "$FACTS" | values own > "$1/own_files.new"
     {
-        echo "$INSTALLED"
-        /system/bin/cmd package list packages -s -f -u --factory-only 2>/dev/null
-    } | package_paths "$1/hidden_packages.txt.new" > "$1/hidden_paths.txt.new" || return 1
-    # Packages that see everything: the ROM's own apps would break otherwise,
-    # and a launcher has to list all apps.
+        echo "$FACTS" | values service
+        [ -n "$(echo "$FACTS" | values "done")" ] || cat "$1/hidden_services" 2>/dev/null
+    } | sort -u > "$1/hidden_services.new"
     {
-        echo "$INSTALLED" | sed -n 's/^package:.*=//p'
-        /system/bin/cmd role get-role-holders android.app.role.HOME 2>/dev/null | tr ';' '\n'
-    } | grep -E '^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z0-9_]+)*$' | sort -u > "$1/.system_packages" || return 1
+        # An OTA replaces the framework; see post-fs-data.sh, which has noted this
+        # one before other modules could change it.
+        echo "# $(cat "$1/framework_id" 2>/dev/null || framework_id)"
+        echo "$FACTS" | values framework
+    } > "$1/framework_names.new"
+    {
+        echo "$FACTS" | values viewer
+        echo "$HOME_APPS"
+    } | grep . | sort -u > "$1/viewers.new"
+    # Packages that see everything: the ROM's own apps would break otherwise.
+    {
+        echo "$FACTS" | values system
+        echo "$HOME_APPS"
+    } | grep . | sort -u > "$1/.system_packages" || return 1
     update_config "$1" --rawfile list "$1/.system_packages" \
         '.system_packages = ($list | split("\n") | map(select(length > 0)))' || return 1
     rm -f "$1/.system_packages"
-    for LIST in "$1/hidden_packages.txt" "$1/hidden_paths.txt"; do
-        chmod 0644 "$LIST.new"
-        mv -f "$LIST.new" "$LIST"
+    for LIST in rom_names rom_signers rom_types hidden_packages.txt hidden_paths.txt hidden_services \
+        framework_names needed_files own_files viewers; do
+        chmod 0644 "$1/$LIST.new"
+        mv -f "$1/$LIST.new" "$1/$LIST"
     done
 }
 
-# package_paths LIST < output of "cmd package list packages -f --factory-only"
-# Prints where the packages in LIST live on the system partitions: the package
-# directory, or the file if it shares its directory with others.
-package_paths() {
-    sed -n 's/^package://p' | awk -v list="$1" '
-        BEGIN { while ((getline name < list) > 0) wanted[name] = 1 }
-        {
-            at = match($0, /=[^=]*$/)
-            path = substr($0, 1, at - 1)
-            if (!(substr($0, at + 1) in wanted) || path !~ /^\/(system|system_ext|product|vendor|odm)\//) next
-            count = split(path, part, "/")
-            base = part[count]
-            sub(/\.apk$/, "", base)
-            if (part[count - 1] == base) sub(/\/[^\/]*$/, "", path)
-            print path
-        }' | sort -u
+# Changes with every version of the framework.  Quick, because it runs while the
+# system waits: the files are not read.
+framework_id() {
+    stat -c '%n %s %i' "$SYSTEM_ROOT"/system/framework/*.jar "$SYSTEM_ROOT"/system_ext/framework/*.jar \
+        2>/dev/null | cksum
 }
 
 # Changes with every build of the ROM.
@@ -449,8 +510,14 @@ uncover_rom_files() {
 
 # True when the file, or standard input, names a ROM.
 mentions_rom() {
-    "$SYSTEM_GREP" -qaiF -e lineage -e crdroid -e pixelexperience -e omnirom -e protonaosp \
-        -e adbroot -e adb_root -- "$@"
+    "$SYSTEM_GREP" -qaiF -f "$ROM_NAME_LIST" -- "$@"
+}
+
+# True when the file tells somebody to load a library of the ROM.  Another name in
+# it would keep an app from starting.
+names_rom_library() {
+    case "$1" in */framework/*|*/bin/*|*.gz) return 1 ;; esac # code and texts
+    "$SYSTEM_GREP" -qaiE "lib[a-z0-9_.-]*($(rom_name_pattern))[a-z0-9_.-]*[.]so" -- "$1"
 }
 
 # Files and directories named after the ROM, without what lies below a match.
@@ -459,7 +526,7 @@ rom_named_paths() {
     for DIR in "$SYSTEM_ROOT/system" "$SYSTEM_ROOT/system_ext" "$SYSTEM_ROOT/vendor" \
         "$SYSTEM_ROOT/product"* "$SYSTEM_ROOT/odm"; do
         [ ! -d "$DIR" ] || find "$DIR" 2>/dev/null
-    done | awk -v pattern="$ROM_NAMES" '
+    done | awk -v pattern="$(rom_name_pattern)" '
         done != "" && index($0, done "/") == 1 { next }
         {
             name = $0
@@ -468,31 +535,41 @@ rom_named_paths() {
         }'
 }
 
-# Configuration files that mention the ROM.  build.prop is not readable by apps
-# and the hosts file belongs to the user.
-rom_config_files() {
-    local DIR
-    for DIR in system system_ext product vendor odm; do
-        DIR="$SYSTEM_ROOT/$DIR/etc"
-        [ ! -d "$DIR" ] || "$SYSTEM_GREP" -rlaiF -e lineage -e crdroid -e pixelexperience -e omnirom \
-            -e protonaosp -e adbroot -e adb_root "$DIR" 2>/dev/null
-    done | grep -vE '(/build\.prop|/etc/hosts)$' | sort -u
+# rom_shared_files LIST: files in the usual directories that mention the ROM, by
+# their contents.  Leaves out those that have the same name as a file in LIST: what
+# every app has in its memory must not differ from the file.
+rom_shared_files() {
+    local DIR FILE
+    {
+        for DIR in system system_ext product vendor odm; do
+            for FILE in etc framework bin; do
+                FILE="$SYSTEM_ROOT/$DIR/$FILE"
+                [ ! -d "$FILE" ] || "$SYSTEM_GREP" -rlaiF -f "$ROM_NAME_LIST" "$FILE" 2>/dev/null
+            done
+        done
+        for FILE in "$SYSTEM_ROOT"/*/etc/*.gz; do
+            [ ! -f "$FILE" ] || ! gzip -dc "$FILE" 2>/dev/null | mentions_rom || echo "$FILE"
+        done
+    } | grep -vE '(/build\.prop|/etc/hosts)$' | awk -v list="$1" '
+        BEGIN {
+            while ((getline file < list) > 0) {
+                sub(/.*\//, "", file)
+                used[file] = 1
+            }
+        }
+        { name = $0; sub(/.*\//, "", name) }
+        !(name in used)' | sort -u | while IFS= read -r FILE; do
+            # A link may lead to a file that every app has in memory: linker_asan64.
+            [ -L "$FILE" ] || echo "$FILE"
+        done
 }
 
-# Other files that mention the ROM and that no app opens: LineageOS's update
-# scripts, compiled code of system_server, whose header lists the class path, a
-# debugging tool and compressed licence notices.  A missing file tells less.
-rom_unused_files() {
-    local FILE
-    for FILE in "$SYSTEM_ROOT"/system/bin/backuptool*; do
-        [ ! -f "$FILE" ] || echo "$FILE"
-    done
-    for FILE in "$SYSTEM_ROOT"/system/bin/pbtombstone "$SYSTEM_ROOT"/*/framework/oat/*/apex@*; do
-        [ ! -f "$FILE" ] || ! mentions_rom "$FILE" || echo "$FILE"
-    done
-    for FILE in "$SYSTEM_ROOT"/*/etc/*.gz; do
-        [ ! -f "$FILE" ] || ! gzip -dc "$FILE" 2>/dev/null | mentions_rom || echo "$FILE"
-    done
+# Paths of the ROM that apps need, by a list of files; see RomPackages.java.
+# without_needed LIST < paths: drops each file in the list and what contains it.
+without_needed() {
+    awk -v list="$1" '
+        BEGIN { while ((getline file < list) > 0) needed[++count] = file }
+        { for (i = 1; i <= count; i++) if ($0 == needed[i] || index(needed[i], $0 "/") == 1) next; print }'
 }
 
 # True for a configuration file that a stock build would not have, as opposed
@@ -500,21 +577,66 @@ rom_unused_files() {
 is_rom_only_file() {
     case "$1" in
         */build-manifest.xml|*.rc) return 0 ;;
-        *.xml) sed 's/The LineageOS Project//g' "$1" | mentions_rom ;;
+        *.xml) sed 's/The [^ ]* Project//g' "$1" | mentions_rom ;;
         *) return 1 ;;
     esac
 }
 
-# Replaces every ROM name by a neutral one of the same length.  That keeps
-# binary formats intact, and the size that stat() reports for the original.
+# neutral_name NAME: as many letters, from "android".
+neutral_name() {
+    printf '%.*s' "${#1}" androidandroidandroidandroidandroid
+}
+
+# neutralize FILE: prints it with a neutral name of the same length for every ROM
+# name.  That keeps binary formats intact, and the size that stat() reports for
+# the original.
 neutralize() {
-    sed -e 's/The LineageOS Project/The Android Project  /g' \
-        -e 's/lineage/android/g; s/Lineage/Android/g; s/LINEAGE/ANDROID/g' \
-        -e 's/crdroid/android/g; s/crDroid/Android/g; s/CRDROID/ANDROID/g' \
-        -e 's/omnirom/android/g; s/OmniROM/Android/g; s/protonaosp/googleaosp/g' \
-        -e 's/pixelexperience/pixeldevelopers/g; s/PixelExperience/PixelDevelopers/g' \
-        -e 's/adbroot/adbsync/g; s/ADBRoot/ADBSync/g; s/adb_root/adb_sync/g' \
-        -e 's/custom_version_prop/charger_config_prop/g'
+    local NAME NEW
+    set -- "$1" -e ''
+    while IFS="$(printf '\t')" read -r NAME NEW; do
+        set -- "$@" -e "s/$NAME/$NEW/g"
+    done < "$ROM_TYPE_LIST"
+    # Only the spellings that occur in the file; it may have many megabytes.
+    while IFS= read -r NAME; do
+        NEW=$(neutral_name "$NAME")
+        case "$NAME" in
+            *[[:upper:]]*[[:lower:]]*|*[[:lower:]]*[[:upper:]]*) NEW="A${NEW#?}" ;;
+            *[[:upper:]]*) NEW=$(echo "$NEW" | tr '[:lower:]' '[:upper:]') ;;
+        esac
+        set -- "$@" -e "s/$NAME/$NEW/g"
+    done <<EOF
+$("$SYSTEM_GREP" -aoiF -f "$ROM_NAME_LIST" -- "$1" | sort -u)
+EOF
+    NAME="$1"
+    shift
+    sed "$@" "$NAME"
+}
+
+# neutralize_gzip FILE COPY: the same for a compressed file.  The copy compresses
+# at least as well as the original; an extra field in its header, which programs
+# skip, makes up for the difference.
+neutralize_gzip() {
+    local HEAD NAME PAD
+    HEAD=$(head -c 512 "$1" | xxd -p | tr -d '\n')
+    case "$HEAD" in
+        1f8b0800*) NAME= ;;
+        1f8b0808*) # with the name of the file, up to a zero byte
+            NAME=$(echo "$HEAD" | cut -c 21- | sed 's/../&\n/g' | awk '{ printf "%s", $0 } $0 == "00" { exit }') ;;
+        *) return 1 ;;
+    esac
+    gzip -dc "$1" > "$2.text" && neutralize "$2.text" | gzip -9c > "$2.gz"
+    PAD=$(($(stat -c %s "$1") - $(stat -c %s "$2.gz") - ${#NAME} / 2 - 2))
+    if [ "$(head -c 4 "$2.gz" | xxd -p)" = 1f8b0800 ] && [ "$PAD" -ge 0 ] && [ "$PAD" -le 65535 ]; then
+        {
+            echo "1f8b08$([ -n "$NAME" ] && echo 0c || echo 04)$(echo "$HEAD" | cut -c 9-20)$(
+                printf '%02x%02x' $((PAD % 256)) $((PAD / 256)))" | xxd -r -p
+            head -c "$PAD" /dev/zero
+            echo "$NAME" | xxd -r -p
+            tail -c +11 "$2.gz"
+        } > "$2"
+    fi
+    rm -f "$2.text" "$2.gz"
+    [ -s "$2" ] && ! gzip -dc "$2" | mentions_rom
 }
 
 # Prints COUNT bytes from OFFSET of hexadecimal data; "le" reads a number.
@@ -542,14 +664,9 @@ neutralize_otacerts() {
     ENTRY=$(hex_bytes "$ZIP" "$START" "$SIZE")
     [ "${#ENTRY}" = $((SIZE * 2)) ] || return 1
     DER=$(echo "$ENTRY" | xxd -r -p | grep -v -e '-----' | base64 -d 2>/dev/null | xxd -p | tr -d '\n')
-    case "$DER" in
-        *4c696e656167654f53*|*637244726f6964*) ;; # LineageOS, crDroid
-        *) return 1 ;;
-    esac
-    NEW=$(echo "$DER" | sed -E \
-        -e 's/4c696e656167654f53/416e64726f69644f53/g' \
-        -e 's/637244726f6964/416e64726f6964/g' \
-        -e 's/57617368696e67746f6e/43616c69666f726e6961/g; s/53656174746c65/4f616b6c616e64/g')
+    echo "$DER" | xxd -r -p > "$2"
+    NEW=$(neutralize "$2" | xxd -p | tr -d '\n')
+    [ "$NEW" != "$DER" ] || return 1
     NEW=$({
         echo "-----BEGIN CERTIFICATE-----"
         echo "$NEW" | xxd -r -p | base64 -w 64
@@ -559,9 +676,13 @@ neutralize_otacerts() {
     OLD_SUM=$(hex_bytes "$ZIP" 14 4)
     NEW_SUM=$(crc32_le "$NEW")
     [ "$OLD_SUM" = "$(crc32_le "$ENTRY")" ] || return 1
-    # 6c69...: "lineage" in the name of the entry.
-    echo "$ZIP" | sed -e "s/$ENTRY/$NEW/" -e "s/$OLD_SUM/$NEW_SUM/g" \
-        -e 's/6c696e65616765/616e64726f6964/g' | xxd -r -p
+    # The name of the entry mentions the ROM as well.
+    echo "$ZIP" | sed -e "s/$ENTRY/$NEW/" -e "s/$OLD_SUM/$NEW_SUM/g" | xxd -r -p > "$2"
+    ZIP=$(neutralize "$2" | xxd -p | tr -d '\n')
+    case "$ZIP" in
+        *"$NEW"*) echo "$ZIP" | xxd -r -p > "$2" ;;
+        *) return 1 ;;
+    esac
 }
 
 # CRC-32 of hexadecimal data as ZIP stores it; gzip appends the same checksum.
@@ -574,6 +695,15 @@ label_of() {
     /system/bin/stat -c %C "$1"
 }
 
+# The copies must not fill up the storage.
+has_space_for() {
+    local FREE
+    # shellcheck disable=SC2046 # numbers
+    set -- $(stat -c %s "$1") $(stat -f -c '%a %S' "$RESOURCE_CACHE")
+    FREE=$(($2 / 1024 * $3 / 1024))
+    [ "$FREE" -gt $(($1 / 1048576 * 2 + 256)) ]
+}
+
 # refresh_copies MAP < originals
 # Keeps a neutral copy of each file and rewrites MAP ("original<TAB>copy").
 # Owner, mode, label and time match the original.
@@ -581,12 +711,13 @@ refresh_copies() {
     local MAP="$1" ORIGINAL COPY
     : > "$MAP.new"
     while IFS= read -r ORIGINAL; do
-        [ -f "$ORIGINAL" ] || continue
+        [ -f "$ORIGINAL" ] && ! names_rom_library "$ORIGINAL" && has_space_for "$ORIGINAL" || continue
         COPY=$(copy_path "$MAP" "$ORIGINAL")
         case "$ORIGINAL" in
-            */otacerts.zip) neutralize_otacerts "$ORIGINAL" ;;
-            *) neutralize < "$ORIGINAL" ;;
-        esac > "$COPY.tmp"
+            */otacerts.zip) neutralize_otacerts "$ORIGINAL" "$COPY.tmp" || : > "$COPY.tmp" ;;
+            *.gz) neutralize_gzip "$ORIGINAL" "$COPY.tmp" || : > "$COPY.tmp" ;;
+            *) neutralize "$ORIGINAL" > "$COPY.tmp" ;;
+        esac
         if [ "$(stat -c %s "$COPY.tmp")" != "$(stat -c %s "$ORIGINAL")" ] || mentions_rom "$COPY.tmp"; then
             rm -f "$COPY.tmp"
             continue
@@ -625,50 +756,11 @@ uid_gaps() {
         END { if (next_uid <= 19999) print next_uid "-19999" }'
 }
 
-# overlay_targets LIST < output of "cmd overlay list": the packages that load an
-# overlay in LIST.
-overlay_targets() {
-    awk -v list="$1" '
-        BEGIN { while ((getline name < list) > 0) hidden[name] = 1 }
-        NF == 1 { target = $1; next }
-        $NF in hidden { print target }' | sort -u
-}
-
 # The app ids of the packages that system_server gives unfiltered answers to.
 visible_app_ids() {
     config_list "$1" system_packages exclude_packages | awk '
         FILENAME != "-" { id[$1] = $2 % 100000; next }
         ($1 in id) && id[$1] >= 10000 { print id[$1] }' "$PACKAGES_LIST" - | sort -nu
-}
-
-# viewer_candidates DIR: the packages that need the hidden files.  Everybody else
-# must not see them, because SUSFS has one list for all hidden paths, those of
-# other modules included.
-viewer_candidates() {
-    cat "$1/hidden_packages.txt"
-    /system/bin/cmd overlay list 2>/dev/null | overlay_targets "$1/hidden_packages.txt"
-    /system/bin/cmd role get-role-holders android.app.role.HOME 2>/dev/null | tr ';' '\n'
-    # These show the names and icons of other apps.
-    local PACKAGE
-    for PACKAGE in systemui permissioncontroller intentresolver packageinstaller documentsui; do
-        printf '%s\n' "com.android.$PACKAGE" "com.google.android.$PACKAGE"
-    done
-    config_list "$1" susfs_visible_packages
-}
-
-# path_viewers < package names: drops packages that are not installed, and those
-# that check the integrity of
-# the device.  They are system packages, but do not need the ROM's files, and
-# whoever is exempt from SUSFS sees what other modules hide as well.  Compares
-# UIDs, because a shared UID would let them in again.
-path_viewers() {
-    awk '
-        FILENAME != "-" { uid[$1] = $2; next }
-        !checked++ {
-            split("com.google.android.gms com.google.android.gsf com.android.vending", name, " ")
-            for (i in name) if (name[i] in uid) blocked[uid[name[i]]] = 1
-        }
-        ($1 in uid) && !(uid[$1] in blocked)' "$PACKAGES_LIST" -
 }
 
 # ordinary_uids LIST: the UID ranges of all apps, in every user and work
@@ -696,26 +788,30 @@ has_isolated_service() {
 
 # --- Property index --------------------------------------------------------
 
-# rename_in_index FILE OLD NEW...
+# rename_in_index FILE OLD
 # Renames nodes of /dev/__properties__/property_info, which every app can read,
 # once the properties themselves are gone.  bionic searches siblings by name,
-# so a NEW name qualifies only if no other name sorts between it and OLD.
+# so a new name qualifies only if no other name sorts between it and OLD.  Tries
+# OLD with another letter: the third, or one after it.
 rename_in_index() {
-    local FILE="$1" OLD="$2" NEW NAMES
-    shift 2
-    mentions "$OLD" "$FILE" || return 0
-    NAMES=$(LC_ALL=C tr -c 'a-zA-Z0-9_.:@-' '\n' < "$FILE")
-    for NEW in "$@"; do
-        [ "${#NEW}" = "${#OLD}" ] || continue
-        echo "$NAMES" | LC_ALL=C awk -v old="$OLD" -v new="$NEW" '
-            BEGIN { low = old < new ? old : new; high = (old < new ? new : old) "~" }
-            index($0, old) == 1 || $0 == "" { next }
-            $0 "" >= low && $0 "" <= high { taken = 1 }
-            END { exit taken }' || continue
-        replace_in_index "$FILE" "$OLD" "$NEW"
-        return
-    done
-    return 1
+    local NEW
+    mentions "$2" "$1" || return 0
+    NEW=$(LC_ALL=C tr -c 'a-zA-Z0-9_.:@-' '\n' < "$1" | LC_ALL=C awk -v old="$2" '
+        index($0, old) == 1 || $0 == "" { next }
+        { names[++count] = $0 "" }
+        END {
+            for (at = 3; at <= length(old); at++)
+                for (letter = 1; letter <= 26; letter++) {
+                    new = substr(old, 1, at - 1) substr("abcdefghijklmnopqrstuvwxyz", letter, 1) substr(old, at + 1)
+                    if (new == old) continue
+                    low = old < new ? old : new
+                    high = (old < new ? new : old) "~"
+                    taken = 0
+                    for (i = 1; i <= count && !taken; i++) taken = names[i] >= low && names[i] <= high
+                    if (!taken) { print new; exit }
+                }
+        }')
+    [ -n "$NEW" ] && replace_in_index "$1" "$2" "$NEW"
 }
 
 # replace_in_index FILE OLD NEW: writes only the bytes that differ, because every

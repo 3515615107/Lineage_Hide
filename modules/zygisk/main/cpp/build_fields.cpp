@@ -40,49 +40,78 @@ std::string read_property(const char *name) {
     return value;
 }
 
-void sync_field(JNIEnv *env, jclass clazz, const BuildField &field) {
-    const std::string expected = read_property(field.property);
-    if (expected.empty()) return;
-    const jfieldID id = env->GetStaticFieldID(clazz, field.name, "Ljava/lang/String;");
-    if (!id) return clear_jni_exception(env);
-    auto current = static_cast<jstring>(env->GetStaticObjectField(clazz, id));
-    if (current) {
-        const char *text = env->GetStringUTFChars(current, nullptr);
-        const bool same = text && expected == text;
-        if (text) env->ReleaseStringUTFChars(current, text);
-        env->DeleteLocalRef(current);
-        if (same) return;
+// Writes static fields of Build.  They are final, and a write through JNI or
+// reflection depends on the release and the target SDK: it may end the process.
+// Unsafe stores a value at an offset, as the runtime itself does.
+class StaticFields {
+public:
+    StaticFields(JNIEnv *env, const char *class_name) : env_(env) {
+        class_ = env->FindClass(class_name);
+        jclass field = class_ ? env->FindClass("java/lang/reflect/Field") : nullptr;
+        jclass type = field ? env->FindClass("sun/misc/Unsafe") : nullptr;
+        if (type) {
+            get_offset_ = env->GetMethodID(field, "getOffset", "()I");
+            const jfieldID instance = env->GetStaticFieldID(type, "theUnsafe", "Lsun/misc/Unsafe;");
+            put_object_ = env->GetMethodID(type, "putObject", "(Ljava/lang/Object;JLjava/lang/Object;)V");
+            put_boolean_ = env->GetMethodID(type, "putBoolean", "(Ljava/lang/Object;JZ)V");
+            if (!env->ExceptionCheck()) unsafe_ = env->GetStaticObjectField(type, instance);
+        }
+        clear_jni_exception(env);
     }
-    jstring value = env->NewStringUTF(expected.c_str());
-    if (value) {
-        env->SetStaticObjectField(clazz, id, value);
-        env->DeleteLocalRef(value);
-    }
-    clear_jni_exception(env);
-}
 
-void sync_boolean(JNIEnv *env, jclass clazz, const char *name, bool value) {
-    const jfieldID id = env->GetStaticFieldID(clazz, name, "Z");
-    if (id) env->SetStaticBooleanField(clazz, id, value ? JNI_TRUE : JNI_FALSE);
-    clear_jni_exception(env);
-}
+    void write(const char *name, const std::string &value) {
+        const jfieldID id = find(name, "Ljava/lang/String;");
+        if (!id || value.empty()) return;
+        auto current = static_cast<jstring>(env_->GetStaticObjectField(class_, id));
+        const char *text = current ? env_->GetStringUTFChars(current, nullptr) : nullptr;
+        const bool same = text && value == text;
+        if (text) env_->ReleaseStringUTFChars(current, text);
+        jstring replacement = same ? nullptr : env_->NewStringUTF(value.c_str());
+        const jlong at = replacement ? offset(id) : 0;
+        if (at > 0) env_->CallVoidMethod(unsafe_, put_object_, class_, at, replacement);
+        clear_jni_exception(env_);
+    }
+
+    void write(const char *name, bool value) {
+        const jfieldID id = find(name, "Z");
+        const jlong at = id ? offset(id) : 0;
+        if (at > 0) env_->CallVoidMethod(unsafe_, put_boolean_, class_, at, value ? JNI_TRUE : JNI_FALSE);
+        clear_jni_exception(env_);
+    }
+
+private:
+    jfieldID find(const char *name, const char *type) {
+        const jfieldID id = unsafe_ ? env_->GetStaticFieldID(class_, name, type) : nullptr;
+        clear_jni_exception(env_);
+        return id;
+    }
+
+    jlong offset(jfieldID id) {
+        jobject field = env_->ToReflectedField(class_, id, JNI_TRUE);
+        const jint offset = field ? env_->CallIntMethod(field, get_offset_) : 0;
+        return env_->ExceptionCheck() ? 0 : offset;
+    }
+
+    JNIEnv *env_;
+    jclass class_ = nullptr;
+    jobject unsafe_ = nullptr;
+    jmethodID get_offset_ = nullptr;
+    jmethodID put_object_ = nullptr;
+    jmethodID put_boolean_ = nullptr;
+};
 } // namespace
 
-void sync_build_fields(JNIEnv *env) {
-    if (!env || env->ExceptionCheck()) return;
-    if (jclass build = env->FindClass("android/os/Build")) {
-        for (const BuildField &field : kBuildFields) sync_field(env, build, field);
-        const std::string type = read_property("ro.build.type");
-        if (!type.empty()) {
-            sync_boolean(env, build, "IS_USER", type == "user");
-            sync_boolean(env, build, "IS_USERDEBUG", type == "userdebug");
-        }
-        env->DeleteLocalRef(build);
+void sync_build_fields(JNIEnv *env, const std::string &hardware) {
+    if (env->ExceptionCheck() || env->PushLocalFrame(64) < 0) return clear_jni_exception(env);
+    StaticFields build(env, "android/os/Build");
+    for (const BuildField &field : kBuildFields) build.write(field.name, read_property(field.property));
+    const std::string type = read_property("ro.build.type");
+    if (!type.empty()) {
+        build.write("IS_USER", type == "user");
+        build.write("IS_USERDEBUG", type == "userdebug");
     }
-    clear_jni_exception(env);
-    if (jclass version = env->FindClass("android/os/Build$VERSION")) {
-        for (const BuildField &field : kVersionFields) sync_field(env, version, field);
-        env->DeleteLocalRef(version);
-    }
-    clear_jni_exception(env);
+    build.write("HARDWARE", hardware);
+    StaticFields version(env, "android/os/Build$VERSION");
+    for (const BuildField &field : kVersionFields) version.write(field.name, read_property(field.property));
+    env->PopLocalFrame(nullptr);
 }

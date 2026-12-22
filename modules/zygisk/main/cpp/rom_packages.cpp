@@ -1,15 +1,48 @@
 #include "rom_packages.h"
 
-#include "feature_filter.h"
-#include "service_filter.h"
-
 #include <algorithm>
 #include <cstdio>
 #include <unistd.h>
 
 namespace {
+std::vector<std::string> g_names;
 std::vector<std::string> g_packages;
 std::vector<std::string> g_paths;
+std::vector<std::string> g_services;
+std::vector<std::string> g_signers;
+std::vector<std::string> g_framework_names;
+// "org.lineageos." for the package org.lineageos.etar.
+std::vector<std::string> g_namespaces;
+
+char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; }
+
+std::size_t find_name(std::string_view text, std::string_view name) {
+    const auto at = std::search(text.begin(), text.end(), name.begin(), name.end(),
+                                [](char a, char b) { return lower(a) == b; });
+    return at == text.end() ? std::string_view::npos : static_cast<std::size_t>(at - text.begin());
+}
+
+// The part of a package name up to the first label with a name of the ROM.
+void add_namespace(std::string_view package) {
+    for (std::size_t begin = 0; begin < package.size();) {
+        const std::size_t end = std::min(package.find('.', begin), package.size());
+        if (contains_rom_name(package.substr(begin, end - begin))) {
+            std::string prefix = std::string(package.substr(0, end)) + '.';
+            // Android's own packages may name the ROM at the end only.
+            if (!prefix.starts_with("com.android.") && !prefix.starts_with("android.") &&
+                std::find(g_namespaces.begin(), g_namespaces.end(), prefix) == g_namespaces.end()) {
+                g_namespaces.push_back(std::move(prefix));
+            }
+            return;
+        }
+        begin = end + 1;
+    }
+}
+
+void find_namespaces() {
+    g_namespaces.clear();
+    for (const std::string &package : g_packages) add_namespace(package);
+}
 } // namespace
 
 std::vector<std::string> read_list(int list_fd) {
@@ -47,12 +80,14 @@ bool is_listed_path(std::string_view path) {
     });
 }
 
-// The URI scheme and the MIME type of LineageParts.  The dot leaves out addresses
-// such as content://com.example.lineage/.
+// The URI scheme and the MIME type of LineageParts, "lineage:" and
+// "lineage/profile".  The dot leaves out addresses such as
+// content://com.example.lineage/.
 bool names_rom_scheme(std::string_view text) {
-    for (std::string_view name : {"lineage:", "lineage/profile"}) {
-        for (std::size_t at = text.find(name); at != std::string_view::npos;
-             at = text.find(name, at + 1)) {
+    for (const std::string &name : g_names) {
+        for (std::size_t at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
+            const std::string_view rest = text.substr(at + name.size());
+            if (!rest.starts_with(':') && !rest.starts_with("/profile")) continue;
             if (at == 0 || (text[at - 1] != '.' && text[at - 1] != '_' && text[at - 1] != '-')) return true;
         }
     }
@@ -69,29 +104,93 @@ bool is_named_after_package(std::string_view name) {
 }
 } // namespace
 
-void load_hidden_packages(int list_fd) { g_packages = read_list(list_fd); }
+void load_rom_names(int list_fd) {
+    g_names = read_list(list_fd);
+    find_namespaces();
+}
+
+void load_hidden_packages(int list_fd) {
+    g_packages = read_list(list_fd);
+    find_namespaces();
+}
 
 void load_hidden_paths(int list_fd) { g_paths = read_list(list_fd); }
+
+void load_rom_signers(int list_fd) { g_signers = read_list(list_fd); }
+
+const std::vector<std::string> &rom_names() { return g_names; }
+const std::vector<std::string> &rom_signers() { return g_signers; }
+
+void load_hidden_services(int list_fd) { g_services = read_list(list_fd); }
+
+void load_framework_names(int list_fd) { g_framework_names = read_list(list_fd); }
+
+bool contains_rom_name(std::string_view text) {
+    return std::any_of(g_names.begin(), g_names.end(), [&](const std::string &name) {
+        return find_name(text, name) != std::string_view::npos;
+    });
+}
+
+bool in_rom_namespace(std::string_view name) {
+    return std::any_of(g_namespaces.begin(), g_namespaces.end(),
+                       [&](const std::string &prefix) { return name.starts_with(prefix); });
+}
+
+namespace {
+// "lineageos.x", which no app can be called: that takes a domain.
+bool in_platform_namespace(std::string_view name) {
+    const std::size_t dot = name.find('.');
+    return dot != std::string_view::npos && in_rom_namespace(name) && contains_rom_name(name.substr(0, dot));
+}
+} // namespace
+
+bool hide_service(std::string_view service) {
+    return contains_rom_name(service) ||
+           std::binary_search(g_services.begin(), g_services.end(), service, std::less<>());
+}
+
+bool hide_feature(std::string_view feature) { return in_rom_namespace(feature); }
+
+bool hide_authority(std::string_view authority) {
+    return authority.find('.') == std::string_view::npos && contains_rom_name(authority);
+}
+
+bool hide_unused_authority(std::string_view authority) {
+    return hide_authority(authority) &&
+           !std::binary_search(g_framework_names.begin(), g_framework_names.end(), authority, std::less<>());
+}
+
+bool hide_action(std::string_view action) {
+    return in_platform_namespace(action) || is_named_after_package(action);
+}
 
 bool hide_package(std::string_view package) {
     return std::binary_search(g_packages.begin(), g_packages.end(), package, std::less<>());
 }
 
 bool hide_system_path(std::string_view path) {
-    // Every ROM keyword of the service filter also marks its files; the name of
-    // a user's app never starts with one of these directories.
+    // The path of a user's app never starts with one of these directories.
     constexpr std::string_view kRoots[] = {"/system", "/product", "/vendor", "/odm",
                                            "/data/resource-cache"};
     return std::any_of(std::begin(kRoots), std::end(kRoots),
                        [&](std::string_view root) { return path.starts_with(root); }) &&
-           (contains_rom_keyword(path) || is_listed_path(path));
+           (contains_rom_name(path) || is_listed_path(path));
 }
 
 std::string neutral_system_path(std::string_view path) {
+    if (path.find("platform-res") != std::string_view::npos) return "/system/framework/framework-res.apk";
     std::string out(path);
-    if (out.find("platform-res") != std::string::npos) return "/system/framework/framework-res.apk";
-    for (std::string_view name : {"lineageos.", "lineage_", "lineage", "Lineage"}) {
-        for (std::size_t at; (at = out.find(name)) != std::string::npos;) out.erase(at, name.size());
+    for (const std::string &name : g_names) {
+        for (std::size_t at; (at = find_name(out, name)) != std::string_view::npos;) {
+            std::size_t size = name.size();
+            for (std::string_view tail : {"os.", "_"}) {
+                if (std::string_view(out).substr(at + size).starts_with(tail)) {
+                    size += tail.size();
+                    break;
+                }
+            }
+            out.erase(at, size);
+        }
     }
     // No part to drop: a generic name in the same directory.
     if (hide_system_path(out)) out = out.substr(0, out.find('/', 1)) + "/overlay/FrameworksBaseOverlay.apk";
@@ -111,26 +210,16 @@ std::string_view element_class(std::string_view class_name) {
     return class_name.substr(1, class_name.size() - 2);
 }
 
-bool hide_boot_class(std::string_view class_name) {
-    class_name = element_class(class_name);
-    constexpr std::string_view kPrefixes[] = {
-        "android.adb.ADBRootService", "android.adbroot.", "lineageos.", "org.lineageos.",
-        "vendor.lineage.",
-    };
-    return std::any_of(std::begin(kPrefixes), std::end(kPrefixes),
-                       [&](std::string_view prefix) { return class_name.starts_with(prefix); });
-}
-
 bool hide_rom_authority(std::string_view authority) {
     return hide_authority(authority) || is_named_after_package(authority);
 }
 
 bool hide_rom_permission(std::string_view permission) {
-    return hide_permission(permission) || is_named_after_package(permission);
+    return in_platform_namespace(permission) || is_named_after_package(permission);
 }
 
 bool hide_system_class(std::string_view class_name) {
-    return class_name.starts_with("com.android.") && contains_rom_keyword(class_name);
+    return class_name.starts_with("com.android.") && contains_rom_name(class_name);
 }
 
 bool mentions_hidden_package(std::string_view bytes) {
@@ -140,7 +229,10 @@ bool mentions_hidden_package(std::string_view bytes) {
     for (char c : bytes) {
         if (c != '\0') text.push_back(c);
     }
-    return text.find("lineageos.") != std::string::npos || names_rom_scheme(text) ||
+    return names_rom_scheme(text) ||
+           std::any_of(g_namespaces.begin(), g_namespaces.end(), [&](const std::string &prefix) {
+               return text.find(prefix) != std::string::npos;
+           }) ||
            std::any_of(g_packages.begin(), g_packages.end(), [&](const std::string &package) {
                return text.find(package) != std::string::npos;
            });

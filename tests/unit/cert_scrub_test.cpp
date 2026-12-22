@@ -9,8 +9,12 @@
 #include <string_view>
 
 using cert_scrub::Bytes;
-using cert_scrub::names_rom;
-using cert_scrub::scrub_certificate;
+
+const std::vector<std::string> kSigners = {"LineageOS"};
+
+std::optional<Bytes> scrub_certificate(const Bytes &certificate, const std::string &manufacturer) {
+    return cert_scrub::scrub_certificate(certificate, kSigners, manufacturer);
+}
 
 namespace {
 
@@ -88,12 +92,13 @@ bool well_formed(const Bytes &in, std::size_t begin, std::size_t end) {
 int main() {
     const Bytes certificate = decode(kCertificate);
     CHECK(well_formed(certificate, 0, certificate.size()));
-    CHECK(names_rom(certificate));
+    CHECK(!cert_scrub::scrub_certificate(certificate, {}, "Google"));
+    CHECK(!cert_scrub::scrub_certificate(certificate, {"crDroid"}, "Google"));
 
     const auto scrubbed = scrub_certificate(certificate, "Google");
     CHECK(scrubbed);
     CHECK(well_formed(*scrubbed, 0, scrubbed->size()));
-    CHECK(!names_rom(*scrubbed));
+    CHECK(!contains(*scrubbed, "LineageOS"));
     CHECK(contains(*scrubbed, "Google Inc."));
     CHECK(!contains(*scrubbed, "Seattle"));
     // Same input, same output: packages that share a signer still do.

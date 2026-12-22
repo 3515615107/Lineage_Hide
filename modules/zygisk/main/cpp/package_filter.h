@@ -43,8 +43,8 @@ enum class Reply {
     kUsageEvents,
 };
 
-// Looks up classes and fields; call before specialization, when hidden APIs are
-// still accessible.
+// Looks up classes and fields; call right after specialization, see
+// prepare_binder_hook().
 bool init(JNIEnv *env);
 bool ready();
 

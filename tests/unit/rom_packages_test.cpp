@@ -61,9 +61,51 @@ int main(int argc, char **argv) {
     // A user's app is never on the list, whatever its name.
     CHECK(!hide_package("com.ncsoft.lineage"));
 
+    // The names come from the device, so without them nothing belongs to a ROM.
+    CHECK(!contains_rom_name("lineage"));
+    file = std::fopen(path.c_str(), "w");
+    CHECK(file);
+    std::fputs("adbroot\nlineage\nseedvault\n", file);
+    std::fclose(file);
+    load_rom_names(open(path.c_str(), O_RDONLY));
+    CHECK(contains_rom_name("x LineageOS y"));
+    CHECK(contains_rom_name("ADBRootService"));
+    CHECK(!contains_rom_name("linea.ge"));
+    file = std::fopen(path.c_str(), "w");
+    CHECK(file);
+    std::fputs("# comment\n\norg.lineageos.etar\ncom.stevesoltys.seedvault\r\nlineageos.platform\n"
+               "com.android.settings.lineage\n", file);
+    std::fclose(file);
+    load_hidden_packages(open(path.c_str(), O_RDONLY));
+
     const std::vector<std::string> list = read_list(open(path.c_str(), O_RDONLY));
-    CHECK(list.size() == 3 && list[0] == "com.stevesoltys.seedvault");
+    CHECK(list.size() == 4 && list[1] == "com.stevesoltys.seedvault");
     CHECK(read_list(-1).empty());
+
+    CHECK(in_rom_namespace("org.lineageos.x"));
+    CHECK(in_rom_namespace("lineageos.x"));
+    CHECK(!in_rom_namespace("com.android.settings.lineage.x"));
+    CHECK(!in_rom_namespace("com.ncsoft.lineage.x"));
+    CHECK(hide_feature("org.lineageos.trust"));
+    CHECK(!hide_feature("android.hardware.camera"));
+    CHECK(hide_action("lineageos.intent.action.UPDATE_PREFERENCE"));
+    CHECK(hide_action("org.lineageos.etar.VIEW"));
+    CHECK(!hide_action("org.lineageos.unofficial.VIEW"));
+    CHECK(hide_authority("lineagesettings"));
+    CHECK(!hide_authority("com.ncsoft.lineage"));
+
+    CHECK(hide_service("lineagehardware"));
+    CHECK(!hide_service("profile"));
+    file = std::fopen(path.c_str(), "w");
+    CHECK(file);
+    std::fputs("lineagesettings\nprofile\n", file);
+    std::fclose(file);
+    load_hidden_services(open(path.c_str(), O_RDONLY));
+    CHECK(hide_service("profile"));
+    CHECK(!hide_service("profiles"));
+    CHECK(hide_unused_authority("lineagesettings"));
+    load_framework_names(open(path.c_str(), O_RDONLY));
+    CHECK(!hide_unused_authority("lineagesettings"));
 
     CHECK(hide_rom_authority("org.lineageos.etar"));
     CHECK(hide_rom_authority("org.lineageos.etar.fileprovider"));
@@ -117,16 +159,6 @@ int main(int argc, char **argv) {
     CHECK(hide_framework_string("org.lineageos.etar"));
     CHECK(!hide_framework_string("com.android.settings/.Settings"));
 
-    CHECK(hide_boot_class("android.adb.ADBRootService"));
-    CHECK(hide_boot_class("android.adbroot.IADBRootService$Stub"));
-    CHECK(hide_boot_class("lineageos.providers.LineageSettings"));
-    CHECK(!hide_boot_class("android.app.Activity"));
-    CHECK(hide_boot_class("[Landroid.adbroot.IADBRootService;"));
-    CHECK(hide_boot_class("[[Llineageos.providers.LineageSettings;"));
-    CHECK(!hide_boot_class("[Landroid.app.Activity;"));
-    CHECK(!hide_boot_class("[I"));
-    CHECK(!hide_boot_class("["));
-    CHECK(!hide_boot_class(""));
     CHECK(element_class("[[La.B;") == "a.B");
     CHECK(element_class("a.B") == "a.B");
     CHECK(element_class("[I").empty());

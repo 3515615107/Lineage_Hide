@@ -254,14 +254,16 @@ if [ -f "$old_config" ]; then
             "/system_ext/etc/init/init.lineage-system_ext.rc",
             "/system_ext/etc/permissions/AudioFX.xml",
             "/system_ext/etc/permissions/Updater.xml"
-        ]
+        ] |
+        # This was not part of the configuration before it had names.
+        if $old[0] | has("rom_names") then . else .susfs_find_patterns += ["*backuptool*"] end
     ' || true
 fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$JQ" 0 0 0755
 
 print_msg "* Listing system packages and the ROM's own." "* 正在生成系统应用与 ROM 应用列表。"
-write_package_lists "$MODPATH" || abort_msg "! PackageManager does not answer." "! PackageManager 无响应。"
+write_rom_lists "$MODPATH" || abort_msg "! PackageManager does not answer." "! PackageManager 无响应。"
 print_msg "* ROM packages hidden from apps: $(grep -c . "$MODPATH/hidden_packages.txt")" "* 对应用隐藏的 ROM 软件包：$(grep -c . "$MODPATH/hidden_packages.txt")"
 print_msg "* To let an app see them, exclude it in the WebUI and reboot." "* 如需让某个应用可见，请在 WebUI 中将其排除并重启手机。"
 
@@ -315,9 +317,7 @@ backup() {
 
 print_msg "* Fixing build.prop files." "* 修复 build.prop。"
 model=$(getprop ro.product.model)
-device=$(sed -n 's/^ro.lineage.device=//p' "/system/build.prop")
-[ -n "$device" ] || device=$(getprop ro.lineage.device)
-[ -n "$device" ] || device=$(getprop ro.product.device)
+device=$(rom_device)
 release=$(getprop ro.build.version.release)
 security_patch=$(getprop ro.build.version.security_patch)
 # Read the files rather than the properties, which an installed version of this

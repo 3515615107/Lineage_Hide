@@ -1,12 +1,10 @@
 #include "binder_hook.h"
-#include "broadcast_filter.h"
-#include "feature_filter.h"
+#include "caller.h"
 #include "log.h"
 #include "package_filter.h"
 #include "parcel_codec.h"
 #include "rom_packages.h"
 #include "service_cache.h"
-#include "service_filter.h"
 
 #include <algorithm>
 #include <array>
@@ -18,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <unistd.h>
+#include <utility>
 
 #ifndef TF_ONE_WAY
 #define TF_ONE_WAY 0x01
@@ -29,7 +28,9 @@
 namespace {
 // Performs a transaction without any filtering.
 Transact g_transact = nullptr;
-bool g_jni_hook_installed = false;
+// The hooks pass everything on until the process has its identity and the
+// framework's classes have been looked up; see prepare_binder_hook().
+std::atomic<bool> g_ready{false};
 // Whether this process also has to filter what system_server says.
 bool g_filter_system_services = true;
 
@@ -114,10 +115,10 @@ std::array g_rules = {
          nullptr, 0},
     Rule{kIPermissionManager, "getPermissionInfo", Action::kRewriteName, hide_rom_permission, false,
          nullptr, 0},
-    Rule{kIActivityManager, "broadcastIntent", Action::kRewriteIntent, hide_broadcast_action, false,
+    Rule{kIActivityManager, "broadcastIntent", Action::kRewriteIntent, hide_action, false,
          nullptr, 0},
     Rule{kIActivityManager, "broadcastIntentWithFeature", Action::kRewriteIntent,
-         hide_broadcast_action, false, nullptr, 0},
+         hide_action, false, nullptr, 0},
     Rule{kIActivityManager, "getContentProvider", Action::kProviderLookup, hide_rom_authority, false,
          nullptr, 0},
     object_rule(kIPackageManager, "getPackageInfo", Reply::kPackageInfo),
@@ -218,19 +219,6 @@ struct ParcelMethods {
     jmethodID set_data_size = nullptr;
 };
 
-struct CallerMethods {
-    jclass thread_class = nullptr;
-    jclass class_class = nullptr;
-    jclass class_not_found = nullptr;
-    jmethodID current_thread = nullptr;
-    jmethodID get_stack_trace = nullptr;
-    jmethodID get_class_name = nullptr;
-    jmethodID for_name = nullptr;
-};
-
-CallerMethods g_caller_methods;
-bool g_caller_methods_ready = false;
-
 ParcelMethods g_parcel_methods;
 pthread_mutex_t g_parcel_mutex = PTHREAD_MUTEX_INITIALIZER;
 std::atomic<bool> g_parcel_methods_ready{false};
@@ -267,11 +255,11 @@ jint transaction_code(JNIEnv *env, const char *descriptor, const char *transacti
     return code;
 }
 
-void init_transactions(JNIEnv *env) {
+void init_transactions(JNIEnv *env, bool all) {
     const char *resolved_descriptor = nullptr;
     jclass stub = nullptr;
-    int resolved = 0;
     for (Rule &rule : g_rules) {
+        if (!all && rule.descriptor != kIServiceManager) continue;
         if (rule.descriptor != resolved_descriptor) {
             if (stub) env->DeleteLocalRef(stub);
             std::string name = std::string(rule.descriptor) + "$Stub";
@@ -284,14 +272,8 @@ void init_transactions(JNIEnv *env) {
         }
         const std::string field = std::string("TRANSACTION_") + rule.transaction;
         rule.code = stub ? read_transaction_field(env, stub, field.c_str()) : 0;
-        if (rule.code > 0) {
-            ++resolved;
-        } else {
-            log_info("no transaction %s.%s", rule.descriptor, rule.transaction);
-        }
     }
     if (stub) env->DeleteLocalRef(stub);
-    log_info("binder transactions resolved: %d/%d", resolved, static_cast<int>(g_rules.size()));
 }
 
 bool init_parcel_methods(JNIEnv *env) {
@@ -539,115 +521,6 @@ jint interface_name_position(JNIEnv *env, jobject parcel, const char *descriptor
     return -1;
 }
 
-bool init_caller_methods(JNIEnv *env) {
-    if (g_caller_methods_ready) return true;
-    if (!env || env->ExceptionCheck()) return false;
-    if (env->PushLocalFrame(8) < 0) {
-        clear_jni_exception(env);
-        return false;
-    }
-    CallerMethods methods;
-    jclass thread = env->FindClass("java/lang/Thread");
-    jclass element = !env->ExceptionCheck() ? env->FindClass("java/lang/StackTraceElement") : nullptr;
-    jclass class_class = !env->ExceptionCheck() ? env->FindClass("java/lang/Class") : nullptr;
-    jclass class_not_found = !env->ExceptionCheck() ? env->FindClass("java/lang/ClassNotFoundException") : nullptr;
-    if (thread && element && class_class && class_not_found && !env->ExceptionCheck()) {
-        methods.current_thread = env->GetStaticMethodID(thread, "currentThread", "()Ljava/lang/Thread;");
-        if (!env->ExceptionCheck()) {
-            methods.get_stack_trace = env->GetMethodID(thread, "getStackTrace", "()[Ljava/lang/StackTraceElement;");
-        }
-        if (!env->ExceptionCheck()) {
-            methods.get_class_name = env->GetMethodID(element, "getClassName", "()Ljava/lang/String;");
-        }
-        if (!env->ExceptionCheck()) {
-            methods.for_name = env->GetStaticMethodID(class_class, "forName",
-                                                     "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
-        }
-        if (!env->ExceptionCheck()) methods.thread_class = static_cast<jclass>(env->NewGlobalRef(thread));
-        if (!env->ExceptionCheck()) methods.class_class = static_cast<jclass>(env->NewGlobalRef(class_class));
-        if (!env->ExceptionCheck()) methods.class_not_found = static_cast<jclass>(env->NewGlobalRef(class_not_found));
-    }
-    const bool ready = !env->ExceptionCheck() && methods.current_thread && methods.get_stack_trace &&
-                       methods.get_class_name && methods.for_name && methods.thread_class &&
-                       methods.class_class && methods.class_not_found;
-    clear_jni_exception(env);
-    env->PopLocalFrame(nullptr);
-    if (!ready) {
-        if (methods.thread_class) env->DeleteGlobalRef(methods.thread_class);
-        if (methods.class_class) env->DeleteGlobalRef(methods.class_class);
-        if (methods.class_not_found) env->DeleteGlobalRef(methods.class_not_found);
-        return false;
-    }
-    g_caller_methods = methods;
-    g_caller_methods_ready = true;
-    return true;
-}
-
-bool is_app_service_caller(JNIEnv *env) {
-    if (!g_caller_methods_ready || !env || env->ExceptionCheck()) return false;
-    if (env->PushLocalFrame(8) < 0) {
-        clear_jni_exception(env);
-        return false;
-    }
-    bool app_caller = false;
-    jobject thread = env->CallStaticObjectMethod(g_caller_methods.thread_class, g_caller_methods.current_thread);
-    auto stack = thread && !env->ExceptionCheck()
-                     ? static_cast<jobjectArray>(env->CallObjectMethod(thread, g_caller_methods.get_stack_trace))
-                     : nullptr;
-    const jsize count = stack && !env->ExceptionCheck() ? env->GetArrayLength(stack) : 0;
-    for (jsize index = 0; !env->ExceptionCheck() && index < count && index < 96; ++index) {
-        jobject element = env->GetObjectArrayElement(stack, index);
-        auto name = element && !env->ExceptionCheck()
-                        ? static_cast<jstring>(env->CallObjectMethod(element, g_caller_methods.get_class_name))
-                        : nullptr;
-        const std::string class_name = !env->ExceptionCheck() ? jstring_ascii(env, name) : std::string();
-        if (env->ExceptionCheck() || class_name.empty()) break;
-        constexpr const char *kPlumbing[] = {
-            "android.os.BinderProxy", "android.os.ServiceManager", "android.os.IServiceManager$",
-            "java.lang.Thread", "java.lang.reflect.", "java.lang.invoke.", "jdk.internal.reflect.",
-            "sun.reflect.", "libcore.reflect.", "dalvik.system.VMStack",
-        };
-        bool plumbing = false;
-        for (const char *prefix : kPlumbing) {
-            if (class_name.starts_with(prefix)) {
-                plumbing = true;
-                break;
-            }
-        }
-        if (plumbing) {
-            if (name) env->DeleteLocalRef(name);
-            if (element) env->DeleteLocalRef(element);
-            continue;
-        }
-        constexpr const char *kSystemPrefixes[] = {
-            "android.", "com.android.", "java.", "javax.", "jdk.", "sun.", "libcore.",
-            "dalvik.", "lineageos.", "org.lineageos.", "com.lineageos.",
-        };
-        bool framework = false;
-        for (const char *prefix : kSystemPrefixes) {
-            if (class_name.starts_with(prefix)) {
-                framework = true;
-                break;
-            }
-        }
-        if (!framework) {
-            jobject boot_class = env->CallStaticObjectMethod(g_caller_methods.class_class,
-                                                            g_caller_methods.for_name, name, JNI_FALSE, nullptr);
-            if (env->ExceptionCheck()) {
-                jthrowable failure = env->ExceptionOccurred();
-                env->ExceptionClear();
-                app_caller = failure && env->IsInstanceOf(failure, g_caller_methods.class_not_found);
-                if (failure) env->DeleteLocalRef(failure);
-            }
-            if (boot_class) env->DeleteLocalRef(boot_class);
-        }
-        break;
-    }
-    clear_jni_exception(env);
-    env->PopLocalFrame(nullptr);
-    return app_caller;
-}
-
 void recycle_request(JNIEnv *env, jobject parcel) {
     if (!parcel) return;
     jthrowable pending = env->ExceptionOccurred();
@@ -691,7 +564,7 @@ jobject filtered_name_request(JNIEnv *env, jobject parcel, jint name_position,
     const std::string service = valid && !env->ExceptionCheck() ? jstring_ascii(env, name) : std::string();
     jobject copy = nullptr;
     if (!env->ExceptionCheck() && !service.empty() && hide(service) &&
-        (!require_app_caller || is_app_service_caller(env))) {
+        (!require_app_caller || called_by_app(env))) {
         jstring replacement = replacement_for(env, name);
         if (replacement && !env->ExceptionCheck()) {
             copy = env->CallStaticObjectMethod(g_parcel_methods.cls, g_parcel_methods.obtain);
@@ -1098,7 +971,12 @@ jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, job
                             (rule->action == Action::kRewriteIntent && !package_queries))) {
             request = filtered_scanned_request(env, data_obj, rule->hide);
         } else if (rule && rule->action == Action::kProviderLookup) {
-            request = filtered_scanned_request(env, data_obj, hide_authority);
+            request = filtered_scanned_request(env, data_obj,
+                                               package_queries ? hide_unused_authority : hide_authority);
+            // The classes of the ROM rely on its settings provider.
+            if (request && !package_queries && called_by_rom_class(env)) {
+                recycle_request(env, std::exchange(request, nullptr));
+            }
         } else if (package_filter::ready() && g_filter_system_services &&
                    (rule              ? rule->action == Action::kFilterObjects
                     : package_queries ? *package_queries
@@ -1148,6 +1026,7 @@ jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, job
 jboolean hook_transact_native(JNIEnv *env, jobject proxy, jint code, jobject data, jobject reply,
                               jint flags) {
     if (!g_transact) return JNI_FALSE;
+    if (!g_ready.load(std::memory_order_acquire)) return g_transact(env, proxy, code, data, reply, flags);
     return transact_filtered(env, proxy, static_cast<jint>(getuid()), code, data, reply, flags, nullptr);
 }
 
@@ -1156,7 +1035,8 @@ jboolean hook_registration(JNIEnv *env, jobject proxy, jint code, jobject data, 
                            jint flags) {
     if (!g_proxy_transact) return JNI_FALSE;
     jobject request = nullptr;
-    if (code == g_add_service_code && data && !env->ExceptionCheck()) {
+    if (g_ready.load(std::memory_order_acquire) && code == g_add_service_code && data &&
+        !env->ExceptionCheck()) {
         const jint name_position = interface_name_position(env, data, kIServiceManager);
         if (name_position >= 0) {
             request = g_server.change_registration(env, data, name_position);
@@ -1170,7 +1050,8 @@ jboolean hook_registration(JNIEnv *env, jobject proxy, jint code, jobject data, 
 }
 
 void hook_write_binder(JNIEnv *env, jclass clazz, jlong parcel, jobject binder) {
-    jobject wrapper = binder ? g_server.wrapper_of(env, binder) : nullptr;
+    const bool ready = g_ready.load(std::memory_order_acquire);
+    jobject wrapper = ready && binder ? g_server.wrapper_of(env, binder) : nullptr;
     g_write_binder(env, clazz, parcel, wrapper ? wrapper : binder);
     if (wrapper) env->DeleteLocalRef(wrapper);
 }
@@ -1178,30 +1059,19 @@ void hook_write_binder(JNIEnv *env, jclass clazz, jlong parcel, jobject binder) 
 // The original functions may return a global reference, which must stay.
 jobject hook_read_binder(JNIEnv *env, jclass clazz, jlong parcel) {
     jobject binder = g_read_binder(env, clazz, parcel);
-    return binder && !env->ExceptionCheck() ? g_server.service_of(env, binder) : binder;
+    return binder && g_ready.load(std::memory_order_acquire) && !env->ExceptionCheck()
+               ? g_server.service_of(env, binder)
+               : binder;
 }
 
 jobject hook_wait_for_service(JNIEnv *env, jclass clazz, jstring name) {
     jobject binder = g_wait_for_service(env, clazz, name);
-    return binder && !env->ExceptionCheck() ? g_server.service_of(env, binder) : binder;
+    return binder && g_ready.load(std::memory_order_acquire) && !env->ExceptionCheck()
+               ? g_server.service_of(env, binder)
+               : binder;
 }
 
 Transact hook_binder_proxy(JNIEnv *env, zygisk::Api *api, Transact hook) {
-    jclass binder_proxy = env->FindClass("android/os/BinderProxy");
-    if (!binder_proxy) {
-        clear_jni_exception(env);
-        log_error("JNI BinderProxy hook unavailable: class not found");
-        return nullptr;
-    }
-    const jmethodID transact = env->GetMethodID(
-        binder_proxy, "transactNative", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z");
-    env->DeleteLocalRef(binder_proxy);
-    if (env->ExceptionCheck() || !transact) {
-        clear_jni_exception(env);
-        log_error("JNI BinderProxy hook unavailable: transactNative signature changed");
-        return nullptr;
-    }
-
     JNINativeMethod method{"transactNative", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z",
                            reinterpret_cast<void *>(hook)};
     api->hookJniNativeMethods(env, "android/os/BinderProxy", &method, 1);
@@ -1217,38 +1087,19 @@ Transact hook_binder_proxy(JNIEnv *env, zygisk::Api *api, Transact hook) {
 } // namespace
 
 bool install_jni_hook(JNIEnv *env, zygisk::Api *api, bool system_filter_active) {
-    if (g_jni_hook_installed) return true;
-    if (!env || !api || !init_parcel_methods(env)) {
-        log_error("JNI BinderProxy hook unavailable: Parcel methods not found");
-        return false;
-    }
     g_filter_system_services = !system_filter_active;
-    init_transactions(env);
-    if (g_filter_system_services && !package_filter::init(env)) {
-        log_error("package filter unavailable; ROM packages stay visible");
-    }
-    if (!init_caller_methods(env)) {
-        log_error("caller classification unavailable; direct service lookups left unchanged");
-    }
     g_transact = hook_binder_proxy(env, api, hook_transact_native);
-    if (!g_transact) return false;
-    g_jni_hook_installed = true;
-    log_info("BinderProxy.transactNative hook installed");
-    return true;
+    return g_transact != nullptr;
 }
 
-bool install_server_hook(JNIEnv *env, zygisk::Api *api, const ServerCallbacks &callbacks) {
-    if (!init_parcel_methods(env) || !g_parcel_methods.obtain || !g_parcel_methods.append_from ||
-        !g_parcel_methods.recycle || !g_parcel_methods.marshall || !g_parcel_methods.unmarshall ||
-        !package_filter::init(env)) {
-        return false;
-    }
-    init_transactions(env);
-    g_add_service_code = transaction_code(env, kIServiceManager, "addService");
-    if (g_add_service_code <= 0) return false;
-    g_server = callbacks;
-    g_transact = callbacks.forward;
+void prepare_binder_hook(JNIEnv *env) {
+    if (!g_transact || !init_parcel_methods(env)) return;
+    init_transactions(env, g_filter_system_services);
+    if (g_filter_system_services) package_filter::init(env);
+    g_ready.store(true, std::memory_order_release);
+}
 
+bool install_server_hook(JNIEnv *env, zygisk::Api *api) {
     // Services must not be wrapped without any of these.
     struct {
         const char *class_name;
@@ -1274,7 +1125,6 @@ bool install_server_hook(JNIEnv *env, zygisk::Api *api, const ServerCallbacks &c
         if (hook.method.fnPtr == replacement) hook.method.fnPtr = nullptr;
         *hook.original = hook.method.fnPtr;
         if (hook.method.fnPtr) continue;
-        log_error("%s.%s cannot be hooked", hook.class_name, hook.method.name);
         complete = false;
         break;
     }
@@ -1286,6 +1136,20 @@ bool install_server_hook(JNIEnv *env, zygisk::Api *api, const ServerCallbacks &c
         clear_jni_exception(env);
     }
     return false;
+}
+
+void prepare_server_hook(JNIEnv *env, const ServerCallbacks &callbacks) {
+    if (!init_parcel_methods(env) || !g_parcel_methods.obtain || !g_parcel_methods.append_from ||
+        !g_parcel_methods.recycle || !g_parcel_methods.marshall || !g_parcel_methods.unmarshall ||
+        !package_filter::init(env)) {
+        return;
+    }
+    init_transactions(env, true);
+    g_add_service_code = transaction_code(env, kIServiceManager, "addService");
+    if (g_add_service_code <= 0) return;
+    g_server = callbacks;
+    g_transact = callbacks.forward;
+    g_ready.store(true, std::memory_order_release);
 }
 
 jboolean filter_transaction(JNIEnv *env, jobject target, jint uid, jint code, jobject data,

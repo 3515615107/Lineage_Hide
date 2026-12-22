@@ -8,7 +8,7 @@ resetprop -w sys.user.0.ce_available "false"
 # --- Package lists ----------------------------------------------------------
 
 # Refreshed on every boot, because an OTA can add system apps.
-write_package_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
+write_rom_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
 
 . "$MODDIR/properties.sh"
 
@@ -20,8 +20,18 @@ case "$(cat "$MODDIR/system_filter" 2>/dev/null) " in
     "unsupported "[0-9]*" $boot "*) log "system_server cannot filter on this version of Android; apps filter for themselves" ;;
 esac
 
+# The apps stop filtering for themselves only if an ordinary app really gets
+# filtered answers, whatever the reason might be.
+# shellcheck disable=SC2046 # numbers
+if rom_facts "$MODDIR" --check $(cat "$MODDIR/visible_uids") < "$MODDIR/hidden_packages.txt"; then
+    cp "$MODDIR/boot_id" "$MODDIR/system_filter_checked"
+else
+    log "the answers of system_server are not known to be filtered; apps filter for themselves"
+fi
+rm -f "$MODDIR/.errors"
+
 # shellcheck disable=SC2046 # names without spaces
-set -- $(/system/bin/service list 2>/dev/null | rom_services)
+set -- $(cat "$MODDIR/hidden_services")
 [ $# -eq 0 ] || CLASSPATH="$MODDIR/classes.dex" /system/bin/app_process /system/bin \
     com.lineage_hide.module.HideServices "$@" >/dev/null 2>&1 ||
     log "the ROM's services stay on the list of services"

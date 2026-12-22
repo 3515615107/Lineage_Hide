@@ -1,5 +1,7 @@
 #include "environment.h"
 
+#include "rom_packages.h"
+
 #include <cstring>
 #include <string_view>
 
@@ -12,7 +14,7 @@ void scrub_path_list(char *list) {
         char *end = std::strchr(item, ':');
         if (!end) end = list + length;
         const auto size = static_cast<std::size_t>(end - item);
-        if (std::string_view(item, size).find("lineageos") == std::string_view::npos) {
+        if (!contains_rom_name({item, size})) {
             if (out != list) *out++ = ':';
             std::memmove(out, item, size);
             out += size;
@@ -25,6 +27,6 @@ void scrub_path_list(char *list) {
 void scrub_environment() {
     for (char **entry = environ; entry && *entry; ++entry) {
         char *value = std::strchr(*entry, '=');
-        if (value && std::strstr(value, "lineageos")) scrub_path_list(value + 1);
+        if (value && contains_rom_name(value)) scrub_path_list(value + 1);
     }
 }

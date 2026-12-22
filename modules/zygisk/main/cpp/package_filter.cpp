@@ -1,7 +1,6 @@
 #include "package_filter.h"
 
 #include "cert_scrub.h"
-#include "feature_filter.h"
 #include "log.h"
 #include "rom_packages.h"
 
@@ -167,7 +166,7 @@ bool scrub_signatures(JNIEnv *env, jobject holder, jfieldID field, jfieldID byte
             cert_scrub::Bytes bytes(static_cast<std::size_t>(env->GetArrayLength(raw)));
             env->GetByteArrayRegion(raw, 0, static_cast<jsize>(bytes.size()),
                                     reinterpret_cast<jbyte *>(bytes.data()));
-            if (const auto scrubbed = cert_scrub::scrub_certificate(bytes, g_manufacturer)) {
+            if (const auto scrubbed = cert_scrub::scrub_certificate(bytes, rom_signers(), g_manufacturer)) {
                 const auto size = static_cast<jsize>(scrubbed->size());
                 jbyteArray replacement = env->NewByteArray(size);
                 if (replacement) {

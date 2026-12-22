@@ -22,7 +22,7 @@ fill_prop() {
     [ -n "$(getprop "$1")" ] || resetprop -n "$1" "$2"
 }
 props_matching() {
-    getprop | awk -F '[][]' -v pattern="$1" '$2 ~ pattern { print $2 }'
+    getprop | awk -F '[][]' -v pattern="$1" 'tolower($2) ~ pattern { print $2 }'
 }
 
 # These exist on OPLUS builds only; anywhere else they would stand out.
@@ -57,9 +57,7 @@ getprop | awk -F '[][]' '$4 ~ /userdebug|test-keys|dev-keys/ { print $2 }' | whi
 done
 
 model=$(getprop ro.product.model)
-device=$(sed -n 's/^ro.lineage.device=//p' "/system/build.prop")
-[ -n "$device" ] || device=$(getprop ro.lineage.device)
-[ -n "$device" ] || device=$(getprop ro.product.device)
+device=$(rom_device)
 release=$(getprop ro.build.version.release)
 id=$(getprop ro.build.id)
 incremental=$(getprop ro.build.version.incremental)
@@ -101,10 +99,13 @@ fix_prop ro.vendor.build.security_patch "$(getprop ro.build.version.security_pat
 fix_prop ro.config.ringtone "unknown"
 
 # Values can hold any character, so they must not become part of a command.
-getprop | awk -F '[][]' '$2 !~ /[Ll]ineage/ && /: \[.*[Ll]ineage/ { print $2 }' | while IFS= read -r prop; do
-    set_prop "$prop" "$(getprop "$prop" | sed 's/[Ll]ineage_\{0,1\}//g')"
+rom=$(rom_name_pattern)
+getprop | awk -F '[][]' -v pattern="$rom" '
+    tolower($2) !~ pattern && match($0, /: \[/) && tolower(substr($0, RSTART)) ~ pattern { print $2 }
+' | while IFS= read -r prop; do
+    set_prop "$prop" "$(getprop "$prop" | sed -E "s/($rom)_?//gI")"
 done
-removed=$(props_matching '[Ll]ineage|^init[.]svc[.]adb_root$')
+removed=$(props_matching "$rom")
 for prop in $removed; do resetprop -d "$prop"; done
 # A deleted entry leaves a gap that no stock device has.  Rebuilding an area
 # moves its entries, and processes keep pointers to them, so only an area without
@@ -117,15 +118,17 @@ done
 # What is left is the index that maps names to SELinux types.
 PROPERTIES=/dev/__properties__
 INDEX="$PROPERTIES/property_info"
-if [ -z "$(props_matching '[Ll]ineage')" ] && [ -f "$INDEX" ]; then
+if [ -z "$(props_matching "$rom")" ] && [ -f "$INDEX" ]; then
     # Seconds and nanoseconds; busybox handles seconds only.
     index_time=$(/system/bin/stat -c '%Y %y' "$INDEX" | sed -E 's/^([0-9]+) .*[.]([0-9]+) .*/\1 \2/')
     /system/bin/touch -r "$INDEX" "$MODDIR/.index_time"
-    rename_in_index "$INDEX" lineage license linemap linkage ||
-        log "the property index still names the ROM"
-    if ! getprop -Z | grep -q ':custom_version_prop:'; then
-        drop_property_type "$PROPERTIES" custom_version_prop || log "the property type of the ROM stays visible"
-    fi
+    while IFS= read -r name; do
+        rename_in_index "$INDEX" "$name" || log "the property index still names the ROM"
+    done < "$ROM_NAME_LIST"
+    while read -r type _; do
+        getprop -Z | grep -q ":$type:" || drop_property_type "$PROPERTIES" "$type" ||
+            log "the property type of the ROM stays visible"
+    done < "$ROM_TYPE_LIST"
     /system/bin/touch -r "$MODDIR/.index_time" "$INDEX"
     rm -f "$MODDIR/.index_time"
 fi

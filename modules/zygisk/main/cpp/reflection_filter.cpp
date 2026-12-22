@@ -2,14 +2,11 @@
 
 #include <string>
 
+#include "caller.h"
 #include "log.h"
 #include "rom_packages.h"
 
 namespace {
-// LineageOS adds this public constant to AssetManager; reflection on it is a
-// permissionless ROM fingerprint.
-constexpr const char *kHiddenField = "LINEAGE_APK_PATH";
-
 using GetFieldByNameFn = jobject (*)(JNIEnv *, jobject, jstring);
 using GetFieldsFn = jobjectArray (*)(JNIEnv *, jobject);
 using GetFieldsBoolFn = jobjectArray (*)(JNIEnv *, jobject, jboolean);
@@ -21,7 +18,6 @@ GetFieldsBoolFn g_original_get_declared_fields0 = nullptr;
 GetFieldsBoolFn g_original_get_declared_fields_unchecked = nullptr;
 jmethodID g_field_get_name = nullptr;
 jclass g_asset_manager_class = nullptr;
-bool g_field_hooks_installed = false;
 
 void clear_jni_exception(JNIEnv *env) {
     if (env && env->ExceptionCheck()) env->ExceptionClear();
@@ -44,19 +40,11 @@ std::string jstring_to_ascii(JNIEnv *env, jstring value) {
     }
 }
 
-bool jstring_equals(JNIEnv *env, jstring value, const char *needle) {
-    if (!env || !value || !needle) return false;
-    return jstring_to_ascii(env, value) == needle;
-}
-
-// Filtering is scoped to AssetManager so unrelated reflection in target apps
-// is left alone.  When the class could not be resolved at install time the
-// filter falls back to name matching, keeping the fingerprint hidden at the
-// cost of touching every class.
+// A ROM may add a constant with the path of its resources to AssetManager, such as
+// LINEAGE_APK_PATH.  Other classes are left alone: Android itself calls the history
+// of a signing certificate its lineage.
 bool is_asset_manager_class(JNIEnv *env, jobject clazz) {
-    if (!env || !clazz) return false;
-    if (!g_asset_manager_class) return true;
-    return env->IsSameObject(clazz, g_asset_manager_class);
+    return env && clazz && g_asset_manager_class && env->IsSameObject(clazz, g_asset_manager_class);
 }
 
 bool field_is_hidden(JNIEnv *env, jobject field) {
@@ -67,7 +55,7 @@ bool field_is_hidden(JNIEnv *env, jobject field) {
         if (name) env->DeleteLocalRef(name);
         return false;
     }
-    const bool hidden = name && jstring_equals(env, name, kHiddenField);
+    const bool hidden = name && contains_rom_name(jstring_to_ascii(env, name));
     if (name) env->DeleteLocalRef(name);
     return hidden;
 }
@@ -128,8 +116,8 @@ jobjectArray filter_field_array(JNIEnv *env, jobjectArray fields) {
 // message names the class and its dex location ("No field X in class ...;
 // (declaration of ... appears in ...)"), so let the original implementation
 // fail on a name of the same length and put the requested name back.
-void throw_no_such_field(JNIEnv *env, jobject clazz) {
-    std::string message = kHiddenField;
+void throw_no_such_field(JNIEnv *env, jobject clazz, const std::string &name) {
+    std::string message = name;
     const std::string absent(message.size(), 'Z');
     if (env->PushLocalFrame(8) < 0) return; // OutOfMemoryError is pending
     jstring probe = env->NewStringUTF(absent.c_str());
@@ -147,7 +135,7 @@ void throw_no_such_field(JNIEnv *env, jobject clazz) {
         std::string original = jstring_to_ascii(env, text);
         const std::size_t position = original.find(absent);
         if (position != std::string::npos) {
-            message = original.replace(position, absent.size(), kHiddenField);
+            message = original.replace(position, absent.size(), name);
         }
     }
     jclass exception = env->FindClass("java/lang/NoSuchFieldException");
@@ -157,9 +145,12 @@ void throw_no_such_field(JNIEnv *env, jobject clazz) {
 
 jobject hook_get_declared_field(JNIEnv *env, jobject clazz, jstring name) {
     if (!g_original_get_declared_field) return nullptr;
-    if (is_asset_manager_class(env, clazz) && jstring_equals(env, name, kHiddenField)) {
-        throw_no_such_field(env, clazz);
-        return nullptr;
+    if (is_asset_manager_class(env, clazz)) {
+        const std::string requested = jstring_to_ascii(env, name);
+        if (contains_rom_name(requested)) {
+            throw_no_such_field(env, clazz, requested);
+            return nullptr;
+        }
     }
     return g_original_get_declared_field(env, clazz, name);
 }
@@ -167,7 +158,7 @@ jobject hook_get_declared_field(JNIEnv *env, jobject clazz, jstring name) {
 // Class.getField() turns a null result into NoSuchFieldException.
 jobject hook_get_public_field(JNIEnv *env, jobject clazz, jstring name) {
     if (!g_original_get_public_field) return nullptr;
-    if (is_asset_manager_class(env, clazz) && jstring_equals(env, name, kHiddenField)) {
+    if (is_asset_manager_class(env, clazz) && contains_rom_name(jstring_to_ascii(env, name))) {
         return nullptr;
     }
     return g_original_get_public_field(env, clazz, name);
@@ -197,25 +188,6 @@ jobjectArray hook_get_declared_fields_unchecked(JNIEnv *env, jobject clazz, jboo
 } // namespace
 
 bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
-    if (g_field_hooks_installed) return true;
-    if (!env || !api) return false;
-
-    if (!g_asset_manager_class) {
-        jclass local = env->FindClass("android/content/res/AssetManager");
-        if (local && !env->ExceptionCheck()) {
-            g_asset_manager_class = static_cast<jclass>(env->NewGlobalRef(local));
-            clear_jni_exception(env);
-        }
-        if (local) env->DeleteLocalRef(local);
-        clear_jni_exception(env);
-    }
-
-    jclass field_class = env->FindClass("java/lang/reflect/Field");
-    if (field_class && !env->ExceptionCheck()) {
-        g_field_get_name = env->GetMethodID(field_class, "getName", "()Ljava/lang/String;");
-    }
-    clear_jni_exception(env);
-
     JNINativeMethod field_methods[] = {
         {"getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
          reinterpret_cast<void *>(hook_get_declared_field)},
@@ -271,13 +243,24 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
     }
 
     if (installed == 0) {
-        log_error("field hooks unavailable; LINEAGE_APK_PATH stays visible");
+        log_error("field hooks unavailable; the constants of the ROM stay visible");
         return false;
     }
-    g_field_hooks_installed = true;
-    log_info("LINEAGE_APK_PATH hidden from reflection (%d/5 hooks, scope=%s)", installed,
-             g_asset_manager_class ? "AssetManager" : "name-only");
+    log_info("LINEAGE_APK_PATH hidden from reflection (%d/5 hooks)", installed);
     return true;
+}
+
+void prepare_field_hooks(JNIEnv *env) {
+    if (jclass field = env->FindClass("java/lang/reflect/Field")) {
+        g_field_get_name = env->GetMethodID(field, "getName", "()Ljava/lang/String;");
+        env->DeleteLocalRef(field);
+    }
+    clear_jni_exception(env);
+    if (jclass local = env->FindClass("android/content/res/AssetManager")) {
+        g_asset_manager_class = static_cast<jclass>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+    }
+    clear_jni_exception(env);
 }
 
 namespace {
@@ -286,8 +269,14 @@ using FindLoadedClassFn = jclass (*)(JNIEnv *, jclass, jobject, jstring);
 ClassForNameFn g_original_class_for_name = nullptr;
 FindLoadedClassFn g_original_find_loaded_class = nullptr;
 
-bool is_hidden_class_name(JNIEnv *env, jstring name) {
-    return name && hide_boot_class(jstring_to_ascii(env, name));
+// A class that the ROM added to the framework: an app may have classes with such a
+// name, too, and the framework itself may load the ROM's.
+bool is_hidden_class(JNIEnv *env, jclass clazz) {
+    return is_framework_class(env, clazz) && called_by_app(env);
+}
+
+bool may_be_rom_class(JNIEnv *env, jstring name) {
+    return name && !checking_caller() && contains_rom_name(element_class(jstring_to_ascii(env, name)));
 }
 
 // Fails like a lookup of a class that does not exist, including the cause: let
@@ -339,9 +328,13 @@ void throw_class_not_found(JNIEnv *env, jclass clazz, jstring name, jobject load
 
 jclass hook_class_for_name(JNIEnv *env, jclass clazz, jstring name, jboolean initialize,
                            jobject loader) {
-    if (is_hidden_class_name(env, name)) {
-        throw_class_not_found(env, clazz, name, loader);
-        return nullptr;
+    if (may_be_rom_class(env, name)) {
+        jclass found = g_original_class_for_name(env, clazz, name, JNI_FALSE, loader);
+        if (env->ExceptionCheck()) return nullptr;
+        if (is_hidden_class(env, found)) {
+            throw_class_not_found(env, clazz, name, loader);
+            return nullptr;
+        }
     }
     return g_original_class_for_name(env, clazz, name, initialize, loader);
 }
@@ -349,8 +342,8 @@ jclass hook_class_for_name(JNIEnv *env, jclass clazz, jstring name, jboolean ini
 // Consulted first by ClassLoader.loadClass(); null means "ask the parent",
 // which ends in Class.classForName().
 jclass hook_find_loaded_class(JNIEnv *env, jclass clazz, jobject loader, jstring name) {
-    if (is_hidden_class_name(env, name)) return nullptr;
-    return g_original_find_loaded_class(env, clazz, loader, name);
+    jclass found = g_original_find_loaded_class(env, clazz, loader, name);
+    return found && may_be_rom_class(env, name) && is_hidden_class(env, found) ? nullptr : found;
 }
 } // namespace
 

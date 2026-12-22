@@ -18,6 +18,10 @@
 // wrapper's classes, and the app ids that see everything.  Returns false if the
 // module is not needed in this process.
 bool install_server_filter(JNIEnv *env, zygisk::Api *api, int dex_fd, int visible_uids_fd);
+// Puts it into use.  For postServerSpecialize; see prepare_binder_hook().
+// Whether it works shows in what an ordinary app gets to see, which
+// boot-completed.sh checks.  Until then, the apps filter for themselves.
+void prepare_server_filter(JNIEnv *env);
 
 // In the companion: serves the request that comes with the start of
 // system_server, the process pid.

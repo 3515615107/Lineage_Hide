@@ -80,7 +80,8 @@ final class FilteredService extends Binder {
         IBinder service = request.readStrongBinder();
         int after = request.dataPosition();
         // boolean allowIsolated, int dumpPriority
-        boolean unlist = isHiddenService(name) && request.dataAvail() == 8;
+        boolean unlist = isHiddenService(name, service instanceof Binder
+                ? ((Binder) service).getInterfaceDescriptor() : null) && request.dataAvail() == 8;
         int kind = service instanceof Binder
                 ? serviceKind(name, ((Binder) service).getInterfaceDescriptor()) : 0;
         if ((kind & FILTERED) != 0) {
@@ -324,8 +325,8 @@ final class FilteredService extends Binder {
 
     private static native int serviceKind(String name, String descriptor);
 
-    /** Whether the service itself belongs to the ROM. */
-    private static native boolean isHiddenService(String name);
+    /** Whether the service itself belongs to the ROM, by its name or its interface. */
+    private static native boolean isHiddenService(String name, String descriptor);
 
     private static native boolean isOrdinaryApp(int uid);
 

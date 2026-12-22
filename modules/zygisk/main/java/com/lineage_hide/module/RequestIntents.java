@@ -23,14 +23,11 @@ final class RequestIntents {
         /** The types of the arguments before the intent. */
         final Class<?>[] before;
         final boolean isArray;
-        /** Whether the action alone selects a component, unlike that of a broadcast. */
-        final boolean startsComponent;
 
         Call(Method method, int position) {
             Class<?>[] types = method.getParameterTypes();
             before = Arrays.copyOf(types, position);
             isArray = types[position].isArray();
-            startsComponent = method.getName().matches("(start|stop|bind|peek).*");
         }
     }
 
@@ -86,7 +83,7 @@ final class RequestIntents {
             boolean changed = false;
             for (int i = 0; intents != null && i < intents.length; i++) {
                 for (Intent intent = intents[i]; intent != null; intent = intent.getSelector()) {
-                    changed |= hideTarget(intent, call.startsComponent);
+                    changed |= hideTarget(intent);
                 }
             }
             if (!changed) return null;
@@ -105,7 +102,7 @@ final class RequestIntents {
         }
     }
 
-    private static boolean hideTarget(Intent intent, boolean startsComponent) {
+    private static boolean hideTarget(Intent intent) {
         boolean changed = false;
         ComponentName component = intent.getComponent();
         if (component != null) {
@@ -127,7 +124,7 @@ final class RequestIntents {
             intent.setPackage(blank(intent.getPackage()));
             changed = true;
         }
-        if (intent.getAction() != null && isHiddenAction(intent.getAction(), startsComponent)) {
+        if (intent.getAction() != null && isHiddenAction(intent.getAction())) {
             intent.setAction(blank(intent.getAction()));
             changed = true;
         }
@@ -143,5 +140,5 @@ final class RequestIntents {
     /** Whether name is a package or class of the ROM. */
     private static native boolean isHiddenTarget(String name);
 
-    private static native boolean isHiddenAction(String action, boolean startsComponent);
+    private static native boolean isHiddenAction(String action);
 }

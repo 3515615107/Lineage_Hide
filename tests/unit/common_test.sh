@@ -6,7 +6,10 @@ ROOT_DIR=$1
 WORK_DIR=$2
 RESOURCE_CACHE="$WORK_DIR/cache"
 STATE_DIR="$WORK_DIR/state"
+ROM_NAME_LIST="$WORK_DIR/rom_names"
 . "$ROOT_DIR/modules/common.sh"
+printf '%s\n' adb_root adbroot crdroid lineage omnirom pixelexperience protonaosp > "$ROM_NAME_LIST"
+printf 'custom_version_prop\tcharger_config_prop\n' > "$WORK_DIR/rom_types"
 # BusyBox's own grep stops at the first NUL byte, unlike Android's.
 [ -x "$SYSTEM_GREP" ] || SYSTEM_GREP=/usr/bin/grep
 
@@ -144,22 +147,19 @@ remove_copies
 expect "only own copies are removed" "product@overlay@Stock.apk@idmap" "$(ls "$RESOURCE_CACHE")"
 expect "nothing outside the directory is removed" keep "$(cat "$WORK_DIR/precious.apk@idmap")"
 
-# --- ROM packages
-LISTING='package:/product/app/Etar/Etar.apk=org.lineageos.etar
-package:/product/overlay/Dialer__lineage_tegu__auto_generated_rro_product.apk=com.android.dialer.auto_generated_rro_product__
-package:/system_ext/priv-app/Seedvault/Seedvault.apk=com.stevesoltys.seedvault
-package:/system/framework/org.lineageos.platform-res.apk=lineageos.platform
-package:/data/app/~~a==/com.android.settings-b==/base.apk=com.android.settings
-package:/product/priv-app/Phonesky/Phonesky.apk=com.android.vending'
-echo "$LISTING" | rom_packages > "$WORK_DIR/hidden"
-expect "ROM packages" "com.android.dialer.auto_generated_rro_product__
-com.stevesoltys.seedvault
-lineageos.platform
-org.lineageos.etar" "$(cat "$WORK_DIR/hidden")"
-expect "where they live" "/product/app/Etar
-/product/overlay/Dialer__lineage_tegu__auto_generated_rro_product.apk
-/system/framework/org.lineageos.platform-res.apk
-/system_ext/priv-app/Seedvault" "$(echo "$LISTING" | package_paths "$WORK_DIR/hidden")"
+# --- names of the ROM
+expect "without names nothing belongs to a ROM" 1 "$(echo lineage | ROM_NAME_LIST=/dev/null grep -cvE "$(ROM_NAME_LIST=/dev/null rom_name_pattern)")"
+expect "pattern" "adb_root|adbroot|crdroid|lineage|omnirom|pixelexperience|protonaosp" "$(rom_name_pattern)"
+expect "names that a build may have" "guess:evolution guess:lineage" "$(rom_name_guesses <<'EOF' | tr '\n' ' ' | sed 's/ $//'
+ro.build.flavor=lineage_tegu-userdebug
+ro.build.flavor=Evolution_tegu-user
+ro.build.flavor=aosp_tegu-user
+ro.build.flavor=tegu-user
+ro.product.name=lineage_tegu
+EOF
+)"
+FACTS=$(printf 'hidden\torg.lineageos.etar\npath\t/product/app/Etar\nhidden\tlineageos.platform\n')
+expect "one kind of fact" "org.lineageos.etar lineageos.platform" "$(echo "$FACTS" | values hidden | tr '\n' ' ' | sed 's/ $//')"
 
 expect "files behind descriptors" "/data/resource-cache/a.apk@idmap
 /product/overlay/B.apk
@@ -195,23 +195,40 @@ printf 'a\000lineage\000b' > "$SYSTEM_ROOT/vendor/etc/policy"
 expect "files named after the ROM, topmost only" "/product/app/LineageParts
 /system/etc/permissions/org.lineageos.x.xml" "$(rom_named_paths | sed "s#^$SYSTEM_ROOT##" | sort)"
 mkdir -p "$SYSTEM_ROOT/system/bin" "$SYSTEM_ROOT/system/framework/oat/arm64"
-echo '#!/sbin/sh' > "$SYSTEM_ROOT/system/bin/backuptool_ab.sh"
 echo ro.lineage.version > "$SYSTEM_ROOT/system/bin/linker64"
-echo clean > "$SYSTEM_ROOT/system/bin/pbtombstone"
 echo org.lineageos.platform.jar > "$SYSTEM_ROOT/system/framework/oat/arm64/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
 echo org.lineageos.platform.jar > "$SYSTEM_ROOT/system/framework/oat/arm64/org.apache.http.legacy.odex"
 mkdir -p "$SYSTEM_ROOT/system_ext/framework/oat/arm64"
 echo org.lineageos.platform.jar > "$SYSTEM_ROOT/system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex"
 echo 'LineageOS licence' | gzip > "$SYSTEM_ROOT/vendor/etc/NOTICE.xml.gz"
 echo 'other licence' | gzip > "$SYSTEM_ROOT/system/etc/NOTICE.xml.gz"
-expect "files that no app needs" "/system/bin/backuptool_ab.sh
-/system/framework/oat/arm64/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex
-/system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex
-/vendor/etc/NOTICE.xml.gz" "$(rom_unused_files | sed "s#^$SYSTEM_ROOT##")"
-expect "files that mention it" "/system/etc/permissions/org.lineageos.x.xml
+echo /apex/com.android.runtime/bin/linker64 > "$WORK_DIR/in_use"
+ln -s linker64 "$SYSTEM_ROOT/system/bin/linker_asan64"
+expect "files that mention it, without those that every app has in memory" "/system/etc/permissions/org.lineageos.x.xml
 /system/etc/permissions/other.xml
 /system/etc/permissions/stock.xml
-/vendor/etc/policy" "$(rom_config_files | sed "s#^$SYSTEM_ROOT##")"
+/system/framework/oat/arm64/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex
+/system/framework/oat/arm64/org.apache.http.legacy.odex
+/system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex
+/vendor/etc/NOTICE.xml.gz
+/vendor/etc/policy" "$(rom_shared_files "$WORK_DIR/in_use" | sed "s#^$SYSTEM_ROOT##")"
+seq 1 3000 | sed 's/.*/LineageOS & \/system\/app\/&&\/x.apk/' > "$WORK_DIR/NOTICE"
+gzip -1 < "$WORK_DIR/NOTICE" > "$WORK_DIR/plain.gz"
+{ # with a name, and with a hexadecimal 00 that spans two bytes in front of its end
+    printf '\037\213\010\010\000\000\000\000\002\377N\020\001E\000'
+    tail -c +11 "$WORK_DIR/plain.gz"
+} > "$WORK_DIR/named.gz"
+for WORD in plain named; do
+    neutralize_gzip "$WORK_DIR/$WORD.gz" "$WORK_DIR/$WORD.copy" || expect "$WORD: compressed copy" 0 1
+    expect "$WORD: size" "$(stat -c %s "$WORK_DIR/$WORD.gz")" "$(stat -c %s "$WORK_DIR/$WORD.copy")"
+    expect "$WORD: contents" "$(sed 's/LineageOS/AndroidOS/' "$WORK_DIR/NOTICE" | cksum)" "$(gzip -dc "$WORK_DIR/$WORD.copy" | cksum)"
+done
+expect "the name in the archive stays" "4e100145" "$(strings_of() { xxd -p "$1" | tr -d '\n'; }
+    strings_of "$WORK_DIR/named.copy" | grep -o 4e10014500 | head -c 8)"
+neutralize_gzip "$WORK_DIR/NOTICE" "$WORK_DIR/none.copy" && expect "not compressed" 1 0
+FRAMEWORK=$(framework_id)
+echo one > "$SYSTEM_ROOT/system/framework/framework.jar"
+[ "$(framework_id)" != "$FRAMEWORK" ] || expect "another framework" different same
 is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/other.xml" || expect "ROM configuration" yes no
 is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/stock.xml" && expect "copyright notice only" no yes
 is_rom_only_file "$SYSTEM_ROOT/vendor/etc/policy" && expect "binary file" no yes
@@ -221,6 +238,14 @@ printf '%s\n' "$SYSTEM_ROOT/vendor/etc/policy" "$SYSTEM_ROOT/system/etc/permissi
     "$SYSTEM_ROOT/gone" | refresh_copies "$WORK_DIR/copies"
 expect "copies" "2" "$(wc -l < "$WORK_DIR/copies" | tr -d ' ')"
 copy_of() { copy_path "$WORK_DIR/copies" "$SYSTEM_ROOT/$1"; }
+expect "a path stays if an app needs it or something in it" "/system/app/B" \
+    "$(echo /product/overlay/A/A.apk > "$WORK_DIR/needed"; echo /product/B.apk >> "$WORK_DIR/needed"
+        printf '%s\n' /product/overlay/A /product/B.apk /system/app/B | without_needed "$WORK_DIR/needed")"
+echo 'liblineage_camera.so 64' > "$WORK_DIR/libraries.txt"
+names_rom_library "$WORK_DIR/libraries.txt" || expect "a list of libraries" yes no
+names_rom_library "$SYSTEM_ROOT/vendor/etc/policy" && expect "no list of libraries" no yes
+echo "$WORK_DIR/libraries.txt" | refresh_copies "$WORK_DIR/library_map"
+expect "names of libraries stay" "" "$(cat "$WORK_DIR/library_map")"
 COPY=$(copy_of vendor/etc/policy)
 expect "binary copy keeps its layout" "$(printf 'a\000android\000b' | od -c)" "$(od -c < "$COPY")"
 expect "copyright copy keeps its size" "$(wc -c < "$SYSTEM_ROOT/system/etc/permissions/stock.xml")" \
@@ -228,10 +253,14 @@ expect "copyright copy keeps its size" "$(wc -c < "$SYSTEM_ROOT/system/etc/permi
 remove_copies
 expect "copies are removed" "product@overlay@Stock.apk@idmap" "$(ls "$RESOURCE_CACHE")"
 for WORD in lineage LineageOS LINEAGE crDroid OmniROM protonaosp PixelExperience adbroot ADBRootService \
-    adb_root custom_version_prop "The LineageOS Project"; do
-    expect "neutral word for $WORD has the same length" "${#WORD}" "$(printf %s "$WORD" | neutralize | wc -c | tr -d ' ')"
-    printf %s "$WORD" | neutralize | mentions_rom && expect "neutral word for $WORD" "" "$WORD"
+    adb_root custom_version_prop LINEAGEos "The LineageOS Project"; do
+    printf %s "$WORD" > "$WORK_DIR/word"
+    expect "neutral word for $WORD has the same length" "${#WORD}" "$(neutralize "$WORK_DIR/word" | wc -c | tr -d ' ')"
+    neutralize "$WORK_DIR/word" | mentions_rom && expect "neutral word for $WORD" "" "$WORD"
 done
+
+printf 'lineage Lineage LINEAGE crDroid' > "$WORK_DIR/word"
+expect "each spelling keeps its style" "android Android ANDROID Android" "$(neutralize "$WORK_DIR/word")"
 
 # --- OTA certificate; the archive holds a certificate with a made-up key
 base64 -d > "$WORK_DIR/otacerts.zip" <<'EOF'
@@ -256,7 +285,7 @@ QWpkc29kWUxRSFdxM3hSSmZyUG9IVktIdlBFbVc1REYraTlrbWM0RE9HMmkKMXd4QmRxdmdGVXAvdE9r
 V2F6d1E1YnFQWURVSjNyT0VXUzRDeQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tClBLAQIUAxQAAAAAAAAAITrr48O0PgUAAD4F
 AAAbAAAAAAAAAAAAAACAAQAAAABsaW5lYWdlL3JlbGVhc2VrZXkueDUwOS5wZW1QSwUGAAAAAAEAAQBJAAAAdwUAAAAA
 EOF
-neutralize_otacerts "$WORK_DIR/otacerts.zip" > "$WORK_DIR/neutral.zip" || expect "otacerts" 0 1
+neutralize_otacerts "$WORK_DIR/otacerts.zip" "$WORK_DIR/neutral.zip" || expect "otacerts" 0 1
 expect "archive size" "$(wc -c < "$WORK_DIR/otacerts.zip")" "$(wc -c < "$WORK_DIR/neutral.zip")"
 mentions_rom "$WORK_DIR/neutral.zip" && expect "archive names" clean ROM
 CERTIFICATE=$(tr -d '\000' < "$WORK_DIR/neutral.zip" | sed -n '/^[A-Za-z0-9+\/=]\{4,64\}$/p' | base64 -d | tr -d '\000')
@@ -271,8 +300,8 @@ expect "key that updates are checked with" "$(public_key "$WORK_DIR/otacerts.zip
 ZIP=$(xxd -p "$WORK_DIR/neutral.zip" | tr -d '\n')
 ENTRY=$(hex_bytes "$ZIP" $((30 + $(hex_le "$ZIP" 26 2))) "$(hex_le "$ZIP" 18 4)")
 expect "checksum of the entry" "$(crc32_le "$ENTRY")" "$(hex_bytes "$ZIP" 14 4)"
-neutralize_otacerts "$WORK_DIR/source" > /dev/null && expect "not an archive" 1 0
-neutralize_otacerts "$WORK_DIR/neutral.zip" > /dev/null && expect "nothing to do" 1 0
+neutralize_otacerts "$WORK_DIR/source" "$WORK_DIR/none.zip" && expect "not an archive" 1 0
+neutralize_otacerts "$WORK_DIR/neutral.zip" "$WORK_DIR/none.zip" && expect "nothing to do" 1 0
 
 # --- patched libraries
 mkdir -p "$WORK_DIR/mod/apex/media/lib64" "$SYSTEM_ROOT/apex/media/lib64"
@@ -321,32 +350,31 @@ printf 'com.a 10000 0 /x\ncom.b 10005 0 /x\ncom.system 1000 0 /x\n' > "$PACKAGES
 printf 'com.a\ncom.system\n' > "$WORK_DIR/system_packages.txt"
 expect "every user" "10001-19999 1010001-1019999" "$(ordinary_uids "$WORK_DIR/system_packages.txt" | tr '\n' ' ' | sed 's/ $//')"
 
-printf 'com.google.android.gms 10153 0 /x\ncom.google.shared 10153 0 /x\ncom.android.vending 10131 0 /x\ncom.b 10005 0 /x\n' > "$PACKAGES_LIST"
-expect "integrity checkers do not see hidden paths" "com.b" \
-    "$(printf '%s\n' com.android.vending com.b com.google.android.gms com.google.shared com.not.installed |
-        path_viewers | tr '\n' ' ' | sed 's/ $//')"
-echo 'com.b 10005 0 /x' > "$PACKAGES_LIST"
-expect "nobody to block" "com.b" "$(echo com.b | path_viewers)"
-printf 'org.lineageos.dialer.overlay\norg.lineageos.unused\n' > "$WORK_DIR/hidden"
-expect "who loads the ROM's overlays" "com.android.dialer" "$(overlay_targets "$WORK_DIR/hidden" <<'EOF'
-android
-[x] com.google.android.overlay.pixelconfig2019
-
-com.android.dialer
-[x] com.android.dialer.overlay
---- org.lineageos.dialer.overlay
-EOF
-)"
-
 # --- property index
 printf 'lib_gui\000lineage\000lineagelegal\000llk\000' > "$WORK_DIR/index"
-rename_in_index "$WORK_DIR/index" lineage license || expect "rename" 0 1
-expect "nodes are renamed in place" "lib_gui license licenselegal llk" "$(tr '\000' ' ' < "$WORK_DIR/index" | sed 's/ $//')"
-rename_in_index "$WORK_DIR/index" lineage license || expect "nothing left to rename" 0 1
+rename_in_index "$WORK_DIR/index" lineage || expect "rename" 0 1
+expect "nodes are renamed in place" "lib_gui libeage libeagelegal llk" "$(tr '\000' ' ' < "$WORK_DIR/index" | sed 's/ $//')"
+rename_in_index "$WORK_DIR/index" lineage || expect "nothing left to rename" 0 1
 printf 'lib_gui\000limit\000lineage\000llk\000' > "$WORK_DIR/index"
-rename_in_index "$WORK_DIR/index" lineage license linemap || expect "second choice" 0 1
-expect "a name that breaks the order is skipped" "lib_gui limit linemap llk" "$(tr '\000' ' ' < "$WORK_DIR/index" | sed 's/ $//')"
-rename_in_index "$WORK_DIR/index" linemap license && expect "no name fits" 1 0
+rename_in_index "$WORK_DIR/index" lineage || expect "second choice" 0 1
+expect "a name that breaks the order is skipped" "lib_gui limit lioeage llk" "$(tr '\000' ' ' < "$WORK_DIR/index" | sed 's/ $//')"
+printf 'ab\000' > "$WORK_DIR/index"
+rename_in_index "$WORK_DIR/index" ab && expect "no name fits" 1 0
+mkdir -p "$SYSTEM_ROOT/system/etc/selinux" "$SYSTEM_ROOT/vendor/etc/selinux"
+cat > "$SYSTEM_ROOT/system/etc/selinux/plat_property_contexts" <<'EOF'
+#line 1 "device/lineage/x"
+ro.lineage.version u:object_r:custom_version_prop:s0
+ro.lineagelegal.url u:object_r:legal_url_prop:s0
+ro.url.legal u:object_r:legal_url_prop:s0 exact string
+ro.other u:object_r:other_versio_prop:s0
+EOF
+echo 'ro.vendor.x u:object_r:vendor_carrier_prop:s0' > "$SYSTEM_ROOT/vendor/etc/selinux/vendor_property_contexts"
+expect "types that only the ROM uses" "$(printf 'custom_version_prop\tvendor_carrier_prop')" "$(rom_property_types)"
+getprop() { [ "$1" != ro.product.device ] || echo tegu; }
+expect "the usual name of the device" tegu "$(rom_device)"
+echo 'ro.lineage.device=tegu_rom' > "$SYSTEM_ROOT/system/build.prop"
+expect "the ROM's name of the device" tegu_rom "$(rom_device)"
+unset -f getprop
 AREAS="$WORK_DIR/areas"
 mkdir "$AREAS"
 printf 'u:object_r:abc_prop:s0\000u:object_r:custom_version_prop:s0\000u:object_r:dalvik_runtime_prop:s0\000' > "$AREAS/property_info"
@@ -359,20 +387,6 @@ expect "an existing type takes its place" \
     "$(tr '\000' ' ' < "$AREAS/property_info" | sed 's/ $//')"
 expect "its area is gone" "property_info u:object_r:abc_prop:s0 u:object_r:dalvik_runtime_prop:s0" \
     "$(ls "$AREAS" | tr '\n' ' ' | sed 's/ $//')"
-
-# --- services
-expect "the ROM's services" "lineagehardware profile vendor.lineage.health.IX/default adbroot_service" "$(rom_services <<'EOF' | tr '\n' ' ' | sed 's/ $//'
-Found 6 services:
-0	activity: [android.app.IActivityManager]
-1	lineagehardware: []
-2	profile: [lineageos.app.IProfileManager]
-3	profiling_service: [android.os.IProfilingService]
-4	vendor.lineage.health.IX/default: [vendor.lineage.health.IX]
-5	adbroot_service: [android.adbroot.IADBRootService]
-6	com.maker.IY: [org.lineageos.IY]
-EOF
-)"
-
 # --- apps that do not survive
 WATCH_INTERVAL=0
 PROC_DIR="$WORK_DIR/proc"

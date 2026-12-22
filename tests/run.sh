@@ -29,14 +29,14 @@ build config config.cpp &
 pids+=($!)
 build start_guard start_guard.cpp &
 pids+=($!)
-build shell_filter shell_filter.cpp rom_packages.cpp feature_filter.cpp service_filter.cpp &
+build shell_filter shell_filter.cpp rom_packages.cpp &
 pids+=($!)
 build cert_scrub cert_scrub.cpp &
 pids+=($!)
 # It reads the whole code segment, red zones between constants included.
 SANITIZERS=undefined build code_mapping code_mapping.cpp &
 pids+=($!)
-build rom_packages rom_packages.cpp environment.cpp feature_filter.cpp service_filter.cpp &
+build rom_packages rom_packages.cpp environment.cpp &
 pids+=($!)
 build fd_alias fd_alias.cpp
 for pid in "${pids[@]}"; do wait "$pid"; done

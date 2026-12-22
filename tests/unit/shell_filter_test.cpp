@@ -38,6 +38,11 @@ int main(int argc, char **argv) {
     std::fputs("org.lineageos.jelly\ncom.mtg.gms\n", file);
     std::fclose(file);
     load_hidden_packages(open(path.c_str(), O_RDONLY));
+    file = std::fopen(path.c_str(), "w");
+    CHECK(file);
+    std::fputs("adbroot\ncalyxos\ncrdroid\nlineage\nseedvault\n", file);
+    std::fclose(file);
+    load_rom_names(open(path.c_str(), O_RDONLY));
 
     using shell_filter::placeholder_for;
     CHECK(placeholder_for("org.lineageos.jelly") == "zzz.zzzzzzzzz.zzzzz");

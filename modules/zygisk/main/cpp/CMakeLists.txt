@@ -4,17 +4,14 @@ project(lineage_hide)
 add_library(lineage_hide SHARED
     entry.cpp
     config.cpp
-    build_hook.cpp
-    service_filter.cpp
     service_cache.cpp
     binder_hook.cpp
     resource_hook.cpp
     reflection_filter.cpp
-    feature_filter.cpp
-    broadcast_filter.cpp
     parcel_codec.cpp
     fd_alias.cpp
     build_fields.cpp
+    caller.cpp
     cert_scrub.cpp
     code_mapping.cpp
     environment.cpp

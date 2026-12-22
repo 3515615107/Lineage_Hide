@@ -10,12 +10,23 @@ drop_stale_libraries "$MODDIR" >> "$MODDIR/stale_libraries"
 
 remove_old_wrappers
 
+# An OTA replaces the framework, and the new one may use other parts of the ROM.
+# Without this list the filter in system_server stays off for one boot, in which
+# the apps filter for themselves.
+framework_id > "$MODDIR/framework_id"
+[ "$(head -n 1 "$MODDIR/framework_names" 2>/dev/null)" = "# $(cat "$MODDIR/framework_id")" ] ||
+    rm -f "$MODDIR/framework_names"
+
 # Who gets unfiltered answers from system_server; see zygisk/main/cpp/server_filter.h.
 visible_app_ids "$MODDIR" > "$MODDIR/visible_uids"
 
 # The ROM's own apps get these values back; see zygisk/main/cpp/property_restore.h.
-getprop | sed -nE 's/^\[(ro\.[^]]*[Ll]ineage[^]]*|ro\.build\.version\.incremental)\]: \[(.*)\]$/\1=\2/p' \
-    > "$MODDIR/rom_properties"
+getprop | awk -v pattern="$(rom_name_pattern)" '
+    match($0, /^\[ro\.[^]]*\]: \[/) {
+        name = substr($0, 2, RLENGTH - 5)
+        if (tolower(name) ~ pattern || name == "ro.build.version.incremental")
+            print name "=" substr($0, RLENGTH + 1, length($0) - RLENGTH - 1)
+    }' > "$MODDIR/rom_properties"
 
 # An OTA replaces the originals, so check the copies before zygote starts.
 # boot-completed.sh hides an original only if this ran in the same boot.
@@ -26,6 +37,7 @@ if [ -s "$MODDIR/fd_aliases" ]; then
 fi
 remove_copies "$MODDIR/fd_aliases" "$CLEAN_COPIES"
 cat /proc/sys/kernel/random/boot_id > "$MODDIR/boot_id"
+rm -f "$MODDIR/system_filter_checked"
 
 # Zygisk loads the library into anonymous memory, which detectors look for.  In
 # this boot it may map its code from the file instead; see

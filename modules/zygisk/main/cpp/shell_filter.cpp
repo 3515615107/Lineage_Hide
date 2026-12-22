@@ -3,17 +3,11 @@
 #include "rom_packages.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <utility>
 
 namespace shell_filter {
 namespace {
-constexpr std::array<std::string_view, 9> kKeywords = {
-    "lineage", "crdroid",  "aospa",     "pixelexperience", "omnirom",
-    "protonaosp", "adbroot", "seedvault", "calyxos",
-};
-
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; }
 
 bool is_word(char c) {
@@ -25,14 +19,10 @@ bool is_word(char c) {
 // Third-party apps may have such a word in their name, for example
 // com.example.lineage2, so their packages do not count.
 bool names_rom(std::string_view word) {
+    if (!contains_rom_name(word)) return false;
+    if (in_rom_namespace(word)) return true;
     std::string text(word);
     for (char &c : text) c = lower(c);
-    if (std::none_of(kKeywords.begin(), kKeywords.end(), [&](std::string_view keyword) {
-            return text.find(keyword) != std::string::npos;
-        })) {
-        return false;
-    }
-    if (text.find("lineageos.") != std::string::npos) return true;
     // Components of AOSP packages, and properties.
     for (std::string_view prefix : {"com.android.", "ro.", "sys."}) {
         if (text.starts_with(prefix)) return true;
@@ -87,7 +77,7 @@ std::optional<std::string> visible_line(std::string_view line) {
     }
     std::string visible(line);
     // "settings help": LineageOS adds this option to each command.
-    remove(visible, " [--lineage]");
+    for (const std::string &name : rom_names()) remove(visible, " [--" + name + "]");
     std::string_view name = visible;
     if (name.starts_with("package:/")) {
         // "package:/path/base.apk=name"; the path of a third-party app may

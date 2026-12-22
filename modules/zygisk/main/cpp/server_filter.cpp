@@ -1,11 +1,9 @@
 #include "server_filter.h"
 
 #include "binder_hook.h"
-#include "broadcast_filter.h"
 #include "log.h"
 #include "package_filter.h"
 #include "rom_packages.h"
-#include "service_filter.h"
 #include "shell_filter.h"
 #include "start_guard.h"
 
@@ -34,6 +32,8 @@ constexpr int kFirstAppId = 10000;
 constexpr std::size_t kMaxDexSize = 1024 * 1024;
 
 std::vector<int> g_visible_app_ids;
+// Stays in memory: the class loader does not copy it.
+std::string g_dex;
 jclass g_wrapper = nullptr;
 jmethodID g_change_registration = nullptr;
 jmethodID g_wrapper_of = nullptr;
@@ -114,10 +114,9 @@ jboolean matches(JNIEnv *env, jclass, jstring value) {
     }
 }
 
-jboolean is_hidden_action(JNIEnv *env, jclass, jstring action, jboolean starts_component) {
+jboolean is_hidden_service(JNIEnv *env, jclass, jstring name, jstring descriptor) {
     try {
-        const std::string name = to_string(env, action);
-        return hide_broadcast_action(name) || (starts_component && hide_component_action(name));
+        return hide_service(to_string(env, name)) || contains_rom_name(to_string(env, descriptor));
     } catch (...) {
         return JNI_FALSE;
     }
@@ -213,7 +212,7 @@ bool load_wrapper(JNIEnv *env, std::string &dex) {
     if (loader && !env->ExceptionCheck()) {
         const JNINativeMethod wrapper_natives[] = {
             {"serviceKind", "(Ljava/lang/String;Ljava/lang/String;)I", reinterpret_cast<void *>(service_kind_of)},
-            {"isHiddenService", "(Ljava/lang/String;)Z", reinterpret_cast<void *>(matches<hide_service>)},
+            {"isHiddenService", "(Ljava/lang/String;Ljava/lang/String;)Z", reinterpret_cast<void *>(is_hidden_service)},
             {"isOrdinaryApp", "(I)Z", reinterpret_cast<void *>(is_ordinary_app)},
             {"filter", "(IILandroid/os/Parcel;Landroid/os/Parcel;IZ)Z", reinterpret_cast<void *>(filter)},
             {"restoreNames", "(Landroid/os/Parcel;Landroid/os/Parcel;Landroid/os/Parcel;)V",
@@ -225,7 +224,7 @@ bool load_wrapper(JNIEnv *env, std::string &dex) {
         };
         const JNINativeMethod intent_natives[] = {
             {"isHiddenTarget", "(Ljava/lang/String;)Z", reinterpret_cast<void *>(matches<hide_package_query>)},
-            {"isHiddenAction", "(Ljava/lang/String;Z)Z", reinterpret_cast<void *>(is_hidden_action)},
+            {"isHiddenAction", "(Ljava/lang/String;)Z", reinterpret_cast<void *>(matches<hide_action>)},
         };
         jclass wrapper = load_class(env, loader, load, kWrapperClass, wrapper_natives, std::size(wrapper_natives));
         jclass intents = wrapper ? load_class(env, loader, load, kIntentClass, intent_natives, std::size(intent_natives))
@@ -251,13 +250,13 @@ bool load_wrapper(JNIEnv *env, std::string &dex) {
 } // namespace
 
 bool install_server_filter(JNIEnv *env, zygisk::Api *api, int dex_fd, int visible_uids_fd) {
-    std::string dex = read_all(dex_fd, kMaxDexSize);
+    g_dex = read_all(dex_fd, kMaxDexSize);
     for (const std::string &line : read_list(visible_uids_fd)) {
         g_visible_app_ids.push_back(std::atoi(line.c_str()));
     }
     std::sort(g_visible_app_ids.begin(), g_visible_app_ids.end());
     // Without the list, the ROM's own apps would be filtered.
-    if (dex.empty() || g_visible_app_ids.empty()) return false;
+    if (g_dex.empty() || g_visible_app_ids.empty()) return false;
     // Some implementations of Zygisk can also be started when the system is
     // running.  Its services have been registered long ago, then.
     if (getuid() != 0) return false;
@@ -267,12 +266,17 @@ bool install_server_filter(JNIEnv *env, zygisk::Api *api, int dex_fd, int visibl
     // Nothing that could fail may come before this.
     bool installed = false;
     if (start_guard::request_start(companion)) {
-        installed = load_wrapper(env, dex) &&
-                    install_server_hook(env, api, {change_registration, wrapper_of, service_of, forward});
+        installed = install_server_hook(env, api);
         start_guard::report(companion, installed);
     }
     close(companion);
     return installed;
+}
+
+void prepare_server_filter(JNIEnv *env) {
+    if (load_wrapper(env, g_dex)) {
+        prepare_server_hook(env, {change_registration, wrapper_of, service_of, forward});
+    }
 }
 
 namespace {

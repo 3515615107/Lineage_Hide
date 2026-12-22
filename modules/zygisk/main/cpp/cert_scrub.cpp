@@ -17,10 +17,6 @@ constexpr int kMaxDepth = 12;
 // Serial numbers and RSA moduli; versions and public exponents are shorter.
 constexpr std::size_t kMinIdentifyingInteger = 6;
 
-constexpr std::array<std::string_view, 6> kRomNames = {
-    "lineageos", "crdroid", "aospa", "pixelexperience", "omnirom", "protonaosp",
-};
-
 struct Tlv {
     std::uint8_t tag;
     std::size_t content;
@@ -31,11 +27,11 @@ std::uint8_t lower(std::uint8_t c) {
     return c >= 'A' && c <= 'Z' ? static_cast<std::uint8_t>(c + 32) : c;
 }
 
-bool contains_rom_name(const std::uint8_t *begin, const std::uint8_t *end) {
-    return std::any_of(kRomNames.begin(), kRomNames.end(), [&](std::string_view name) {
-        return std::search(begin, end, name.begin(), name.end(), [](std::uint8_t a, char b) {
-                   return lower(a) == static_cast<std::uint8_t>(b);
-               }) != end;
+bool contains_signer(const Bytes &data, const Signers &signers) {
+    return std::any_of(signers.begin(), signers.end(), [&](std::string_view name) {
+        return std::search(data.begin(), data.end(), name.begin(), name.end(), [](std::uint8_t a, char b) {
+                   return lower(a) == lower(static_cast<std::uint8_t>(b));
+               }) != data.end();
     });
 }
 
@@ -84,8 +80,8 @@ void perturb(Bytes &value) {
 
 class Rewriter {
 public:
-    Rewriter(const Bytes &in, const std::string &manufacturer)
-        : in_(in), organization_(manufacturer == "Google" ? "Google Inc." : manufacturer) {}
+    Rewriter(const Bytes &in, const Signers &signers, const std::string &manufacturer)
+        : in_(in), signers_(signers), organization_(manufacturer == "Google" ? "Google Inc." : manufacturer) {}
 
     bool rewrite(std::size_t begin, std::size_t end, int depth, Bytes &out) {
         if (depth > kMaxDepth) return false;
@@ -121,14 +117,15 @@ public:
 
 private:
     void replace_name(std::uint8_t attribute, Bytes &content) const {
-        std::string_view value(reinterpret_cast<const char *>(content.data()), content.size());
+        constexpr std::uint8_t kCountry = 6, kLocality = 7, kState = 8, kOrganization = 10;
         std::string replacement;
-        if (contains_rom_name(content.data(), content.data() + content.size())) {
-            constexpr std::uint8_t kOrganization = 10;
+        if (contains_signer(content, signers_)) {
             replacement = attribute == kOrganization ? organization_ : "Android";
-        } else if (value == "Washington") {
+        } else if (attribute == kCountry) {
+            replacement = "US";
+        } else if (attribute == kState) {
             replacement = "California";
-        } else if (value == "Seattle") {
+        } else if (attribute == kLocality) {
             replacement = "Mountain View";
         } else {
             return;
@@ -155,19 +152,17 @@ private:
     }
 
     const Bytes &in_;
+    const Signers &signers_;
     const std::string organization_;
 };
 } // namespace
 
-bool names_rom(const Bytes &certificate) {
-    return contains_rom_name(certificate.data(), certificate.data() + certificate.size());
-}
-
-std::optional<Bytes> scrub_certificate(const Bytes &certificate, const std::string &manufacturer) {
-    if (!names_rom(certificate)) return std::nullopt;
+std::optional<Bytes> scrub_certificate(const Bytes &certificate, const Signers &signers,
+                                       const std::string &manufacturer) {
+    if (!contains_signer(certificate, signers)) return std::nullopt;
     Bytes out;
     out.reserve(certificate.size() + 32);
-    if (!Rewriter(certificate, manufacturer).rewrite(0, certificate.size(), 0, out)) {
+    if (!Rewriter(certificate, signers, manufacturer).rewrite(0, certificate.size(), 0, out)) {
         return std::nullopt;
     }
     return out;

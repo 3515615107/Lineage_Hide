@@ -55,12 +55,17 @@ fi
 
 # SUSFS hides a path from every app, the ROM's own included, except from the
 # packages in this filter.  Without it only files that no app opens can be
-# hidden; launcher icons, for example, are read from the APKs.  There is one
+# hidden.  A file that one of the other apps cannot start without, such as a
+# shared library, always stays visible.  There is one
 # filter for all modules, and setting it replaces the previous one.
 if [ "$mode" = --saved ]; then
     sed -n "s/^viewer$TAB//p" "$PLAN"
 else
-    viewer_candidates "$MODDIR" | sort -u | path_viewers
+    # Installed packages that were built with the ROM, or that the user has chosen.
+    {
+        cat "$MODDIR/viewers"
+        config_list "$MODDIR" susfs_visible_packages
+    } | sort -u | awk 'FILENAME != "-" { known[$1] = 1; next } $1 in known' "$PACKAGES_LIST" -
 fi > "$MODDIR/.viewers"
 filter=
 if [ "$mode" = --search ]; then
@@ -72,7 +77,7 @@ elif ksu_susfs set_sus_path_uid_filter "$(tr '\n' ',' < "$MODDIR/.viewers" | sed
 elif [ "$mode" = --saved ]; then
     exit 0
 else
-    log "SUSFS has no UID filter; the ROM's package directories stay visible"
+    log "SUSFS has no UID filter; the ROM's packages stay visible as files"
 fi
 
 # --- Search ----------------------------------------------------------------
@@ -97,22 +102,30 @@ search() {
     if [ -n "$filter" ]; then
         # With the idmap of each overlay.
         sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap#' "$MODDIR/hidden_paths.txt"
-    fi | while IFS= read -r LINE; do [ ! -e "$LINE" ] || echo "$LINE"; done > "$MODDIR/.packages"
+    fi | while IFS= read -r LINE; do [ ! -e "$LINE" ] || echo "$LINE"; done |
+        without_needed "$MODDIR/needed_files" > "$MODDIR/.packages"
     {
         {
             config_paths
             rom_named_paths
-        } | if [ -n "$filter" ]; then cat; else grep -iE '/[^/]*(lineage|gapps)[^/]*$'; fi
-        rom_unused_files
+        }
         # libstagefright.so must stay visible.  System libraries link against it,
         # so hiding it stops app_process, and with it Termux:X11, from starting in
         # every app.  The installer renames the ROM-specific symbol instead.
         config_list "$MODDIR" susfs_hide_paths | grep -v '/libstagefright[.]so$'
-    } | sort -u > "$MODDIR/.named"
+    } | sort -u | without_needed "$MODDIR/needed_files" |
+        if [ -n "$filter" ]; then cat; else without_needed "$MODDIR/own_files"; fi > "$MODDIR/.named"
 
+    # What zygote has loaded or opened is a part of every app.
+    {
+        for LINE in $(pidof zygote64 zygote); do
+            awk '$6 ~ /^\// && !seen[$6]++ { print $6 }' "/proc/$LINE/maps" 2>/dev/null
+        done
+        cat "$MODDIR/.held"
+    } > "$MODDIR/.in_use"
     # Files that mention the ROM, except below a path that gets hidden as a whole.
     : > "$MODDIR/.shared"
-    rom_config_files | awk '
+    rom_shared_files "$MODDIR/.in_use" | awk '
         FILENAME != "-" { hidden[++count] = $0 "/"; next }
         {
             for (i = 1; i <= count; i++) if (index($0 "/", hidden[i]) == 1) next
@@ -149,7 +162,7 @@ search() {
         ' "$MODDIR/.named" "$MODDIR/.packages" -
         cat "$MODDIR/.rom_held"
     } | sort -u | sed "s/^/map$TAB/"
-    rm -f "$MODDIR/.named" "$MODDIR/.packages" "$MODDIR/.config" "$MODDIR/.shared"
+    rm -f "$MODDIR/.named" "$MODDIR/.packages" "$MODDIR/.config" "$MODDIR/.shared" "$MODDIR/.in_use"
 }
 
 # copies < files: brings the copies up to date.
@@ -182,7 +195,7 @@ last_plan() {
 no_copy() {
     case "$1" in
         # Missing files are less telling than these contents.
-        */etc/selinux/*|*/otacerts.zip) printf 'path\t%s\n' "$1" ;;
+        */etc/selinux/*|*/otacerts.zip|*.gz) printf 'path\t%s\n' "$1" ;;
         *) log "$1 still mentions the ROM" ;;
     esac
 }
@@ -295,6 +308,18 @@ mapped() {
         END { exit missing }' "$MODDIR/fd_aliases" "$MODDIR/.held"
 }
 
+# not_held [LATER] < lines of a plan: drops the paths that zygote holds open files in,
+# and writes them to LATER.
+not_held() {
+    awk -F '\t' -v held="$MODDIR/.held" -v later="${1:-/dev/null}" '
+        BEGIN { while ((getline file < held) > 0) files[++count] = file }
+        $1 == "path" || $1 == "package" {
+            for (i = 1; i <= count; i++)
+                if (files[i] == $2 || index(files[i], $2 "/") == 1) { print > later; next }
+        }
+        { print }'
+}
+
 boot=$(cat /proc/sys/kernel/random/boot_id)
 [ "$mode" = --search ] || [ "$(head -n 1 "$DONE" 2>/dev/null)" = "$boot" ] || echo "$boot" > "$DONE"
 
@@ -302,8 +327,12 @@ find "$MODDIR/zygisk" -type f | sed "s/^/map$TAB/" > "$MODDIR/.library"
 if [ "$mode" = --saved ]; then
     last_plan > "$MODDIR/.plan"
     cat "$MODDIR/.library" "$MODDIR/.plan" | keep_in_memory
-    # Zygote may hold open what lies in the other directories; see below.
-    cat "$MODDIR/.library" "$MODDIR/.plan" | grep -vE '/(overlay|framework|resource-cache)/' | hide
+    # The same build makes zygote hold the same files, and all others can be hidden
+    # before the first app runs.
+    if [ "$(head -n 1 "$PLAN")" = "build$TAB$build" ]; then
+        sed -n "s/^held$TAB//p" "$PLAN" > "$MODDIR/.held"
+        cat "$MODDIR/.library" "$MODDIR/.plan" | not_held | hide
+    fi
 fi
 wait_until an_app_runs
 zygote_held_files > "$MODDIR/.held"
@@ -312,6 +341,7 @@ if [ "$mode" != --saved ]; then
     search > "$MODDIR/.plan"
     {
         printf 'build\t%s\n' "$build"
+        sed "s/^/held$TAB/" "$MODDIR/.held"
         sed "s/^/viewer$TAB/" "$MODDIR/.viewers"
         cat "$MODDIR/.plan"
     } > "$PLAN.new" && sync "$PLAN.new" && mv -f "$PLAN.new" "$PLAN"
@@ -324,15 +354,10 @@ fi
 # An App Zygote reopens every file zygote holds open.  If one of these files
 # were hidden without a working alias, its children would abort.
 : > "$MODDIR/.later"
-awk -F '\t' -v held="$MODDIR/.held" -v later="$MODDIR/.later" '
-    BEGIN { while ((getline file < held) > 0) files[++count] = file }
+awk '
     FILENAME ~ /\.done$/ { hidden[$0] = 1; next }
-    $0 in hidden { next }
-    $1 == "path" || $1 == "package" {
-        for (i = 1; i <= count; i++)
-            if (files[i] == $2 || index(files[i], $2 "/") == 1) { print > later; next }
-    }
-    { print }' "$DONE" "$MODDIR/.library" "$MODDIR/.plan" > "$MODDIR/.now"
+    !($0 in hidden)' "$DONE" "$MODDIR/.library" "$MODDIR/.plan" |
+    not_held "$MODDIR/.later" > "$MODDIR/.now"
 [ "$mode" = --saved ] || keep_in_memory < "$MODDIR/.now"
 hide < "$MODDIR/.now"
 

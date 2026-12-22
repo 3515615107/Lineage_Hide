@@ -2,6 +2,20 @@
   "system_packages": [],
   "exclude_packages": [],
   "build_hardware": "",
+  "rom_names": [
+    "adb_root",
+    "adbroot",
+    "aospa",
+    "calyxos",
+    "crdroid",
+    "googlecamera.fishfood",
+    "lineage",
+    "mtg.gms",
+    "omnirom",
+    "pixelexperience",
+    "protonaosp",
+    "seedvault"
+  ],
   "susfs_find_roots": [
     "/data/resource-cache",
     "/system",
@@ -11,7 +25,8 @@
   ],
   "susfs_find_patterns": [
     "*lineage*",
-    "*gapps*"
+    "*gapps*",
+    "*backuptool*"
   ],
   "susfs_hide_paths": [
     "/system/addon.d",
