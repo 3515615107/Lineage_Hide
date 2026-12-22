@@ -1,0 +1,315 @@
+#!/system/bin/sh
+# hide-files.sh [--saved|--now]: hides the ROM's files from apps with SUSFS.
+#
+# An app can start seconds after the unlock, and the search for the files takes
+# longer than that.  With --saved, for service.sh, this hides what the previous
+# boot has found.  boot-completed.sh searches again and adds what is new, and so
+# does the WebUI with --now after a change of the configuration.
+
+# The WebUI runs the system's shell; KernelSU runs scripts with its own BusyBox.
+BUSYBOX=/data/adb/ksu/bin/busybox
+if [ -z "$ASH_STANDALONE" ] && [ -x "$BUSYBOX" ]; then
+    export ASH_STANDALONE=1 PATH="/data/adb/ksu/bin:$PATH"
+    exec "$BUSYBOX" sh "$0" "$@"
+fi
+
+MODDIR=${0%/*}
+case "$MODDIR" in
+    /*) ;;
+    *) MODDIR=/data/adb/modules/lineage_hide ;;
+esac
+. "$MODDIR/common.sh"
+
+mode="${1:-}"
+PLAN="$STATE_DIR/hidden_files" # of the last search; one "TYPE<TAB>PATH[<TAB>COPY]" per line
+DONE="$MODDIR/.done"           # what this boot has hidden, after the ID of the boot
+TAB=$(printf '\t')
+
+# The run for boot-completed.sh waits for the one for service.sh.
+exec 9> "$MODDIR/.lock"
+flock 9
+
+build=$(build_id)
+if [ "$mode" = --saved ] && [ "$(head -n 1 "$PLAN" 2>/dev/null)" != "build$TAB$build" ]; then
+    exit 0 # first boot or OTA
+fi
+
+if [ -e /sys/module/susfs_guard_lkm ]; then
+    ksu_susfs() {
+        case "$1" in
+            add_sus_path*) printf 'add %s\n' "$2" > /proc/susfs_path ;;
+            add_sus_map) printf 'add %s\n' "$2" > /proc/susfs_map ;;
+            *) command ksu_susfs "$@" ;;
+        esac
+    }
+fi
+
+# --- Who sees the files ----------------------------------------------------
+
+# SUSFS hides a path from every app, the ROM's own included, except from the
+# packages in this filter.  Without it only files that no app opens can be
+# hidden; launcher icons, for example, are read from the APKs.  There is one
+# filter for all modules, and setting it replaces the previous one.
+if [ "$mode" = --saved ]; then
+    sed -n "s/^viewer$TAB//p" "$PLAN"
+else
+    viewer_candidates "$MODDIR" | sort -u | path_viewers
+fi > "$MODDIR/.viewers"
+filter=
+if ksu_susfs set_sus_path_uid_filter "$(tr '\n' ',' < "$MODDIR/.viewers" | sed 's/,$//')" \
+    >/dev/null 2>&1; then
+    filter=1
+elif [ "$mode" = --saved ]; then
+    exit 0
+else
+    log "SUSFS has no UID filter; the ROM's package directories stay visible"
+fi
+
+# --- Search ----------------------------------------------------------------
+
+# Files and directories that match the patterns in config.json.
+config_paths() {
+    local ROOT PATTERN
+    set --
+    while IFS= read -r PATTERN; do set -- "$@" -o -iname "$PATTERN"; done <<EOF
+$(config_list "$MODDIR" susfs_find_patterns)
+EOF
+    [ $# -gt 3 ] || [ -n "$3" ] || return 0
+    shift
+    config_list "$MODDIR" susfs_find_roots | while IFS= read -r ROOT; do
+        [ ! -e "$ROOT" ] || find "$ROOT" \( "$@" \) 2>/dev/null
+    done | awk 'done != "" && index($0, done "/") == 1 { next } { print; done = $0 }'
+}
+
+# Writes the plan for this boot to standard output.
+search() {
+    local LINE APK COPY
+    if [ -n "$filter" ]; then
+        # With the idmap of each overlay.
+        sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap#' "$MODDIR/hidden_paths.txt"
+    fi | while IFS= read -r LINE; do [ ! -e "$LINE" ] || echo "$LINE"; done > "$MODDIR/.packages"
+    {
+        {
+            config_paths
+            rom_named_paths
+        } | if [ -n "$filter" ]; then cat; else grep -iE '/[^/]*(lineage|gapps)[^/]*$'; fi
+        rom_unused_files
+        # libstagefright.so must stay visible.  System libraries link against it,
+        # so hiding it stops app_process, and with it Termux:X11, from starting in
+        # every app.  The installer renames the ROM-specific symbol instead.
+        config_list "$MODDIR" susfs_hide_paths | grep -v '/libstagefright[.]so$'
+    } | sort -u > "$MODDIR/.named"
+
+    # Files that mention the ROM, except below a path that gets hidden as a whole.
+    : > "$MODDIR/.shared"
+    rom_config_files | awk '
+        FILENAME != "-" { hidden[++count] = $0 "/"; next }
+        {
+            for (i = 1; i <= count; i++) if (index($0 "/", hidden[i]) == 1) next
+            print
+        }' "$MODDIR/.named" "$MODDIR/.packages" - > "$MODDIR/.config"
+    while IFS= read -r LINE; do
+        if is_rom_only_file "$LINE"; then
+            echo "$LINE" >> "$MODDIR/.named"
+        else
+            echo "$LINE" >> "$MODDIR/.shared"
+        fi
+    done < "$MODDIR/.config"
+
+    sort -u "$MODDIR/.named" "$MODDIR/.packages" | while IFS= read -r LINE; do
+        APK="$LINE/${LINE##*/}.apk"
+        if [ -f "$APK" ] && has_isolated_service "$APK"; then
+            printf 'package\t%s\n' "$LINE"
+        else
+            printf 'path\t%s\n' "$LINE"
+        fi
+    done
+
+    refresh_copies "$CLEAN_COPIES" < "$MODDIR/.shared"
+    while IFS= read -r LINE; do
+        COPY=$(awk -F '\t' -v file="$LINE" '$1 == file { print $2 }' "$CLEAN_COPIES")
+        if [ -n "$COPY" ]; then
+            printf 'copy\t%s\t%s\n' "$LINE" "$COPY"
+        else
+            no_copy "$LINE"
+        fi
+    done < "$MODDIR/.shared"
+
+    # The names of these files must not show in the memory maps, which every app
+    # inherits from zygote.  An app cannot map a hidden file on its own.
+    {
+        for LINE in $(pidof zygote64 zygote); do
+            awk '$6 ~ /^\// && !seen[$6]++ { print $6 }' "/proc/$LINE/maps" 2>/dev/null
+        done | awk '
+            FILENAME != "-" { hidden[++count] = $0 "/"; next }
+            /\/libzygisk\.so$/ { print; next }
+            { for (i = 1; i <= count; i++) if (index($0 "/", hidden[i]) == 1) { print; next } }
+        ' "$MODDIR/.named" "$MODDIR/.packages" -
+        find "$MODDIR/zygisk" -type f
+        cat "$MODDIR/.rom_held"
+    } | sort -u | sed "s/^/map$TAB/"
+    rm -f "$MODDIR/.named" "$MODDIR/.packages" "$MODDIR/.config" "$MODDIR/.shared"
+}
+
+# What to do about a file whose contents cannot be replaced.
+no_copy() {
+    case "$1" in
+        # Missing files are less telling than these contents.
+        */etc/selinux/*|*/otacerts.zip) printf 'path\t%s\n' "$1" ;;
+        *) log "$1 still mentions the ROM" ;;
+    esac
+}
+
+# --- Hide ------------------------------------------------------------------
+
+# for_ordinary_apps ARGUMENTS...: adds a NoMount rule that skips the viewers.
+ordinary_ranges=
+for_ordinary_apps() {
+    vfs_has_uid_rules || return 1
+    [ -n "$ordinary_ranges" ] || ordinary_ranges=$(ordinary_uids "$MODDIR/.viewers")
+    local RANGE OPTION=
+    [ $# -gt 1 ] || OPTION=--whiteout
+    for RANGE in $ordinary_ranges; do
+        "$NOMOUNT" rule add $OPTION --uid-range "$RANGE" "$@" >/dev/null || return 1
+    done
+}
+
+# Ordinary apps read a neutral copy of the files that stock builds have, too.
+redirect_file() {
+    [ -f "$2" ] || return 1
+    # Scheme 3: app processes from which KernelSU unmounts modules.
+    if ksu_susfs add_open_redirect "$1" "$2" 3 >/dev/null 2>&1; then
+        # fstat() on the copy has to agree with stat() on the path.
+        # shellcheck disable=SC2046 # numbers
+        ksu_susfs add_sus_kstat_statically "$2" $(stat -c '%i %d 1 default %X 0 %Y 0 %Z 0' "$1") \
+            default default >/dev/null
+        return 0
+    fi
+    for_ordinary_apps "$1" "$2"
+}
+
+# hide < lines of a plan: notes in DONE what has worked.
+hide() {
+    local TYPE FILE COPY
+    while IFS="$TAB" read -r TYPE FILE COPY; do
+        [ -e "$FILE" ] || continue
+        case "$TYPE" in
+            # Every start of an app marks the paths of the loop again; the kernel
+            # loses a mark when it drops the inode.
+            path) ksu_susfs add_sus_path_loop "$FILE" ;;
+            map) ksu_susfs add_sus_map "$FILE" ;;
+            package)
+                # Its isolated processes open the APK; SUSFS would hide it from them.
+                for_ordinary_apps "$FILE" || {
+                    log "$FILE stays visible: its isolated processes need it"
+                    continue
+                } ;;
+            copy)
+                redirect_file "$FILE" "$COPY" || {
+                    [ "$mode" = --saved ] || no_copy "$FILE" | hide
+                    continue
+                } ;;
+            *) continue ;;
+        esac
+        printf '%s\t%s%s\n' "$TYPE" "$FILE" "${COPY:+$TAB$COPY}" >> "$DONE"
+    done
+}
+
+# The descriptors of all running apps.
+app_descriptors() {
+    /system/bin/ps -A -o PID=,UID= | awk '$2 % 100000 >= 10000 { print "/proc/" $1 "/fd" }'
+}
+
+# By then, zygote holds all the files that it will ever hold.
+an_app_runs() {
+    [ -n "$(app_descriptors)" ]
+}
+
+# True once a running app inherited the first alias, which proves that the
+# Zygisk part of the module is active in this boot.
+aliases_in_use() {
+    # shellcheck disable=SC2010,SC2046 # link targets, not file names
+    ls -l $(app_descriptors) 2>/dev/null |
+        grep -qF -- "-> $(head -n 1 "$MODDIR/fd_aliases" | cut -f2)"
+}
+
+# wait_until CONDITION: for up to a minute, except in the WebUI.
+wait_until() {
+    local LEFT=60
+    [ "$mode" != --now ] || LEFT=0
+    until "$1"; do
+        [ "$LEFT" -gt 0 ] || return 1
+        LEFT=$((LEFT - 1))
+        sleep 1
+    done
+}
+
+# True when every held file in or below $1 has an alias.
+mapped() {
+    awk -F '\t' -v path="$1" '
+        FILENAME ~ /fd_aliases$/ { alias[$1] = 1; next }
+        ($0 == path || index($0, path "/") == 1) && !($0 in alias) { missing = 1 }
+        END { exit missing }' "$MODDIR/fd_aliases" "$MODDIR/.held"
+}
+
+boot=$(cat /proc/sys/kernel/random/boot_id)
+[ "$(head -n 1 "$DONE" 2>/dev/null)" = "$boot" ] || echo "$boot" > "$DONE"
+
+# Zygote may hold open what lies in these directories; see below.
+[ "$mode" != --saved ] || grep -vE '/(overlay|framework|resource-cache)/' "$PLAN" | hide
+wait_until an_app_runs
+zygote_held_files > "$MODDIR/.held"
+rom_files "$MODDIR/hidden_paths.txt" < "$MODDIR/.held" > "$MODDIR/.rom_held"
+
+if [ "$mode" = --saved ]; then
+    cat "$PLAN"
+else
+    search
+fi > "$MODDIR/.plan"
+
+# An App Zygote reopens every file zygote holds open.  If one of these files
+# were hidden without a working alias, its children would abort.
+: > "$MODDIR/.later"
+awk -F '\t' -v held="$MODDIR/.held" -v later="$MODDIR/.later" '
+    BEGIN { while ((getline file < held) > 0) files[++count] = file }
+    FILENAME ~ /\.done$/ { hidden[$0] = 1; next }
+    $0 in hidden { next }
+    $1 == "path" || $1 == "package" {
+        for (i = 1; i <= count; i++)
+            if (files[i] == $2 || index(files[i], $2 "/") == 1) { print > later; next }
+    }
+    { print }' "$DONE" "$MODDIR/.plan" > "$MODDIR/.now"
+hide < "$MODDIR/.now"
+
+if [ -s "$MODDIR/.later" ]; then
+    # post-fs-data.sh has checked the aliases if it ran in this boot.
+    if [ -s "$MODDIR/fd_aliases" ] && [ "$(cat "$MODDIR/boot_id" 2>/dev/null)" = "$boot" ] &&
+        wait_until aliases_in_use; then
+        while IFS= read -r line; do
+            path=$(echo "$line" | cut -f2)
+            if mapped "$path"; then
+                echo "$line" | hide
+            else
+                log "$path stays visible until the next reboot: no alias yet"
+            fi
+        done < "$MODDIR/.later"
+    else
+        log "files held by zygote stay visible: no process uses the aliases; is Zygisk active?"
+    fi
+fi
+
+if [ "$mode" != --saved ]; then
+    {
+        printf 'build\t%s\n' "$build"
+        sed "s/^/viewer$TAB/" "$MODDIR/.viewers"
+        cat "$MODDIR/.plan"
+    } > "$PLAN.new" && mv -f "$PLAN.new" "$PLAN"
+
+    # Pick up files that zygote started to hold since the map was written.
+    while IFS= read -r line; do
+        mapped "$line" || echo missing
+    done < "$MODDIR/.rom_held" | grep -q missing &&
+        refresh_aliases "$MODDIR/fd_aliases" < "$MODDIR/.rom_held"
+fi
+rm -f "$MODDIR/.held" "$MODDIR/.later" "$MODDIR/.now" "$MODDIR/.plan" "$MODDIR/.rom_held" "$MODDIR/.viewers"
+exit 0

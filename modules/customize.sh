@@ -226,6 +226,8 @@ for entry in \
     zygisk/arm64-v8a.so \
     zygisk/armeabi-v7a.so \
     boot-completed.sh \
+    hide-files.sh \
+    service.sh \
     properties.sh \
     post-mount.sh \
     post-fs-data.sh \

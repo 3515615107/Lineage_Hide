@@ -202,6 +202,8 @@ replace_file() {
 
 # Every copy this module ever put into RESOURCE_CACHE, one path per line.
 COPIES="$STATE_DIR/copies"
+# "original<TAB>copy" for the files whose copy does not mention the ROM.
+CLEAN_COPIES="$STATE_DIR/clean_copies"
 
 # Prints an unused path for a copy, and records it.  Any app can probe a path in
 # RESOURCE_CACHE, so a name must neither be predictable nor name the ROM.  It
@@ -372,6 +374,12 @@ package_paths() {
             if (part[count - 1] == base) sub(/\/[^\/]*$/, "", path)
             print path
         }' | sort -u
+}
+
+# Changes with every build of the ROM.
+build_id() {
+    cat "$SYSTEM_ROOT"/system/build.prop "$SYSTEM_ROOT"/vendor/build.prop \
+        "$SYSTEM_ROOT"/system_ext/etc/build.prop "$SYSTEM_ROOT"/product/etc/build.prop 2>/dev/null | cksum
 }
 
 # True when the file, or standard input, names a ROM.

@@ -31,5 +31,5 @@ if [ -s "$MODDIR/fd_aliases" ]; then
     refresh_aliases "$MODDIR/fd_aliases" < "$MODDIR/.fd_originals"
     rm -f "$MODDIR/.fd_originals"
 fi
-remove_copies "$MODDIR/fd_aliases" "$MODDIR/clean_copies"
+remove_copies "$MODDIR/fd_aliases" "$CLEAN_COPIES"
 cat /proc/sys/kernel/random/boot_id > "$MODDIR/boot_id"

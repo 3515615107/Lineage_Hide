@@ -151,6 +151,8 @@ jobs:
             post-fs-data.sh \
             post-mount.sh \
             boot-completed.sh \
+            hide-files.sh \
+            service.sh \
             properties.sh \
             uninstall.sh \
             classes.dex \

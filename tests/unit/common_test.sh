@@ -356,6 +356,15 @@ count_start "$WORK_DIR/locked"
 rm "$WORK_DIR/locked" # unlocked
 expect "an unlock starts the count again" "on on off on on " "$(starts)"
 
+# --- builds
+SYSTEM_ROOT="$WORK_DIR/build"
+mkdir -p "$SYSTEM_ROOT/system" "$SYSTEM_ROOT/product/etc"
+echo ro.build.date.utc=1 > "$SYSTEM_ROOT/system/build.prop"
+FIRST=$(build_id)
+expect "same build" "$FIRST" "$(build_id)"
+echo ro.product.build.date.utc=2 > "$SYSTEM_ROOT/product/etc/build.prop"
+[ "$FIRST" != "$(build_id)" ] || expect "another build" different same
+
 # --- what 2.1 left in /data/system
 SYSTEM_ROOT="$WORK_DIR/android"
 mkdir -p "$SYSTEM_ROOT/data/system"

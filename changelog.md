@@ -32,6 +32,7 @@
 - `service call` no longer runs twice for root, and root sees the unmodified output.
 - `libstagefright.so` is never hidden, not even when patching fails or `config.json` lists it.
 - The installer no longer waits forever for a volume key. Removing the module restores the files it changed.
+- Files are hidden before the unlock instead of some seconds after it. Apps that were opened right after a start could still see them.
 
 ### 中文
 
@@ -58,6 +59,7 @@
 - root 执行 `service call` 不再重复运行，并可看到未修改的输出。
 - 无论改写是否成功，也无论 `config.json` 是否列出，都不会隐藏 `libstagefright.so`。
 - 安装器不再无限等待音量键；卸载模块时恢复被修改的文件。
+- 文件现在于解锁之前隐藏，而不是解锁数秒之后；此前开机后立即打开的应用仍能看到它们。
 
 ## 4.0
 

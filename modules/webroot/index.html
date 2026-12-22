@@ -2239,7 +2239,7 @@
     try {
       await enqueueSaveConfig();
       const res = await ksuExec(
-        '/system/bin/sh ' + shellQuote(MODDIR + '/boot-completed.sh') + ' --susfs-only',
+        '/system/bin/sh ' + shellQuote(MODDIR + '/hide-files.sh') + ' --now',
         60000
       );
       if (res.errno !== 0) {

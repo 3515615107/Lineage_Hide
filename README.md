@@ -304,6 +304,8 @@ The WebUI shows the state.
 - SELinux types such as `adbroot` can be queried from an App Zygote.  Only the
   [kernel patch](#kernelsu-selinux_hide-hardening) can deny them.
 - AOSP apps that a stock Pixel does not have, and the absence of Google's own.
+- An ordinary app that starts `app_process` itself cannot load framework
+  resources there, because `org.lineageos.platform-res.apk` is hidden from it.
 
 ## Injection scope and configuration
 
@@ -358,7 +360,7 @@ The module includes a WebUI (`webroot/index.html`) with four bottom tabs:
   immediately save `exclude_packages` (reboot to apply), a
   `Build.HARDWARE` override field, plus editors for the SUSFS scan
   roots/patterns, hidden paths and exempt apps.  Each SUSFS card has a circular
-  save button that writes the config and runs `boot-completed.sh --susfs-only`
+  save button that writes the config and runs `hide-files.sh --now`
   to re-register hiding immediately;
 - **Logs**: automatic `boot-completed.sh` rule verification and a live,
   cumulative `lineage_hide` logcat view;
@@ -420,7 +422,11 @@ state; its property part is in `properties.sh`:
    `/proc/susfs_map`.  Without a UID filter the package directories stay
    visible, because the ROM's own apps would break.  Files that zygote holds
    open are hidden only when a running process proves that the aliases are in
-   use.  `libstagefright.so` is never hidden: system libraries link against it,
+   use.  This is `hide-files.sh`.  It saves what it has found, and
+   `service.sh` hides the same files in the next boot before the unlock.  The
+   first boot after installing the module or an OTA has no such list, so apps see
+   the files until some seconds after the unlock.
+   `libstagefright.so` is never hidden: system libraries link against it,
    and hiding it breaks streaming media and keeps `app_process`, and with it
    Termux:X11, from starting;
 6. `post-mount.sh` registers every patched file under the module's `apex/`
@@ -662,7 +668,9 @@ modules/                     Magisk/KernelSU module source
   config.json                settings; the WebUI edits them
   post-fs-data.sh            brings aliases and patched libraries in line with the ROM
   post-mount.sh              post-mount hook: APEX libstagefright copies
-  boot-completed.sh          boot-completed stage: system_packages refresh and ksu_susfs registration
+  service.sh                 hides the files that the previous boot has found
+  boot-completed.sh          boot-completed stage: system_packages refresh, properties and services
+  hide-files.sh              finds the ROM's files and hides them with ksu_susfs
   properties.sh              property spoofing, part of boot-completed.sh
   uninstall.sh               restores build.prop, Tricky Store and the browser
   local/README.md            helper binary provenance and checksums (English)

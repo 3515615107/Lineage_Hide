@@ -305,7 +305,7 @@ ROM 自带应用只为一个目的而注入：`SystemProperties.get()` 返回 `b
 - **配置**：以约三行高度可滚动的列表勾选排除注册钩子的三方应用，勾选后立即
   保存 `exclude_packages`（重启手机生效）；提供 `Build.HARDWARE` 覆盖输入框；
   下方编辑 SUSFS 路径扫描根目录、通配符、隐藏路径与放行应用，各卡片右上角的圆形保存
-  按钮会保存配置并立即调用 `boot-completed.sh --susfs-only` 重新注册隐藏；
+  按钮会保存配置并立即调用 `hide-files.sh --now` 重新注册隐藏；
 - **日志**：自动复查 `boot-completed.sh` 开机规则并显示逐项结果，同时实时累积
   显示 `lineage_hide` logcat 日志；
 - **主题**：完整的 Material 主题调整（跟随系统/浅色/深色、系统 Monet/自定义
@@ -352,7 +352,9 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
    模块自身 native 库与 Zygisk 库会从内存映射中隐藏；LKM 模式写入
    `/proc/susfs_path` 与 `/proc/susfs_map`。没有 UID 过滤器时软件包目录保持可见，
    否则 ROM 自带应用会无法工作。zygote 持有的文件只有在运行中的进程证明副本已生效
-   后才会隐藏。`libstagefright.so` 永远不会被隐藏：系统库依赖它，隐藏会破坏流媒体
+   后才会隐藏。以上由 `hide-files.sh` 完成，搜索结果会保存下来，下次开机时由 `service.sh` 在解锁之前隐藏相同的文件。
+   安装模块或 OTA 后的首次开机没有该列表，文件要到解锁后数秒才会隐藏。
+   `libstagefright.so` 永远不会被隐藏：系统库依赖它，隐藏会破坏流媒体
    播放，并使 `app_process`（以及 Termux:X11）无法启动；
 6. `post-mount.sh` 对模块 `apex/` 目录下的所有改写文件调用
    Hybrid Mount（`vfs rule add`）或 NoMount（`nm rule add`）注册 VFS 规则。
@@ -598,7 +600,9 @@ modules/                     Magisk/KernelSU 模块源码
   config.json                设置；由 WebUI 编辑
   post-fs-data.sh            使副本与改写后的库与当前 ROM 保持一致
   post-mount.sh              挂载后脚本：注册 APEX libstagefright 副本
-  boot-completed.sh          启动完成阶段：刷新 system_packages、ksu_susfs path/map 注册
+  service.sh                 隐藏上次开机找到的文件
+  boot-completed.sh          启动完成阶段：刷新 system_packages、属性与服务
+  hide-files.sh              查找 ROM 文件并用 ksu_susfs 隐藏
   properties.sh              属性伪装，boot-completed.sh 的一部分
   uninstall.sh               还原 build.prop、Tricky Store 与浏览器
   local/README.md            辅助二进制来源与校验值（英文）
