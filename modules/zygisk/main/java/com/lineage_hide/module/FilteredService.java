@@ -179,14 +179,15 @@ final class FilteredService extends Binder {
                 int afterOut = data.dataPosition();
                 try (ParcelFileDescriptor err = data.readFileDescriptor()) {
                     int afterErr = data.dataPosition();
-                    int rest = afterErr;
-                    String[] arguments = null;
+                    String[] arguments;
                     try {
                         arguments = data.createStringArray();
-                        rest = data.dataPosition();
                     } catch (RuntimeException e) {
-                        // The service will say so.
+                        // The service fails in the same way and prints nothing.  It leaves its copies
+                        // of the descriptors to the garbage collector, too late to wait for the end.
+                        return service.transact(SHELL_COMMAND, data, reply, flags);
                     }
+                    int rest = data.dataPosition();
                     // Binder ignores such a command.
                     if (out == null) return service.transact(SHELL_COMMAND, data, reply, flags);
 
