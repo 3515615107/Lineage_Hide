@@ -296,7 +296,9 @@ for so in "/apex/com.android.media/lib"*"/libstagefright.so" "/system/lib"*"/lib
         print_msg "W Failed to deploy patched library; $so stays unmodified." "W 部署改写库失败，$so 保持原样。"
         continue
     fi
-    set_perm "$MODPATH$so" 0 0 0644
+    # With the default label the codec and face unlock services cannot load it.
+    # The media server then waits for them, and the shared storage for it.
+    set_perm "$MODPATH$so" 0 0 0644 u:object_r:system_lib_file:s0
     add_library_sum "$MODPATH/library_sums" "$so"
 done
 rm -rf "$stage_dir"
