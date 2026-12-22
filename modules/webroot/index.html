@@ -2829,9 +2829,9 @@ printf '<<<SF_END>>>\n'
       sfStatus = sfItems.some((item) => item.status === 'fail') ? 'fail' : (sfVisible > 0 ? 'warn' : 'pass');
       sfDetail = T(
         sfPatched + '/' + sfLibs.length + ' 个库不含 ROM 符号' +
-          (sfVisible > 0 ? '；系统更新后请重新安装模块' : ''),
+          (sfVisible > 0 ? '；系统更新后会自动改写，下次重启生效' : ''),
         sfPatched + '/' + sfLibs.length + ' libraries free of the ROM symbol' +
-          (sfVisible > 0 ? '; reinstall the module after a system update' : '')
+          (sfVisible > 0 ? '; after a system update it is patched again from the second restart on' : '')
       );
     }
     statusRows.push({

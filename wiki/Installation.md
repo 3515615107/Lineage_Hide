@@ -18,7 +18,7 @@
    - **Use Zygisk Next linker**: on / 开启
 3. The installer runs during installation:
    - verifies SUSFS, the VFS backend, Android API, kernel config options and checks for updates; / 校验 SUSFS、VFS 后端、Android API 与内核配置项，并检查模块更新；
-   - localizes `module.prop` `description` (English/Chinese) with an OTA reinstall reminder; / 按系统语言动态设置 `module.prop` 的中/英文 `description`，末尾附加 OTA 后需重新安装模块的提示；
+   - localizes `module.prop` `description` (English/Chinese); / 按系统语言动态设置 `module.prop` 的中/英文 `description`；
    - unloads old module mounts/APEX VFS rules; / 卸载旧模块挂载/APEX VFS 规则；
    - runs the bundled C++ `rename_symbol` on `/system/lib*` and `/apex/com.android.media/lib*` `libstagefright.so` into a temporary staging tree and deploys only successful outputs; / 用内置 C++ `rename_symbol` 将 `/system/lib*` 与 `/apex/com.android.media/lib*` 下的 `libstagefright.so` 先改写至临时目录，成功后才移入模块目录；
    - with Hybrid Mount, writes its VFS config with bundled `yq`; creates copies of the resource files that zygote keeps open; fixes `build.prop` files under `/product`, `/system`, `/system_ext`, `/vendor`, `/odm`; / 使用 Hybrid Mount 时用内置 `yq` 写入 VFS 配置；为 zygote 持有的资源文件创建副本；修正 `/product`、`/system`、`/system_ext`、`/vendor`、`/odm` 下的 `build.prop`；

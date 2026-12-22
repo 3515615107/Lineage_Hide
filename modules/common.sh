@@ -88,6 +88,26 @@ vfs_unload() {
 
 # --- Patched libraries -----------------------------------------------------
 
+# patch_library MODDIR TOOL FILE: puts a copy of FILE without the ROM-specific
+# symbol into the module.  Also succeeds if there is nothing to change.
+patch_library() {
+    local STAGED="$1/.staged"
+    rm -f "$STAGED" "$1$3"
+    "$2" "$3" -o "$STAGED" --skip-unchanged || {
+        rm -f "$STAGED"
+        return 1
+    }
+    [ -s "$STAGED" ] || {
+        rm -f "$STAGED"
+        return 0
+    }
+    # With the default label the codec and face unlock services cannot load it.
+    # The media server then waits for them, and the shared storage for it.
+    mkdir -p "$1${3%/*}" && chown 0:0 "$STAGED" && chmod 0644 "$STAGED" &&
+        chcon u:object_r:system_lib_file:s0 "$STAGED" &&
+        add_library_sum "$1/library_sums" "$3" && mv -f "$STAGED" "$1$3"
+}
+
 # add_library_sum LIST FILE: notes which version of FILE has been patched.
 add_library_sum() {
     library_sum "$2" "$2" >> "$1"

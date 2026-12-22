@@ -40,7 +40,7 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
    inside the kernel: Hybrid Mount (`meta-hybrid_mount`) or NoMount; the
    installer verifies both before continuing; installer output is shown in a single
    language selected from system properties, and a localized Chinese or English
-   `module.prop` description ending with an OTA reinstall reminder is written;
+   `module.prop` description is written;
 2. Flash `Lineage_Hide.zip` in the BakaSU module manager and reboot.  The module
    requires **Android 15 (API 35) or newer**; the installer also checks the
    kernel options `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` (informational) and
@@ -91,7 +91,8 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
     is moved into the module directory.  `post-mount.sh` registers the APEX
     copies as VFS rules.  The library is never hidden, even if patching fails.
     After an OTA the copies no longer match the system, so `post-fs-data.sh`
-    removes them; reinstall the module to patch the new library;
+    removes them, and `boot-completed.sh` patches the new library for the next
+    start;
   - if `/data/adb/modules/tricky_store/classes.dex` exists, the installer
     patches TEESimulator-RS's Tag 705 `osVersion` fallback to
     `<Android release>0000` with the bundled C++ `patch_osversion` helper and

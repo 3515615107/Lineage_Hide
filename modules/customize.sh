@@ -57,9 +57,9 @@ open_url() {
 
 localize_module_prop() {
     if [ "$SYSTEM_LANG" = zh ]; then
-        DESCRIPTION="隐藏三方应用中的自定义 ROM 特征，需配合 SUSFS；OTA 后需重新安装模块"
+        DESCRIPTION="隐藏三方应用中的自定义 ROM 特征，需配合 SUSFS"
     else
-        DESCRIPTION="Hide custom ROM signals in target apps; pairs with SUSFS; reinstall the module after OTA"
+        DESCRIPTION="Hide custom ROM signals in target apps; pairs with SUSFS"
     fi
     if grep -q '^description=' "$MODPATH/module.prop"; then
         sed -i "s|^description=.*|description=$DESCRIPTION|" "$MODPATH/module.prop"
@@ -269,42 +269,25 @@ print_msg "* Preparing copies of the resource files zygote keeps open." "* 为 z
 zygote_held_files | rom_files "$MODPATH/hidden_paths.txt" | refresh_aliases "$MODPATH/fd_aliases"
 
 print_msg "* Patching libstagefright." "* stagefright 脱敏。"
-extract_verified "local/bin/rename_symbol_${ARCH_SUFFIX}" "$TMPDIR"
-mv "$TMPDIR/local/bin/rename_symbol_${ARCH_SUFFIX}" "$TMPDIR/bin/rename_symbol"
-set_perm "$TMPDIR/bin/rename_symbol" 0 0 0700
-stage_dir=$TMPDIR/stagefright
-rm -rf "$stage_dir"
-mkdir -p "$stage_dir"
+# Stays in the module for boot-completed.sh, which patches the library of an OTA.
+extract_verified "local/bin/rename_symbol_${ARCH_SUFFIX}" "$MODPATH"
+rename_symbol=$MODPATH/local/bin/rename_symbol
+mv "${rename_symbol}_${ARCH_SUFFIX}" "$rename_symbol"
+set_perm "$rename_symbol" 0 0 0755
 for so in "/apex/com.android.media/lib"*"/libstagefright.so" "/system/lib"*"/libstagefright.so"; do
     [ -f "$so" ] || continue
-    rm -f "$MODPATH$so"
-    staged=$stage_dir$so
-    if ! "$TMPDIR/bin/rename_symbol" "$so" -o "$staged" --skip-unchanged 2>&1; then
-        print_msg "! Failed to patch the target library." "! 定位 patch 失败。"
-        print_msg "? Press Volume Up to view supported code, Volume Down to skip." "? 按音量上前往查看代码支持，音量下跳过。"
-        if confirm; then
-            open_url https://github.com/3515615107/Lineage_Hide/blob/main/modules/local/src/rename_symbol.cpp
-            abort_msg "! Installation aborted." "! 安装终止。"
-        fi
-        print_msg "W Skipped; the library stays unmodified and visible." "W 跳过，该库保持原样且可见。"
+    if patch_library "$MODPATH" "$rename_symbol" "$so" 2>&1; then
+        [ -f "$MODPATH$so" ] || print_msg "* Nothing to scrub: $so" "* 无需处理：$so"
         continue
     fi
-    if [ ! -s "$staged" ]; then
-        print_msg "* Nothing to scrub: $so" "* 无需处理：$so"
-        continue
+    print_msg "! Failed to patch the target library." "! 定位 patch 失败。"
+    print_msg "? Press Volume Up to view supported code, Volume Down to skip." "? 按音量上前往查看代码支持，音量下跳过。"
+    if confirm; then
+        open_url https://github.com/3515615107/Lineage_Hide/blob/main/modules/local/src/rename_symbol.cpp
+        abort_msg "! Installation aborted." "! 安装终止。"
     fi
-    mkdir -p "$MODPATH${so%/*}"
-    if ! mv -f "$staged" "$MODPATH$so" || [ ! -s "$MODPATH$so" ]; then
-        rm -f "$MODPATH$so"
-        print_msg "W Failed to deploy patched library; $so stays unmodified." "W 部署改写库失败，$so 保持原样。"
-        continue
-    fi
-    # With the default label the codec and face unlock services cannot load it.
-    # The media server then waits for them, and the shared storage for it.
-    set_perm "$MODPATH$so" 0 0 0644 u:object_r:system_lib_file:s0
-    add_library_sum "$MODPATH/library_sums" "$so"
+    print_msg "W Skipped; the library stays unmodified and visible." "W 跳过，该库保持原样且可见。"
 done
-rm -rf "$stage_dir"
 
 if [ "$VFS_BACKEND" = hybrid ]; then
     print_msg "* Setting VFS mount mode." "* 设置 VFS 挂载方式。"

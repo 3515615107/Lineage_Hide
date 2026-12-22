@@ -292,6 +292,24 @@ echo updated > "$SYSTEM_ROOT$LIBRARY"
 expect "after an OTA" "$LIBRARY" "$(drop_stale_libraries "$WORK_DIR/mod")"
 [ ! -f "$WORK_DIR/mod$LIBRARY" ] || expect "the outdated copy is removed" "" "$LIBRARY"
 
+# The new library gets patched; chown and chcon need root.
+chown() { :; }
+chcon() { [ "$1" = u:object_r:system_lib_file:s0 ]; }
+printf '#!/bin/sh\n[ "$1" != "$FAIL" ] || exit 1\nsed s/original/patched/ "$1" > "$3"\ncmp -s "$1" "$3" && rm "$3"\nexit 0\n' > "$WORK_DIR/patch"
+chmod 755 "$WORK_DIR/patch"
+mkdir -p "$WORK_DIR/new" "$WORK_DIR/lib64"
+echo original > "$WORK_DIR/lib64/a.so"
+echo other > "$WORK_DIR/lib64/b.so"
+patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/a.so" || expect "patching" 0 1
+expect "patched copy" patched "$(cat "$WORK_DIR/new$WORK_DIR/lib64/a.so")"
+expect "it is up to date" "" "$(drop_stale_libraries "$WORK_DIR/new")"
+patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/b.so" || expect "nothing to patch" 0 1
+export FAIL="$WORK_DIR/lib64/a.so"
+patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/a.so" && expect "failure" 1 0
+unset FAIL
+expect "no copy is left" "$WORK_DIR/new/library_sums" "$(find "$WORK_DIR/new" -type f)"
+unset -f chown chcon
+
 # --- UIDs
 expect "gaps between visible apps" "10000-10004 10006-10006 10009-19999" \
     "$(printf '%s\n' 10008 10005 1000 10007 10007 99001 | uid_gaps | tr '\n' ' ' | sed 's/ $//')"

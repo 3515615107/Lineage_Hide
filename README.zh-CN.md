@@ -38,7 +38,7 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 1. 使用 **BakaSU**，启用 **SUSFS**，并安装可在内核中重定向路径的元模块：
    Hybrid Mount（`meta-hybrid_mount`）或 NoMount；安装器会先校验两者，
    根据系统属性判断语言并只显示对应语言的提示，同时动态写入中文或英文的
-   `module.prop` `description`（末尾附带 OTA 后需重新安装模块的提示）；
+   `module.prop` `description`；
 2. 在 BakaSU 模块管理器中刷入 `Lineage_Hide.zip` 并重启。模块要求
    **Android 15（API 35）及以上**；安装器还会检查内核配置项
    `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y`（仅提示）与
@@ -80,8 +80,8 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
   - 使用内置 C++ `rename_symbol` 工具先把 `libstagefright.so` 改写输出到临时暂存
     目录；只有返回成功、输出非空且不再包含目标符号的副本才会移入模块安装目录，
     APEX 副本由 `post-mount.sh` 以 VFS 规则注册。无论改写是否成功，都不会隐藏该库。
-    OTA 之后副本与系统不再匹配，`post-fs-data.sh` 会将其移除；重新安装模块即可
-    改写新的库；
+    OTA 之后副本与系统不再匹配，`post-fs-data.sh` 会将其移除，`boot-completed.sh`
+    随后改写新的库，下次启动生效；
   - 如果存在 `/data/adb/modules/tricky_store/classes.dex`，安装器会用内置
     C++ `patch_osversion` 工具把 TEESimulator-RS 的 Tag 705 `osVersion` 回退值
     改为 `<Android 大版本>0000`，并保留 `classes.dex.orig` 备份；

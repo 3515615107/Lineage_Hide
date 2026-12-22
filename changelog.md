@@ -18,7 +18,7 @@
 - An app can no longer switch the module off by naming an isolated process after a system app.
 - Apps that ask for a camera still find one: the system's app chooser stands in for a hidden app.
 - The LineageOS Updater finds updates again. The ROM's own apps now get the properties that are deleted for others.
-- After an OTA the patched `libstagefright.so` is no longer used; it could keep the new system from starting. Reinstall the module to patch the new library.
+- After an OTA the patched `libstagefright.so` is no longer used; it could keep the new system from starting. The module patches the new library itself, for the next start.
 - Fixed a property value with quotes being run as a command by root during boot.
 - SUSFS only exempts the ROM's own packages and the few that need their files, no longer every system app.
 - Deleting properties leaves no gap in areas of their own, and the property index does not name the ROM any more.
@@ -51,7 +51,7 @@
 - 应用不能再通过把隔离进程命名为系统应用来绕过模块。
 - 请求相机的应用仍能找到相机：由系统的应用选择器代替被隐藏的应用。
 - LineageOS 更新器可以重新检查更新；ROM 自带应用现在能读到对其他应用删除的属性。
-- OTA 之后不再使用旧的 `libstagefright.so` 改写副本，避免新系统无法启动；重新安装模块即可改写新的库。
+- OTA 之后不再使用旧的 `libstagefright.so` 改写副本，避免新系统无法启动；模块会自行改写新的库，下次启动生效。
 - 修复开机时含引号的属性值会被 root 当作命令执行的问题。
 - SUSFS 只放行 ROM 自带软件包与少数需要其文件的软件包，不再放行所有系统应用。
 - 删除独立区域中的属性不再留下空洞，属性索引中也不再出现 ROM 名称。

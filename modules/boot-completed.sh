@@ -37,4 +37,14 @@ if [ -n "$index_time" ]; then
 fi
 
 sh "$MODDIR/hide-files.sh"
+
+# An OTA or an update of the media module has replaced them.
+[ ! -s "$MODDIR/stale_libraries" ] || sort -u "$MODDIR/stale_libraries" | while IFS= read -r line; do
+    if patch_library "$MODDIR" "$MODDIR/local/bin/rename_symbol" "$line" >/dev/null 2>&1; then
+        log "$line has changed; the new version is patched from the next restart on"
+    else
+        log "$line has changed, and the new version cannot be patched; it stays as it is"
+    fi
+done
+rm -f "$MODDIR/stale_libraries"
 exit 0

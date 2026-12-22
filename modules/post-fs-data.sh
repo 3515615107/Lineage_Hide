@@ -11,9 +11,8 @@ if ! count_start "$MODDIR/locked_starts"; then
 fi
 
 # Runs before the metamodule mounts anything, so these are the ROM's own files.
-drop_stale_libraries "$MODDIR" | while IFS= read -r line; do
-    log "$line has changed (OTA?); the patched copy is no longer used. Reinstall the module to patch it again."
-done
+# After an OTA, boot-completed.sh patches the new ones.
+drop_stale_libraries "$MODDIR" >> "$MODDIR/stale_libraries"
 
 remove_old_wrappers
 
