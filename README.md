@@ -230,21 +230,21 @@ compatibility note above for the recommended Zygisk Next build.
 
 | Channel | Mechanism |
 | --- | --- |
-| ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are replaced by a filtered copy, direct app lookups are rewritten in a private request copy. Keywords: `lineage`, `crdroid`, `aospa`, `pixelexperience`, `omnirom`, `protonaosp`, plus the exact name `profile` |
-| Resource package | AssetManager name/ID lookups treat `lineageos.platform` (resource package id `0x3f`) as absent |
-| System features | `hasSystemFeature` requests are rewritten and every `org.lineageos.*` entry is removed from the feature list |
+| ServiceManager services | `BinderProxy.transactNative` JNI hook; enumeration and debug replies are replaced by a filtered copy, direct app lookups are rewritten in a private request copy. Covers the services that are named after the ROM or whose interface is, such as `profile` |
+| Resource package | AssetManager name/ID lookups by the app treat the resource packages of the ROM, such as `lineageos.platform`, as absent |
+| System features | `hasSystemFeature` requests are rewritten and the features of the ROM are removed from the list |
 | Installed packages | the ROM's packages are missing from the replies of PackageManager, LauncherApps, AppWidget, input method, spell checker, accessibility, device idle, backup, usage statistics and WebView services. Requests that name one, also to start or bind a component, are rewritten, so the server answers as for an unknown package. Overlay paths, ROM permissions and components that the ROM added are removed from the packages that stay visible. If only a hidden app handles an intent, for example the camera, the system's app chooser takes its place, so the intent still works |
 | Signing certificate | certificates with a ROM as their subject are replaced by a well-formed one of the device manufacturer with another key and digest |
-| Framework resources and classes | strings and asset paths that name the ROM's apps, `android.adbroot.*`, and the ROM's jar in `SYSTEMSERVERCLASSPATH` |
+| Framework resources and classes | strings and asset paths that name the ROM's apps, classes that the ROM added, and the ROM's jar in `SYSTEMSERVERCLASSPATH` |
 | Files | SUSFS hides them from ordinary apps; files that stock builds have, too, are redirected to a neutral copy of the same size |
 | Native code and commands | `system_server` applies the same rules to its answers (packages, features, permissions, `cmd package`, `cmd settings`), so native code gets no other answer than Java code |
 | Lists of services | the ROM's services are not on the lists of `service`, `cmd` and `dumpsys`; they still work |
-| Property index | `/dev/__properties__/property_info` no longer lists `ro.lineage.*` and `custom_version_prop` |
+| Property index | `/dev/__properties__/property_info` no longer lists the properties of the ROM, nor the SELinux types that only they have |
 | Permissions and settings provider | `getPermissionInfo` for ROM permissions, and `resolveContentProvider`/`getContentProvider` for `lineagesettings`, behave as on a device without them |
 | Inherited descriptors | ROM-named APKs that zygote keeps open are replaced by copies with a random name |
 | `android.os.Build` | fields that zygote cached before the properties were corrected are updated |
-| Protected broadcasts | the ten lineage protected actions are replaced in a private copy of outbound `IActivityManager` requests |
-| Reflection constant | `AssetManager.LINEAGE_APK_PATH` is removed from `getDeclaredField`, `getField` and the `getDeclaredFields` family (AssetManager only) |
+| Protected broadcasts | actions of the ROM are replaced in a private copy of outbound `IActivityManager` requests |
+| Reflection constant | constants of `AssetManager` that name the ROM, such as `LINEAGE_APK_PATH`, are removed from `getDeclaredField`, `getField` and the `getDeclaredFields` family (AssetManager only) |
 | `Build.HARDWARE` | when `build_hardware` is non-empty in `config.json`, injected app processes override `android.os.Build.HARDWARE` with that value |
 
 All in-process channels are process-local and never write into Binder reply
@@ -255,7 +255,32 @@ The packages are determined at boot and stored in `hidden_packages.txt` in the
 module directory.  Only system packages can be on that list, so no app that a
 user installed is hidden because of its name.  The output of `cmd package` is
 text: it lists such an app, but drops other lines that mention a package starting
-with `org.lineageos.`.
+like those of the ROM, for example with `org.lineageos.`.
+
+### What belongs to the ROM
+
+The module has no list of packages, services or files of a certain ROM.  The
+installer and, on every boot, `boot-completed.sh` ask the device
+(`RomPackages.java`):
+
+- **Its name** comes from the certificate of the package `android` and from
+  `ro.build.flavor`, if packages of the device use it, too, and Android itself does
+  not: "custom" or "pixel" would match far too much.  `rom_names` in
+  `config.json` adds names that cannot be found this way: parts that LineageOS
+  took over from other projects, such as Seedvault, and names of related ROMs.
+- **Hidden** are system packages, services and features with such a name, and the
+  resource packages, broadcasts, permissions and property types that go with
+  them.
+- **The ROM's own apps** are those with its signature and the parts of Android in
+  APEX modules.  They keep seeing everything.
+- **A file that another app cannot start without**, such as a shared library,
+  stays visible, whatever its name.
+- **A file that stock builds have, too**, is never missing: apps get a neutral
+  copy.
+
+Only the app's own code is kept from finding classes, services, providers and
+resources of the ROM.  Android's code in the same process still finds them,
+because a ROM may depend on them wherever an app runs.
 
 ### The filter in system_server
 
@@ -286,6 +311,12 @@ After two failures without a stable run in between (`off 2`) the filter pauses f
 four boots and tries again; every further failure doubles the pause, up to 64
 boots.  The WebUI shows the state.
 
+The apps rely on this filter only after `boot-completed.sh` has asked for the
+packages as one of the installed apps and got a filtered answer
+(`system_filter_checked`).  Until then, and if the check fails for whatever
+reason, they filter for themselves.  After an OTA the filter pauses for one boot,
+until the module has looked at the new framework.
+
 ### What remains visible
 
 - Native code can ask the service manager for debug information, which lists all
@@ -304,7 +335,8 @@ boots.  The WebUI shows the state.
   changed after the boot.  Deleting it again would leave the ROM's apps with
   outdated settings.  The gap that a deleted property leaves in an area shared
   with others stays, because closing it would move properties that are in use.
-- Native code can look up ROM classes with `FindClass`.
+- Native code can look up ROM classes with `FindClass`, and so can an app that gets
+  Android's own code to look for one.
 - `queryIntentActivities` returns the system's app chooser when only a hidden app
   can take a picture or record a sound.  Without it, apps would find no camera;
   a stock device names a camera app instead.  Installing another camera app
@@ -338,6 +370,8 @@ root:
 - `exclude_packages`: additional third-party packages to skip injection.  They
   see the ROM, but not the files that SUSFS hides.  `system_server` reads the
   list when it starts, so a change needs a reboot;
+- `rom_names`: names of ROMs and their parts, in lower case, in addition to what
+  the device tells; see "What belongs to the ROM";
 - `build_hardware`: optional `Build.HARDWARE` override for injected app
   processes (empty keeps the original value);
 - `susfs_find_roots`, `susfs_find_patterns`, `susfs_hide_paths`: paths to hide in
@@ -346,17 +380,15 @@ root:
 - `susfs_visible_packages`: apps from which SUSFS hides nothing, for example a
   backup tool.  They also see root traces that other modules hide.
 
-If `config.json` is missing or invalid, or `system_packages` is empty, a small
-hardcoded fallback protects SystemUI, Settings, the permission controller, core
-providers, core services and `org.lineageos.*` apps.
+If `config.json` is missing or invalid, or `system_packages` is empty, the module
+does nothing in any app, because it could not tell the system's apps from others.
 `FORCE_DENYLIST_UNMOUNT` is always requested.
 
 The SUSFS filter is shorter, because an exempt package sees everything that any
-module hides: the ROM's own packages, those that load one of its overlays, the
-launcher, a few that show the icons of other apps (SystemUI, permission
-controller, share sheet, package installer, Files) and the packages in
-`susfs_visible_packages`.  Google Play services, the Google services framework and
-the Play Store are never exempt; they check the integrity of the device.
+module hides: the packages that were built with the ROM, the launcher and the
+packages in `susfs_visible_packages`.  Google's own apps, such as Play services and
+the Play Store, have another signature and are not exempt; they check the
+integrity of the device.
 
 The ROM's own apps are injected for one purpose: `SystemProperties.get()`
 returns the values that `boot-completed.sh` deletes for everybody else.  Without
@@ -404,15 +436,14 @@ state; its property part is in `properties.sh`:
    `ro.boot.vbmeta.{avb_version,hash_alg,size}` are filled in only when missing.
    `ro.debuggable`, `ro.force.debuggable`, `ro.secure`, `ro.adb.secure`,
    `ro.build.type`, `ro.build.tags`, a recovery `ro.bootmode` and
-   `ro.config.ringtone` are corrected if they exist, and `init.svc.adb_root` is
-   deleted.  `ro.rom.version`, `ro.build.version.ota` and
+   `ro.config.ringtone` are corrected if they exist.  `ro.rom.version`, `ro.build.version.ota` and
    `ro.build.ota.versionname` are added on OnePlus, OPPO and realme only;
 3. replaces `userdebug`, `test-keys` and `dev-keys` in the remaining values, sets
    `ro.product.*.model`, every `*.build.fingerprint`,
    `ro.build.description`, `ro.product.product.device` and
    `ro.vendor.build.security_patch`, makes the
    build id and incremental agree with the fingerprint, and deletes properties
-   whose name contains `lineage`/`Lineage` or scrubs the value.  A property that
+   whose name contains a name of the ROM or scrubs the value.  A property that
    already has the right value is not written.  A deletion
    leaves a gap, so an area without other properties is rebuilt.  The names are
    replaced in the property index;
@@ -423,11 +454,14 @@ state; its property part is in `properties.sh`:
    everyone else, the directories of the ROM's packages, everything below the
    system partitions and `/data/resource-cache` that is named after the ROM, the
    matches and paths of `config.json` (by default `addon.d`, the LineageOS update
-   directory, `/data/adbroot`, `sqlite3` and `/data/ssh`), and
-   configuration files that only a ROM has, as well as licence notices, update
-   scripts and compiled system code that mention it and that no app opens.
-   Files that a stock build has, too, are redirected (`add_open_redirect`) to a
-   copy with neutral contents.  The module's native libraries and the Zygisk
+   directory, `/data/adbroot`, `sqlite3`, `/data/ssh` and update scripts), and
+   configuration files that only a ROM has.
+   Files that a stock build has, too, must not be missing: configuration, licence
+   notices, `services.jar` and compiled system code are redirected
+   (`add_open_redirect`) to a copy of the same size with neutral contents.  This
+   leaves out files that name libraries of the ROM, and those that every process
+   has in memory.  The copies need about 55 MB on a Pixel 9a; if storage is short,
+   large files keep their contents.  The module's native libraries and the Zygisk
    libraries are hidden from memory maps; the LKM fallback writes to `/proc/susfs_path` and
    `/proc/susfs_map`.  Without a UID filter the package directories stay
    visible, because the ROM's own apps would break.  Files that zygote holds
@@ -699,11 +733,11 @@ modules/                     Magisk/KernelSU module source
     cpp/                     Zygisk native code
       entry.cpp              injection decision (uid + config.json package lists) and specialization entry
       config.{h,cpp}         minimal config.json parser for package lists and build_hardware
-      build_hook.{h,cpp}     optional Build.HARDWARE override for injected apps
       binder_hook.{h,cpp}    BinderProxy JNI hook and the table of filtered transactions
       parcel_codec.{h,cpp}   filtering of marshalled replies
       package_filter.{h,cpp} packages, components and certificates in replies
-      rom_packages.{h,cpp}   the lists of hidden packages and paths
+      rom_packages.{h,cpp}   what belongs to the ROM, by the lists that boot-completed.sh writes
+      caller.{h,cpp}         whether the app or Android's own code asks
       cert_scrub.{h,cpp}     certificates that name the ROM
       code_mapping.{h,cpp}   maps the code of the library from its hidden file
       environment.{h,cpp}    environment variables
@@ -713,14 +747,11 @@ modules/                     Magisk/KernelSU module source
       shell_filter.{h,cpp}   arguments and output of cmd
       fd_alias.{h,cpp}       aliases for inherited descriptors
       build_fields.{h,cpp}   android.os.Build fields
-      service_filter.{h,cpp} service name matching
       service_cache.{h,cpp}  sCache cleanup
       resource_hook.{h,cpp}  resource package, asset path and framework string hiding
-      feature_filter.{h,cpp} system features
-      broadcast_filter.{h,cpp} protected broadcasts
       reflection_filter.{h,cpp} LINEAGE_APK_PATH reflection and ROM classes
       log.{h,cpp}            logging (root companion -> logcat tag lineage_hide)
-    java/                    classes.dex: FilteredService, the wrapper, with RequestIntents, and HideServices for boot-completed.sh
+    java/                    classes.dex: FilteredService, the wrapper, with RequestIntents; RomPackages and HideServices for boot-completed.sh
 scripts/
   package.sh                 package Lineage_Hide.zip (development only, not packaged)
   verify_stealth.sh          ELF symbol and /proc maps helper checks (development only, not packaged)

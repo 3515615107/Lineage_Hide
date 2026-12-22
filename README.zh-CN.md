@@ -201,21 +201,21 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 
 | 通道 | 机制 |
 | --- | --- |
-| ServiceManager 服务 | `BinderProxy.transactNative` JNI hook；枚举/调试回复替换为过滤后的副本；应用发起的直接 lookup 在私有请求副本中等长改写。关键词：`lineage`、`crdroid`、`aospa`、`pixelexperience`、`omnirom`、`protonaosp`，精确匹配 `profile` |
-| 资源包 | AssetManager 名称/ID 查询把 `lineageos.platform`（资源包 id `0x3f`）按不存在处理 |
-| 系统 feature | 改写 `hasSystemFeature` 请求；从 feature 列表中移除所有 `org.lineageos.*` 条目 |
+| ServiceManager 服务 | `BinderProxy.transactNative` JNI hook；枚举/调试回复替换为过滤后的副本；应用发起的直接 lookup 在私有请求副本中等长改写。涵盖名称或接口带有 ROM 名称的服务，例如 `profile` |
+| 资源包 | 应用通过 AssetManager 按名称/ID 查询 ROM 的资源包（例如 `lineageos.platform`）时，按不存在处理 |
+| 系统 feature | 改写 `hasSystemFeature` 请求；从 feature 列表中移除 ROM 的条目 |
 | 已安装软件包 | PackageManager、LauncherApps、AppWidget、输入法、拼写检查、无障碍、device idle、备份、使用情况统计与 WebView 服务的回复中不再包含 ROM 自带的软件包；请求中若指定了这些包名（包括启动或绑定组件）则被改写，由服务端按“未知软件包”回答。仍可见的软件包中，overlay 路径、ROM 权限与 ROM 添加的组件也会被移除。如果只有被隐藏的应用能处理某个 intent（例如相机），则以系统的应用选择器代替，intent 仍可正常使用 |
 | 签名证书 | 主体为 ROM 的证书替换为结构完整的设备厂商证书，密钥与摘要均不同 |
-| 框架资源与类 | 指向 ROM 应用的字符串与资源路径、`android.adbroot.*`，以及 `SYSTEMSERVERCLASSPATH` 中的 ROM jar |
+| 框架资源与类 | 指向 ROM 应用的字符串与资源路径、ROM 添加的类，以及 `SYSTEMSERVERCLASSPATH` 中的 ROM jar |
 | 文件 | 由 SUSFS 对普通应用隐藏；原厂系统同样具有的文件重定向到大小相同的中性副本 |
 | native 代码与命令 | `system_server` 对其回复应用相同规则（软件包、feature、权限、`cmd package`、`cmd settings`），因此 native 代码得到的回答与 Java 代码相同 |
 | 服务列表 | `service`、`cmd`、`dumpsys` 的列表中不再有 ROM 服务；服务仍可正常使用 |
-| 属性索引 | `/dev/__properties__/property_info` 不再包含 `ro.lineage.*` 与 `custom_version_prop` |
+| 属性索引 | `/dev/__properties__/property_info` 不再包含 ROM 的属性，以及只有这些属性使用的 SELinux 类型 |
 | 权限与设置提供者 | ROM 权限的 `getPermissionInfo`，以及 `lineagesettings` 的 `resolveContentProvider`/`getContentProvider`，表现与不存在时一致 |
 | 继承的描述符 | 把 zygote 持有的带 ROM 名称的 APK 换成随机名称的副本 |
 | `android.os.Build` | 更新 zygote 在属性修正之前缓存的字段 |
-| 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 10 个 lineage Action |
-| 反射常量 | `AssetManager.LINEAGE_APK_PATH` 从 `getDeclaredField`/`getField`/`getDeclaredFields` 系列中移除（仅对 `AssetManager` 生效） |
+| 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 ROM 的 Action |
+| 反射常量 | `AssetManager` 中带有 ROM 名称的常量（例如 `LINEAGE_APK_PATH`）从 `getDeclaredField`/`getField`/`getDeclaredFields` 系列中移除（仅对 `AssetManager` 生效） |
 | `Build.HARDWARE` | 当 `config.json` 的 `build_hardware` 非空时，被注入的应用进程会把 `android.os.Build.HARDWARE` 覆盖为该值 |
 
 所有进程内通道只作用于被注入的应用进程，且不写 Binder 回复缓冲区；请求中被替换的
@@ -223,7 +223,25 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 
 软件包清单在开机时生成，保存在模块目录的 `hidden_packages.txt` 中。清单只可能包含
 系统软件包，因此用户安装的应用不会因为名称相似而被隐藏。`cmd package` 的输出是文本：
-其中会列出这类应用，但会去除其他提到 `org.lineageos.` 开头软件包的行。
+其中会列出这类应用，但会去除其他提到与 ROM 软件包开头相同（例如 `org.lineageos.`）的行。
+
+### 哪些内容属于 ROM
+
+模块不包含针对某个 ROM 的软件包、服务或文件清单。安装器以及每次开机时的
+`boot-completed.sh` 直接询问设备（`RomPackages.java`）：
+
+- **名称**取自 `android` 软件包的证书与 `ro.build.flavor`，且设备上的软件包也使用该名称、
+  而 Android 自身不使用时才算数（例如 “custom” 或 “pixel” 会匹配过多内容）。`config.json` 的 `rom_names` 用于补充无法这样得到的名称：LineageOS 从其他项目
+  引入的部分（例如 Seedvault），以及相关 ROM 的名称；
+- **隐藏**带有这些名称的系统软件包、服务与 feature，以及与之相关的资源包、广播、权限与
+  属性类型；
+- **ROM 自带应用**指带有 ROM 签名的软件包，以及 APEX 模块中的 Android 组件，它们仍能看到
+  全部内容；
+- **其他应用启动所必需的文件**（例如共享库）无论名称如何都保持可见；
+- **原厂系统同样具有的文件**不会缺失：应用读到的是中性副本。
+
+只有应用自身的代码找不到 ROM 的类、服务、提供者与资源；同一进程中 Android 自身的代码仍可
+找到，因为 ROM 可能在任何应用的进程中依赖它们。
 
 ### system_server 中的过滤
 
@@ -245,6 +263,10 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
 重启设备或仅重启 Android（即使在锁屏界面）都不算。两次失败之间没有稳定运行时（`off 2`），
 过滤会暂停四次开机后再重试；之后每次失败都会使暂停次数加倍，最多 64 次。WebUI 会显示当前状态。
 
+只有当 `boot-completed.sh` 以某个已安装应用的身份查询软件包并得到过滤后的回复
+（`system_filter_checked`）之后，应用才会依赖该过滤；在此之前，或检查因任何原因失败时，
+由应用自行过滤。OTA 之后该过滤会停用一次开机，直到模块检查过新的框架。
+
 ### 仍然可见的内容
 
 - native 代码可以向 service manager 请求调试信息，其中列出所有服务；也可以查找 LineageOS
@@ -259,7 +281,7 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
 - 开机后如果修改过 LineageOS 设置，`sys.lineage_settings_*_version` 会重新出现。
   再次删除会使 ROM 自带应用读到过期设置。在与其他属性共用的区域中，删除属性留下的空洞
   会保留，因为消除它需要移动正在使用的属性；
-- native 代码可以用 `FindClass` 查找 ROM 类；
+- native 代码可以用 `FindClass` 查找 ROM 类；让 Android 自身的代码代为查找的应用同样可以；
 - 仅有被隐藏的应用能拍照或录音时，`queryIntentActivities` 返回系统的应用选择器，否则应用
   会找不到相机；原厂设备返回的则是相机应用。安装其他相机应用即可避免；
 - 应用可以发现继承的描述符名称像 overlay 的 idmap，内容却是 APK；
@@ -283,6 +305,7 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
   并在每次开机时由 `boot-completed.sh` 自动刷新；列表中的包视为系统应用；
 - `exclude_packages`：额外排除、不注入的三方应用包名。它们能看到 ROM，但看不到
   SUSFS 隐藏的文件。`system_server` 在启动时读取该列表，修改后需重启手机；
+- `rom_names`：ROM 及其组成部分的名称（小写），补充设备自身提供的信息，见“哪些内容属于 ROM”；
 - `build_hardware`：可选的 `Build.HARDWARE` 覆盖值，作用于被注入的应用进程
   （留空保持原值）；
 - `susfs_find_roots`、`susfs_find_patterns`、`susfs_hide_paths`：在
@@ -291,14 +314,12 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
 - `susfs_visible_packages`：SUSFS 不对其隐藏任何文件的应用，例如备份工具。它们也会
   看到其他模块隐藏的 root 痕迹。
 
-如果 `config.json` 缺失、无效或 `system_packages` 为空，则使用硬编码回退保护，
-覆盖 SystemUI、Settings、权限控制器、核心 providers、核心服务与
-`org.lineageos.*` 应用。`FORCE_DENYLIST_UNMOUNT` 始终开启。
+如果 `config.json` 缺失、无效或 `system_packages` 为空，模块无法区分系统应用与其他应用，
+因此不会在任何应用中生效。`FORCE_DENYLIST_UNMOUNT` 始终开启。
 
-SUSFS 过滤器的范围更小，因为被放行的软件包能看到所有模块隐藏的内容：ROM 自带软件包、
-加载其 overlay 的软件包、当前桌面、少数需要显示其他应用图标的软件包（SystemUI、权限
-控制器、分享面板、软件包安装器、文件），以及 `susfs_visible_packages` 中的软件包。
-Google Play 服务、Google 服务框架与 Play 商店永不放行，因为它们会检查设备完整性。
+SUSFS 过滤器的范围更小，因为被放行的软件包能看到所有模块隐藏的内容：随 ROM 一起构建的
+软件包、当前桌面，以及 `susfs_visible_packages` 中的软件包。Google 自家的应用（例如 Play
+服务与 Play 商店）签名不同，不会被放行，因为它们会检查设备完整性。
 
 ROM 自带应用只为一个目的而注入：`SystemProperties.get()` 返回 `boot-completed.sh`
 对其他应用删除的值。否则 LineageOS 更新器请求服务器时会缺少设备名称。
@@ -336,13 +357,12 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
    `ro.boot.vbmeta.device_state=locked`；`ro.boot.vbmeta.{avb_version,hash_alg,size}`
    仅在缺失时补齐。`ro.debuggable`、`ro.force.debuggable`、`ro.secure`、
    `ro.adb.secure`、`ro.build.type`、`ro.build.tags`、recovery 状态的
-   `ro.bootmode` 与 `ro.config.ringtone` 仅在存在时修正，并删除
-   `init.svc.adb_root`。`ro.rom.version`、`ro.build.version.ota`、
+   `ro.bootmode` 与 `ro.config.ringtone` 仅在存在时修正。`ro.rom.version`、`ro.build.version.ota`、
    `ro.build.ota.versionname` 只在 OnePlus、OPPO、realme 上补充；
 3. 替换其余属性值中的 `userdebug`、`test-keys`、`dev-keys`，设置
    `ro.product.*.model`、所有 `*.build.fingerprint`、
    `ro.build.description`、`ro.product.product.device` 与 `ro.vendor.build.security_patch`，使 build id 与
-   incremental 和指纹一致，并删除名称含 `lineage`/`Lineage` 的系统属性或清洗其值。
+   incremental 和指纹一致，并删除名称含 ROM 名称的系统属性或清洗其值。
    已经正确的属性不会被写入。删除属性会留下空洞，因此不含其他属性的区域会被重建；
    随后替换属性索引中的名称；
 4. 如果 `system_server` 本次停用了过滤，则写入日志；并以不带 dump 优先级的方式重新注册
@@ -350,9 +370,11 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
 5. 把 SUSFS 的 UID 过滤器设置为上述软件包，并对其余应用隐藏：ROM 软件包所在
    目录、各系统分区与 `/data/resource-cache` 中以 ROM 命名的条目、`config.json`
    中的匹配项与路径（默认为 `addon.d`、LineageOS 更新目录、`/data/adbroot`、
-   `sqlite3` 与 `/data/ssh`），以及只有 ROM
-   才有的配置文件，还有提到 ROM 且应用不会打开的许可声明、更新脚本与系统编译代码。
-   原厂系统同样具有的文件则重定向（`add_open_redirect`）到内容已中性化的副本。
+   `sqlite3`、`/data/ssh` 与更新脚本），以及只有 ROM
+   才有的配置文件。原厂系统同样具有的文件不能缺失：配置、许可声明、`services.jar` 与系统
+   编译代码会重定向（`add_open_redirect`）到大小相同、内容已中性化的副本；列出 ROM 库
+   文件名的文件，以及每个进程内存中都有的文件除外。在 Pixel 9a 上副本约占 55 MB；
+   存储空间不足时，大文件保持原内容。
    模块自身 native 库与 Zygisk 库会从内存映射中隐藏；LKM 模式写入
    `/proc/susfs_path` 与 `/proc/susfs_map`。没有 UID 过滤器时软件包目录保持可见，
    否则 ROM 自带应用会无法工作。zygote 持有的文件只有在运行中的进程证明副本已生效
@@ -624,11 +646,11 @@ modules/                     Magisk/KernelSU 模块源码
     cpp/                     Zygisk native 代码
       entry.cpp              注入判定（uid + config.json 包列表）与 specialization 入口
       config.{h,cpp}         解析包列表与 build_hardware 的轻量 config.json 解析器
-      build_hook.{h,cpp}     对被注入应用覆盖 Build.HARDWARE 的可选钩子
       binder_hook.{h,cpp}    BinderProxy JNI 钩子与事务过滤规则表
       parcel_codec.{h,cpp}   过滤序列化后的回复
       package_filter.{h,cpp} 回复中的软件包、组件与证书
-      rom_packages.{h,cpp}   被隐藏的软件包与路径清单
+      rom_packages.{h,cpp}   根据 boot-completed.sh 写入的清单判断哪些内容属于 ROM
+      caller.{h,cpp}         判断查询来自应用还是 Android 自身的代码
       cert_scrub.{h,cpp}     带有 ROM 名称的证书
       environment.{h,cpp}    环境变量
       property_restore.{h,cpp} 为 ROM 自带应用还原真实属性值
@@ -637,14 +659,11 @@ modules/                     Magisk/KernelSU 模块源码
       shell_filter.{h,cpp}   cmd 的参数与输出
       fd_alias.{h,cpp}       继承描述符的副本替换
       build_fields.{h,cpp}   android.os.Build 字段
-      service_filter.{h,cpp} 服务名匹配
       service_cache.{h,cpp}  sCache 清理
       resource_hook.{h,cpp}  隐藏资源包、资源路径与框架字符串
-      feature_filter.{h,cpp} 系统 feature
-      broadcast_filter.{h,cpp} 受保护广播
       reflection_filter.{h,cpp} LINEAGE_APK_PATH 反射与 ROM 类
       log.{h,cpp}            日志（经 root companion 输出到 logcat，tag 为 lineage_hide）
-    java/                    classes.dex：包装类 FilteredService，以及 boot-completed.sh 使用的 HideServices
+    java/                    classes.dex：包装类 FilteredService，以及 boot-completed.sh 使用的 RomPackages 与 HideServices
 scripts/
   package.sh                 打包 Lineage_Hide.zip（仅开发用，不打包进 ZIP）
   verify_stealth.sh          ELF 符号与 /proc maps 辅助验证（仅开发用，不打包进 ZIP）

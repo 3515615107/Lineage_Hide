@@ -6,9 +6,9 @@ Lineage Hide 在第三方应用进程中处理以下通道（所有进程内通�
 
 | Channel / 通道 | Mechanism / 机制 |
 | --- | --- |
-| ServiceManager services / ServiceManager 服务 | `BinderProxy.transactNative` JNI hook; enumeration/debug replies are replaced by a filtered copy, direct lookups are rewritten in a private request copy. Keywords: `lineage`, `crdroid`, `aospa`, `pixelexperience`, `omnirom`, `protonaosp` (case-insensitive), exact name `profile`. / `BinderProxy.transactNative` JNI hook；枚举/调试回复替换为过滤后的副本；直接 lookup 在私有请求副本中等长改写。关键词：`lineage`、`crdroid`、`aospa`、`pixelexperience`、`omnirom`、`protonaosp`（大小写不敏感），精确匹配 `profile` |
-| Resource package / 资源包 | `AssetManager` name/ID lookups treat `lineageos.platform` (package ID `0x3f`) as absent. / `AssetManager` 资源名/ID 查询把 `lineageos.platform`（资源包 ID `0x3f`）按不存在处理 |
-| System features / 系统 feature | Rewrites `hasSystemFeature` requests and removes every `org.lineageos.*` entry from the feature list. / 改写 `hasSystemFeature` 请求；从 feature 列表中移除所有 `org.lineageos.*` 条目 |
+| ServiceManager services / ServiceManager 服务 | `BinderProxy.transactNative` JNI hook; enumeration/debug replies are replaced by a filtered copy, direct lookups are rewritten in a private request copy. Covers the services that are named after the ROM or whose interface is, such as `profile`. / `BinderProxy.transactNative` JNI hook；枚举/调试回复替换为过滤后的副本；直接 lookup 在私有请求副本中等长改写。涵盖名称或接口带有 ROM 名称的服务，例如 `profile` |
+| Resource package / 资源包 | `AssetManager` name/ID lookups by the app treat the resource packages of the ROM, such as `lineageos.platform`, as absent. / 应用通过 `AssetManager` 按名称/ID 查询 ROM 的资源包（例如 `lineageos.platform`）时，按不存在处理 |
+| System features / 系统 feature | Rewrites `hasSystemFeature` requests and removes the features of the ROM from the list. / 改写 `hasSystemFeature` 请求；从 feature 列表中移除 ROM 的条目 |
 | Installed packages and signatures / 已安装软件包与签名 | The replies of the system services leave out the ROM's packages, and signing certificates with the ROM as their subject are replaced. / 各系统服务的回复中移除 ROM 自带软件包，并替换主体为 ROM 的签名证书 |
 | Framework resources and classes / 框架资源与类 | Strings and paths that name the ROM's apps are gone; `android.adbroot.*` counts as absent. / 移除指向 ROM 应用的字符串与路径，`android.adbroot.*` 按不存在处理 |
 | Files / 文件 | SUSFS hides the ROM's files from ordinary apps, or redirects them to a neutral copy of the same size. / SUSFS 对普通应用隐藏 ROM 文件，或重定向到大小相同的中性副本 |
