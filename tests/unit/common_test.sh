@@ -261,6 +261,13 @@ expect "archive size" "$(wc -c < "$WORK_DIR/otacerts.zip")" "$(wc -c < "$WORK_DI
 mentions_rom "$WORK_DIR/neutral.zip" && expect "archive names" clean ROM
 CERTIFICATE=$(tr -d '\000' < "$WORK_DIR/neutral.zip" | sed -n '/^[A-Za-z0-9+\/=]\{4,64\}$/p' | base64 -d | tr -d '\000')
 case "$CERTIFICATE" in *LineageOS*) expect "certificate subject" AndroidOS LineageOS ;; *AndroidOS*) ;; *) expect "certificate" valid damaged ;; esac
+# public_key ZIP: the modulus in the certificate.
+public_key() {
+    tr -d '\000' < "$1" | sed -n '/^[A-Za-z0-9+\/=]\{4,64\}$/p' | base64 -d | xxd -p | tr -d '\n' |
+        sed -n 's/.*0282010100\(.\{512\}\).*/\1/p'
+}
+expect "size of the key" 512 "$(public_key "$WORK_DIR/otacerts.zip" | tr -d '\n' | wc -c)"
+expect "key that updates are checked with" "$(public_key "$WORK_DIR/otacerts.zip")" "$(public_key "$WORK_DIR/neutral.zip")"
 ZIP=$(xxd -p "$WORK_DIR/neutral.zip" | tr -d '\n')
 ENTRY=$(hex_bytes "$ZIP" $((30 + $(hex_le "$ZIP" 26 2))) "$(hex_le "$ZIP" 18 4)")
 expect "checksum of the entry" "$(crc32_le "$ENTRY")" "$(hex_bytes "$ZIP" 14 4)"

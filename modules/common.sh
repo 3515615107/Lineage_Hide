@@ -480,10 +480,11 @@ hex_le() {
 }
 
 # neutralize_otacerts ZIP: the same for /system/etc/security/otacerts.zip, which
-# holds one uncompressed PEM certificate.  Names and key change inside the
-# base64 text, and with them the checksum in both headers of the entry.
+# holds one uncompressed PEM certificate.  The names change inside the base64
+# text, and with them the checksum in both headers of the entry.  The key does
+# not: the ROM's updater reads this copy, too, and checks updates with the key.
 neutralize_otacerts() {
-    local ZIP SIZE START ENTRY DER NOISE NEW OLD_SUM NEW_SUM
+    local ZIP SIZE START ENTRY DER NEW OLD_SUM NEW_SUM
     ZIP=$(xxd -p "$1" | tr -d '\n')
     # Local file header without data descriptor, method "stored".
     case "$ZIP" in
@@ -499,15 +500,10 @@ neutralize_otacerts() {
         *4c696e656167654f53*|*637244726f6964*) ;; # LineageOS, crDroid
         *) return 1 ;;
     esac
-    # Overwrites part of the RSA modulus, the key identifiers and the signature.
-    NOISE=$(echo "$DER" | sha256sum | cut -c1-40)
     NEW=$(echo "$DER" | sed -E \
         -e 's/4c696e656167654f53/416e64726f69644f53/g' \
         -e 's/637244726f6964/416e64726f6964/g' \
-        -e 's/57617368696e67746f6e/43616c69666f726e6961/g; s/53656174746c65/4f616b6c616e64/g' \
-        -e "s/(0282010100.{40}).{40}/\\1$NOISE/" \
-        -e "s/(04160414|30168014).{40}/\\1$NOISE/g" \
-        -e "s/.{40}(.{8})\$/$NOISE\\1/")
+        -e 's/57617368696e67746f6e/43616c69666f726e6961/g; s/53656174746c65/4f616b6c616e64/g')
     NEW=$({
         echo "-----BEGIN CERTIFICATE-----"
         echo "$NEW" | xxd -r -p | base64 -w 64
