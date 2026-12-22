@@ -21,6 +21,7 @@ susfs_only=
 index_time= # set by properties.sh
 if [ -z "$susfs_only" ]; then
     resetprop -w sys.user.0.ce_available "false"
+    rm -f "$MODDIR/locked_starts" # see post-fs-data.sh
 
     # --- Package lists ----------------------------------------------------------
 

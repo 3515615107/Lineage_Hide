@@ -117,6 +117,9 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
 
 ## Recovery
 
+After two starts in a row in which nobody could unlock the device, the module
+disables itself at the third.  Enable it again in the module manager.
+
 If the device does not start or an app misbehaves after an installation:
 
 - Press Volume Down more than three times after the first boot screen.

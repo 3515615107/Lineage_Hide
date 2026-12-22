@@ -2,6 +2,14 @@
 MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
+# Nobody has unlocked the device after its last two starts.  This module may be
+# the reason, so it steps aside: Zygisk and the mounts look at this file later.
+if ! count_start "$MODDIR/locked_starts"; then
+    touch "$MODDIR/disable"
+    log "two starts without an unlock; the module has disabled itself"
+    exit 0
+fi
+
 # Runs before the metamodule mounts anything, so these are the ROM's own files.
 drop_stale_libraries "$MODDIR" | while IFS= read -r line; do
     log "$line has changed (OTA?); the patched copy is no longer used. Reinstall the module to patch it again."

@@ -11,6 +11,19 @@ log() {
     /system/bin/log -t lineage_hide "$*"
 }
 
+# --- Locked out ------------------------------------------------------------
+
+# count_start FILE: notes a start of the device.  Fails, and forgets them, when
+# there were already two that boot-completed.sh has not removed from FILE.
+count_start() {
+    if [ "$(wc -l 2>/dev/null < "$1" || echo 0)" -ge 2 ]; then
+        rm -f "$1"
+        return 1
+    fi
+    echo start >> "$1"
+    sync "$1"
+}
+
 # --- Configuration ---------------------------------------------------------
 
 # config_list DIR KEY...: the entries of these arrays in DIR/config.json.

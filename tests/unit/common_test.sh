@@ -348,6 +348,14 @@ Found 6 services:
 EOF
 )"
 
+# --- starts without an unlock
+starts() { for _ in 1 2 3 4 5; do count_start "$WORK_DIR/locked" && printf 'on ' || printf 'off '; done; }
+expect "every third start in a row" "on on off on on " "$(starts)"
+rm "$WORK_DIR/locked"
+count_start "$WORK_DIR/locked"
+rm "$WORK_DIR/locked" # unlocked
+expect "an unlock starts the count again" "on on off on on " "$(starts)"
+
 # --- what 2.1 left in /data/system
 SYSTEM_ROOT="$WORK_DIR/android"
 mkdir -p "$SYSTEM_ROOT/data/system"
