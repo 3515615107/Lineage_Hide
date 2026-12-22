@@ -57,7 +57,7 @@ struct Class {
 };
 
 struct {
-    Class string, parcel, slice, array_list, list, array_set;
+    Class string, parcel, slice, package_list, array_list, list, array_set;
     Class package, application, item, component, activity, service, provider, resolve, permission,
         instrumentation, library, versioned, signature, signing_info, signing_details, launcher,
         component_name, widget, accessibility, input_method, input_methods, property, intent_filter,
@@ -67,7 +67,7 @@ struct {
     jmethodID read_exception, write_no_exception, read_typed, write_typed, read_string, write_string,
         read_int, write_int, create_strings, write_strings, create_string_list, write_string_list,
         create_typed_list, write_typed_list, create_typed_array, write_typed_array, set_data_position, set_data_size;
-    jmethodID slice_new, slice_list, list_get, list_size, list_new, list_add, set_new, set_add;
+    jmethodID slice_new, slice_list, package_list_new, list_get, list_size, list_new, list_add, set_new, set_add;
 
     jfieldID package_name, package_application, package_permissions, package_requested,
         package_requested_flags, package_signatures, package_signing, package_activities,
@@ -479,8 +479,10 @@ void filter_resolved_activity(JNIEnv *env, jobject reply, Resolver resolver, voi
     write_object(env, reply, replaceable ? stand_in(env, resolver, cookie) : nullptr);
 }
 
-void filter_slice(JNIEnv *env, jobject reply, Resolver resolver = nullptr, void *cookie = nullptr) {
-    jobject slice = read_typed(env, reply, g.slice);
+void filter_slice(JNIEnv *env, jobject reply, const Class &type, jmethodID create,
+                  Resolver resolver = nullptr, void *cookie = nullptr) {
+    if (!create) return;
+    jobject slice = read_typed(env, reply, type);
     if (!slice) return;
     jobject list = env->CallObjectMethod(slice, g.slice_list);
     jobject filtered = !clear_exception(env) && list ? filter_list(env, list) : nullptr;
@@ -496,8 +498,7 @@ void filter_slice(JNIEnv *env, jobject reply, Resolver resolver = nullptr, void 
     clear_exception(env);
     // Large lists arrive in parts that can be fetched only once, so the reply
     // has to be rewritten even if nothing was removed.
-    jobject replacement =
-        filtered ? env->NewObject(g.slice.ref, g.slice_new, filtered) : nullptr;
+    jobject replacement = filtered ? env->NewObject(type.ref, create, filtered) : nullptr;
     clear_exception(env);
     if (replacement) write_object(env, reply, replacement);
 }
@@ -680,6 +681,18 @@ bool init(JNIEnv *env) {
     g.set_data_size = parcel("setDataSize", "(I)V");
     g.slice_new = g.slice.method(env, "<init>", "(Ljava/util/List;)V");
     g.slice_list = g.slice.method(env, "getList", "()Ljava/util/List;");
+    // The two classes pack strings differently; the interface says which one
+    // this Android uses.
+    Class packages;
+    packages.find(env, "android/content/pm/IPackageManager");
+    if (packages.method(env, "getInstalledPackages",
+                        "(JI)Landroid/content/pm/PackageInfoList;")) {
+        g.package_list.find(env, "android/content/pm/PackageInfoList");
+        g.package_list_new = g.package_list.method(env, "<init>", "(Ljava/util/List;)V");
+    } else {
+        g.package_list = g.slice;
+        g.package_list_new = g.slice_new;
+    }
     g.list_get = g.list.method(env, "get", "(I)Ljava/lang/Object;");
     g.list_size = g.list.method(env, "size", "()I");
     g.list_new = g.array_list.method(env, "<init>", "()V");
@@ -814,8 +827,11 @@ void filter(JNIEnv *env, jobject reply, Reply kind, Resolver resolver, void *coo
     if (!clear_exception(env) && exception == 0) {
         switch (kind) {
         case Reply::kNone: break;
-        case Reply::kSlice: filter_slice(env, reply); break;
-        case Reply::kActivities: filter_slice(env, reply, resolver, cookie); break;
+        case Reply::kSlice: filter_slice(env, reply, g.slice, g.slice_new); break;
+        case Reply::kPackages: filter_slice(env, reply, g.package_list, g.package_list_new); break;
+        case Reply::kActivities:
+            filter_slice(env, reply, g.slice, g.slice_new, resolver, cookie);
+            break;
         case Reply::kPackageInfo: filter_object(env, reply, g.package); break;
         case Reply::kApplicationInfo: filter_object(env, reply, g.application); break;
         case Reply::kActivityInfo: filter_object(env, reply, g.activity); break;

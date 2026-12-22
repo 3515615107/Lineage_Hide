@@ -132,7 +132,7 @@ std::array g_rules = {
     object_rule(kIPackageManager, "resolveService", Reply::kResolveInfo),
     object_rule(kIPackageManager, "findPersistentPreferredActivity", Reply::kResolveInfo),
     object_rule(kIPackageManager, "getLastChosenActivity", Reply::kResolveInfo),
-    object_rule(kIPackageManager, "getInstalledPackages", Reply::kSlice),
+    object_rule(kIPackageManager, "getInstalledPackages", Reply::kPackages),
     object_rule(kIPackageManager, "getInstalledApplications", Reply::kSlice),
     object_rule(kIPackageManager, "getPersistentApplications", Reply::kSlice),
     object_rule(kIPackageManager, "getPackagesHoldingPermissions", Reply::kSlice),

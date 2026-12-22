@@ -13,6 +13,7 @@ namespace package_filter {
 enum class Reply {
     kNone,
     kSlice,          // ParceledListSlice
+    kPackages,       // PackageInfoList since Android 17, before that like kSlice
     kActivities,     // like kSlice, but never turns into "no activity"
     kPackageInfo,    // one nullable object
     kApplicationInfo,
