@@ -373,13 +373,51 @@ Found 6 services:
 EOF
 )"
 
-# --- starts without an unlock
-starts() { for _ in 1 2 3 4 5; do count_start "$WORK_DIR/locked" && printf 'on ' || printf 'off '; done; }
-expect "every third start in a row" "on on off on on " "$(starts)"
-rm "$WORK_DIR/locked"
-count_start "$WORK_DIR/locked"
-rm "$WORK_DIR/locked" # unlocked
-expect "an unlock starts the count again" "on on off on on " "$(starts)"
+# --- apps that do not survive
+WATCH_INTERVAL=0
+PROC_DIR="$WORK_DIR/proc"
+LOG="$WORK_DIR/starts.log"
+rm -rf "$PROC_DIR"
+# start_app PID NAME [stays]
+start_app() {
+    echo "12-22 12:51:18.7  900  901 I lineage_hide: [$1] enabled uid=10247 process=$2 aliased_fds=8" >> "$LOG"
+    [ -z "$3" ] || mkdir -p "$PROC_DIR/$1"
+}
+# The log grows with every look at it.
+look() {
+    [ ! -s "$LOG.next" ] || { head -n 1 "$LOG.next" >> "$LOG"; sed -i 1d "$LOG.next"; }
+    cat "$LOG"
+}
+verdict() { if every_app_dies look; then echo off; else echo on; fi; }
+echo "12-22 12:51:18.7  900  901 I lineage_hide: [1] binder transactions resolved: 87/87" > "$LOG"
+expect "no app has started" on "$(verdict)"
+start_app 101 com.keyboard
+start_app 102 com.keyboard
+start_app 103 com.keyboard
+expect "one app crashes on its own" on "$(verdict)"
+start_app 104 com.mail
+expect "every app crashes" off "$(verdict)"
+start_app 105 com.mail stays
+expect "one app stays" on "$(verdict)"
+rmdir "$PROC_DIR/105"
+# Each new process exists for a moment.
+for ID in 201 202 203 204 205 206 207 208 209 210 211 212; do
+    echo "I lineage_hide: [$ID] enabled uid=10248 process=com.app$ID aliased_fds=8"
+done > "$LOG.next"
+crash_loop() {
+    look
+    rm -rf "$PROC_DIR"
+    mkdir -p "$PROC_DIR/$(app_starts < "$LOG" | tail -n 1 | cut -d ' ' -f 1)"
+}
+expect "a crash loop" off "$(if every_app_dies crash_loop; then echo off; else echo on; fi)"
+
+mkdir -p "$WORK_DIR/note"
+printf 'id=x\ndescription=Hide it\n' > "$WORK_DIR/note/module.prop"
+set_note "$WORK_DIR/note" "Off: a / b"
+set_note "$WORK_DIR/note" "Off: c - d"
+expect "note for the user" "description=[Off: c - d] Hide it" "$(tail -n 1 "$WORK_DIR/note/module.prop")"
+set_note "$WORK_DIR/note"
+expect "note removed" "description=Hide it" "$(tail -n 1 "$WORK_DIR/note/module.prop")"
 
 # --- mounts of other modules
 expect "mounts over the ROM's files, the latest first" "/vendor/etc/selinux/a.cil

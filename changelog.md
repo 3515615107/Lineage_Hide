@@ -39,6 +39,7 @@
 - Files stay hidden: SUSFS lost track of replaced files when memory got short, and apps saw the originals again.
 - The LineageOS Updater accepts updates while the module is active.
 - The installer searches for the ROM's files, so they are hidden from the first boot on. After an OTA the last list is used until the new search is done.
+- If no app survives its start with the module, the module switches itself off for the next start.
 
 ### 中文
 
@@ -72,6 +73,7 @@
 - 文件保持隐藏：此前内存紧张时 SUSFS 会丢失被替换文件的标记，应用又能看到原文件。
 - 模块启用时，LineageOS 更新器可以正常通过更新包校验。
 - 安装器会搜索 ROM 文件，使其从首次开机起即被隐藏；OTA 之后在新的搜索完成前沿用上次的列表。
+- 如果没有任何应用能在模块启用时存活，模块会从下次启动起自动停用。
 
 ## 4.0
 

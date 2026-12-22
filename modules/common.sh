@@ -11,17 +11,43 @@ log() {
     /system/bin/log -t lineage_hide "$*"
 }
 
-# --- Locked out ------------------------------------------------------------
+# --- Apps that do not survive ----------------------------------------------
 
-# count_start FILE: notes a start of the device.  Fails, and forgets them, when
-# there were already two that boot-completed.sh has not removed from FILE.
-count_start() {
-    if [ "$(wc -l 2>/dev/null < "$1" || echo 0)" -ge 2 ]; then
-        rm -f "$1"
-        return 1
-    fi
-    echo start >> "$1"
-    sync "$1"
+# app_starts < log of the Zygisk part: "PID PROCESS" of every app that has
+# started with the module.
+app_starts() {
+    sed -n 's/.*\[\([0-9]*\)\] enabled uid=[0-9]* process=\([^ ]*\).*/\1 \2/p'
+}
+
+# running_apps < output of app_starts: the PIDs that still exist.
+running_apps() {
+    local ID
+    while read -r ID _; do [ ! -d "${PROC_DIR:-/proc}/$ID" ] || echo "$ID"; done
+}
+
+# every_app_dies COMMAND...: watches, for up to two minutes, the log that
+# COMMAND prints.  True if several apps have started with the module and none has
+# lived for ten seconds.  A single app that stays is proof enough of the contrary.
+every_app_dies() {
+    local ROUND STARTS RUNNING BEFORE='' ID
+    for ROUND in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        sleep "${WATCH_INTERVAL:-10}"
+        STARTS=$("$@" | app_starts)
+        RUNNING=" $(echo "$STARTS" | running_apps | tr '\n' ' ')"
+        for ID in $BEFORE; do
+            case "$RUNNING" in *" $ID "*) return 1 ;; esac
+        done
+        BEFORE=$RUNNING
+        [ "$ROUND" -lt 4 ] || [ "$(echo "$STARTS" | wc -l)" -lt 3 ] ||
+            [ "$(echo "$STARTS" | cut -d ' ' -f 2 | sort -u | wc -l)" -lt 2 ] || return 0
+    done
+    return 1
+}
+
+# set_note MODDIR [TEXT]: puts TEXT in front of the description that the module
+# manager shows, in place of an earlier one.
+set_note() {
+    sed -i -e 's/^description=\[[^]]*\] /description=/' ${2:+-e "s|^description=|&[$2] |"} "$1/module.prop"
 }
 
 # --- Configuration ---------------------------------------------------------
