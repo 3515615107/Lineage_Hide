@@ -99,12 +99,20 @@ bool prepare_caller_check(JNIEnv *env) {
     jclass class_class = element ? env->FindClass("java/lang/Class") : nullptr;
     if (class_class) {
         g.current_thread = env->GetStaticMethodID(thread, "currentThread", "()Ljava/lang/Thread;");
-        g.get_stack_trace = env->GetMethodID(thread, "getStackTrace", "()[Ljava/lang/StackTraceElement;");
-        g.get_class_name = env->GetMethodID(element, "getClassName", "()Ljava/lang/String;");
-        g.for_name = env->GetStaticMethodID(class_class, "forName",
-                                            "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
-        g.get_class_loader = env->GetMethodID(class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
-        if (!env->ExceptionCheck()) {
+        if (g.current_thread) {
+            g.get_stack_trace = env->GetMethodID(thread, "getStackTrace", "()[Ljava/lang/StackTraceElement;");
+        }
+        if (g.get_stack_trace) {
+            g.get_class_name = env->GetMethodID(element, "getClassName", "()Ljava/lang/String;");
+        }
+        if (g.get_class_name) {
+            g.for_name = env->GetStaticMethodID(class_class, "forName",
+                                                "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
+        }
+        if (g.for_name) {
+            g.get_class_loader = env->GetMethodID(class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
+        }
+        if (g.get_class_loader) {
             jobject loader = env->CallObjectMethod(thread, g.get_class_loader);
             g.framework_loader = loader ? env->NewGlobalRef(loader) : nullptr;
             g.thread = static_cast<jclass>(env->NewGlobalRef(thread));

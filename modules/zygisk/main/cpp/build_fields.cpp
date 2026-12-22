@@ -51,10 +51,11 @@ public:
         jclass type = field ? env->FindClass("sun/misc/Unsafe") : nullptr;
         if (type) {
             get_offset_ = env->GetMethodID(field, "getOffset", "()I");
-            const jfieldID instance = env->GetStaticFieldID(type, "theUnsafe", "Lsun/misc/Unsafe;");
-            put_object_ = env->GetMethodID(type, "putObject", "(Ljava/lang/Object;JLjava/lang/Object;)V");
-            put_boolean_ = env->GetMethodID(type, "putBoolean", "(Ljava/lang/Object;JZ)V");
-            if (!env->ExceptionCheck()) unsafe_ = env->GetStaticObjectField(type, instance);
+            const jfieldID instance =
+                get_offset_ ? env->GetStaticFieldID(type, "theUnsafe", "Lsun/misc/Unsafe;") : nullptr;
+            if (instance) put_object_ = env->GetMethodID(type, "putObject", "(Ljava/lang/Object;JLjava/lang/Object;)V");
+            if (put_object_) put_boolean_ = env->GetMethodID(type, "putBoolean", "(Ljava/lang/Object;JZ)V");
+            if (put_boolean_) unsafe_ = env->GetStaticObjectField(type, instance);
         }
         clear_jni_exception(env);
     }

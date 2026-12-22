@@ -241,9 +241,11 @@ void collect_rom_packages(JNIEnv *env) {
         });
         // The IDs of overlays differ from app to app: the first one here may have
         // that of WebView in an app that uses WebView.
-        jmethodID get_some = env->GetMethodID(manager, "getAssignedPackageIdentifiers",
-                                              "(ZZ)Landroid/util/SparseArray;");
-        packages = system && get_some && !env->ExceptionCheck()
+        jmethodID get_some = system && !env->ExceptionCheck()
+                                 ? env->GetMethodID(manager, "getAssignedPackageIdentifiers",
+                                                    "(ZZ)Landroid/util/SparseArray;")
+                                 : nullptr;
+        packages = get_some
                        ? env->CallObjectMethod(system, get_some, JNI_FALSE, JNI_TRUE)
                        : nullptr;
         for_each_rom_package(env, packages, size, value_at, [&](jint i, const std::string &) {

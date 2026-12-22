@@ -1,6 +1,7 @@
 #include "reflection_filter.h"
 
 #include <string>
+#include <type_traits>
 
 #include "caller.h"
 #include "log.h"
@@ -14,7 +15,7 @@ using GetFieldsBoolFn = jobjectArray (*)(JNIEnv *, jobject, jboolean);
 GetFieldByNameFn g_original_get_declared_field = nullptr;
 GetFieldByNameFn g_original_get_public_field = nullptr;
 GetFieldsFn g_original_get_declared_fields = nullptr;
-GetFieldsBoolFn g_original_get_declared_fields0 = nullptr;
+GetFieldsFn g_original_get_public_declared_fields = nullptr;
 GetFieldsBoolFn g_original_get_declared_fields_unchecked = nullptr;
 jmethodID g_field_get_name = nullptr;
 jclass g_asset_manager_class = nullptr;
@@ -171,9 +172,10 @@ jobjectArray hook_get_declared_fields(JNIEnv *env, jobject clazz) {
     return filter_field_array(env, fields);
 }
 
-jobjectArray hook_get_declared_fields0(JNIEnv *env, jobject clazz, jboolean public_only) {
-    if (!g_original_get_declared_fields0) return nullptr;
-    jobjectArray fields = g_original_get_declared_fields0(env, clazz, public_only);
+// Class.getFields() asks this for every class it passes.
+jobjectArray hook_get_public_declared_fields(JNIEnv *env, jobject clazz) {
+    if (!g_original_get_public_declared_fields) return nullptr;
+    jobjectArray fields = g_original_get_public_declared_fields(env, clazz);
     if (!is_asset_manager_class(env, clazz)) return fields;
     return filter_field_array(env, fields);
 }
@@ -195,8 +197,8 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
          reinterpret_cast<void *>(hook_get_public_field)},
         {"getDeclaredFields", "()[Ljava/lang/reflect/Field;",
          reinterpret_cast<void *>(hook_get_declared_fields)},
-        {"getDeclaredFields0", "(Z)[Ljava/lang/reflect/Field;",
-         reinterpret_cast<void *>(hook_get_declared_fields0)},
+        {"getPublicDeclaredFields", "()[Ljava/lang/reflect/Field;",
+         reinterpret_cast<void *>(hook_get_public_declared_fields)},
         {"getDeclaredFieldsUnchecked", "(Z)[Ljava/lang/reflect/Field;",
          reinterpret_cast<void *>(hook_get_declared_fields_unchecked)},
     };
@@ -204,49 +206,25 @@ bool install_field_hooks(JNIEnv *env, zygisk::Api *api) {
                               static_cast<int>(sizeof(field_methods) / sizeof(field_methods[0])));
 
     int installed = 0;
-    if (field_methods[0].fnPtr &&
-        field_methods[0].fnPtr != reinterpret_cast<void *>(hook_get_declared_field)) {
-        g_original_get_declared_field = reinterpret_cast<GetFieldByNameFn>(field_methods[0].fnPtr);
-        ++installed;
-    } else {
-        log_info("field hook Class.getDeclaredField unavailable");
-    }
-    if (field_methods[1].fnPtr &&
-        field_methods[1].fnPtr != reinterpret_cast<void *>(hook_get_public_field)) {
-        g_original_get_public_field = reinterpret_cast<GetFieldByNameFn>(field_methods[1].fnPtr);
-        ++installed;
-    } else {
-        log_info("field hook Class.getPublicFieldRecursive unavailable");
-    }
-    if (field_methods[2].fnPtr &&
-        field_methods[2].fnPtr != reinterpret_cast<void *>(hook_get_declared_fields)) {
-        g_original_get_declared_fields = reinterpret_cast<GetFieldsFn>(field_methods[2].fnPtr);
-        ++installed;
-    } else {
-        log_info("field hook Class.getDeclaredFields unavailable");
-    }
-    if (field_methods[3].fnPtr &&
-        field_methods[3].fnPtr != reinterpret_cast<void *>(hook_get_declared_fields0)) {
-        g_original_get_declared_fields0 =
-            reinterpret_cast<GetFieldsBoolFn>(field_methods[3].fnPtr);
-        ++installed;
-    } else {
-        log_info("field hook Class.getDeclaredFields0 unavailable");
-    }
-    if (field_methods[4].fnPtr &&
-        field_methods[4].fnPtr != reinterpret_cast<void *>(hook_get_declared_fields_unchecked)) {
-        g_original_get_declared_fields_unchecked =
-            reinterpret_cast<GetFieldsBoolFn>(field_methods[4].fnPtr);
-        ++installed;
-    } else {
-        log_info("field hook Class.getDeclaredFieldsUnchecked unavailable");
-    }
+    const auto take = [&](const JNINativeMethod &method, auto hook, auto &original) {
+        if (method.fnPtr && method.fnPtr != reinterpret_cast<void *>(hook)) {
+            original = reinterpret_cast<std::decay_t<decltype(original)>>(method.fnPtr);
+            ++installed;
+        } else {
+            log_info("field hook Class.%s unavailable", method.name);
+        }
+    };
+    take(field_methods[0], hook_get_declared_field, g_original_get_declared_field);
+    take(field_methods[1], hook_get_public_field, g_original_get_public_field);
+    take(field_methods[2], hook_get_declared_fields, g_original_get_declared_fields);
+    take(field_methods[3], hook_get_public_declared_fields, g_original_get_public_declared_fields);
+    take(field_methods[4], hook_get_declared_fields_unchecked, g_original_get_declared_fields_unchecked);
 
     if (installed == 0) {
         log_error("field hooks unavailable; the constants of the ROM stay visible");
         return false;
     }
-    log_info("LINEAGE_APK_PATH hidden from reflection (%d/5 hooks)", installed);
+    log_info("constants of the ROM hidden from reflection (%d/5 hooks)", installed);
     return true;
 }
 
