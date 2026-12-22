@@ -422,7 +422,9 @@ state; its property part is in `properties.sh`:
    `/proc/susfs_map`.  Without a UID filter the package directories stay
    visible, because the ROM's own apps would break.  Files that zygote holds
    open are hidden only when a running process proves that the aliases are in
-   use.  This is `hide-files.sh`.  It saves what it has found, and
+   use.  This is `hide-files.sh`; it searches in a mount namespace of its own,
+   without what other modules have mounted over files of the ROM, because Zygisk
+   removes those mounts from ordinary apps, too.  It saves what it has found, and
    `service.sh` hides the same files in the next boot before the unlock.  The
    first boot after installing the module or an OTA has no such list, so apps see
    the files until some seconds after the unlock.

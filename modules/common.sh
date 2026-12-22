@@ -382,6 +382,25 @@ build_id() {
         "$SYSTEM_ROOT"/system_ext/etc/build.prop "$SYSTEM_ROOT"/product/etc/build.prop 2>/dev/null | cksum
 }
 
+# foreign_mounts < mountinfo: what other modules have mounted over files of the
+# ROM, the latest first.
+foreign_mounts() {
+    awk '$5 ~ /^\/(system|system_ext|product|vendor|odm)(\/|$)/ {
+            for (i = 7; $i != "-"; i++) if (i > NF) next
+            if ($4 != "/" || $(i + 1) == "overlay" || $(i + 1) == "tmpfs") mount[++count] = $5
+        }
+        END { for (; count > 0; count--) print mount[count] }'
+}
+
+# Removes these mounts from the view of the calling script.  Zygisk removes them
+# from ordinary apps, too, so what matters is what lies below.
+uncover_rom_files() {
+    local MOUNT
+    [ "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)" ] &&
+        mount --make-rprivate / && ! grep -q ' shared:' /proc/self/mountinfo || return 1
+    foreign_mounts < /proc/self/mountinfo | while IFS= read -r MOUNT; do umount -l "$MOUNT"; done
+}
+
 # True when the file, or standard input, names a ROM.
 mentions_rom() {
     "$SYSTEM_GREP" -qaiF -e lineage -e crdroid -e pixelexperience -e omnirom -e protonaosp \
@@ -411,7 +430,7 @@ rom_config_files() {
         DIR="$SYSTEM_ROOT/$DIR/etc"
         [ ! -d "$DIR" ] || "$SYSTEM_GREP" -rlaiF -e lineage -e crdroid -e pixelexperience -e omnirom \
             -e protonaosp -e adbroot -e adb_root "$DIR" 2>/dev/null
-    done | grep -vE '(/build\.prop|/etc/hosts|\.apk)$' | sort -u
+    done | grep -vE '(/build\.prop|/etc/hosts)$' | sort -u
 }
 
 # Other files that mention the ROM and that no app opens: LineageOS's update

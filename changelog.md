@@ -33,6 +33,7 @@
 - `libstagefright.so` is never hidden, not even when patching fails or `config.json` lists it.
 - The installer no longer waits forever for a volume key. Removing the module restores the files it changed.
 - Files are hidden before the unlock instead of some seconds after it. Apps that were opened right after a start could still see them.
+- Files that another module covers with a bind mount, for example `hide_vendor_sepolicy` of SUSFS for KernelSU, no longer show the ROM. Zygisk removes such mounts from apps.
 
 ### 中文
 
@@ -60,6 +61,7 @@
 - 无论改写是否成功，也无论 `config.json` 是否列出，都不会隐藏 `libstagefright.so`。
 - 安装器不再无限等待音量键；卸载模块时恢复被修改的文件。
 - 文件现在于解锁之前隐藏，而不是解锁数秒之后；此前开机后立即打开的应用仍能看到它们。
+- 被其他模块以 bind mount 覆盖的文件（例如 SUSFS for KernelSU 的 `hide_vendor_sepolicy`）不再暴露 ROM；Zygisk 会对应用移除这类挂载。
 
 ## 4.0
 

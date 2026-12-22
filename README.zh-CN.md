@@ -352,7 +352,9 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
    模块自身 native 库与 Zygisk 库会从内存映射中隐藏；LKM 模式写入
    `/proc/susfs_path` 与 `/proc/susfs_map`。没有 UID 过滤器时软件包目录保持可见，
    否则 ROM 自带应用会无法工作。zygote 持有的文件只有在运行中的进程证明副本已生效
-   后才会隐藏。以上由 `hide-files.sh` 完成，搜索结果会保存下来，下次开机时由 `service.sh` 在解锁之前隐藏相同的文件。
+   后才会隐藏。以上由 `hide-files.sh` 完成：它在独立的挂载命名空间中搜索，并去掉其他
+   模块覆盖在 ROM 文件上的挂载，因为 Zygisk 同样会对普通应用移除这些挂载。搜索结果会
+   保存下来，下次开机时由 `service.sh` 在解锁之前隐藏相同的文件。
    安装模块或 OTA 后的首次开机没有该列表，文件要到解锁后数秒才会隐藏。
    `libstagefright.so` 永远不会被隐藏：系统库依赖它，隐藏会破坏流媒体
    播放，并使 `app_process`（以及 Termux:X11）无法启动；

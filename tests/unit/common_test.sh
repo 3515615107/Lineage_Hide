@@ -356,6 +356,22 @@ count_start "$WORK_DIR/locked"
 rm "$WORK_DIR/locked" # unlocked
 expect "an unlock starts the count again" "on on off on on " "$(starts)"
 
+# --- mounts of other modules
+expect "mounts over the ROM's files, the latest first" "/vendor/etc/selinux/a.cil
+/product/overlay
+/system/etc/hosts" "$(foreign_mounts <<'EOF'
+44 1 253:0 / / ro,relatime shared:1 - erofs /dev/block/dm-0 ro
+55 44 253:2 / /system_ext ro,relatime shared:4 - erofs /dev/block/dm-2 ro
+57 44 253:4 / /vendor ro,relatime shared:7 master:2 - erofs /dev/block/dm-4 ro
+58 57 8:5 / /vendor/firmware_mnt ro,relatime - vfat /dev/block/sda5 ro
+70 44 254:56 /adb/modules/x/system/etc/hosts /system/etc/hosts rw shared:36 - f2fs /dev/block/dm-56 rw
+71 44 0:30 / /product/overlay ro,relatime - overlay KSU ro
+72 57 0:24 /vendor/x/a.cil /vendor/etc/selinux/a.cil rw,nosuid shared:7 - tmpfs tmpfs rw
+73 44 0:24 /x /systemd rw - tmpfs tmpfs rw
+74 44 0:25 /media /storage/emulated rw - fuse /dev/fuse rw
+EOF
+)"
+
 # --- builds
 SYSTEM_ROOT="$WORK_DIR/build"
 mkdir -p "$SYSTEM_ROOT/system" "$SYSTEM_ROOT/product/etc"

@@ -6,10 +6,12 @@
 # boot has found.  boot-completed.sh searches again and adds what is new, and so
 # does the WebUI with --now after a change of the configuration.
 
+# The view of the mounts is private to this script; see uncover_rom_files.
 # The WebUI runs the system's shell; KernelSU runs scripts with its own BusyBox.
 BUSYBOX=/data/adb/ksu/bin/busybox
-if [ -z "$ASH_STANDALONE" ] && [ -x "$BUSYBOX" ]; then
-    export ASH_STANDALONE=1 PATH="/data/adb/ksu/bin:$PATH"
+if [ -z "$PRIVATE_VIEW" ] && [ -x "$BUSYBOX" ]; then
+    export ASH_STANDALONE=1 PATH="/data/adb/ksu/bin:$PATH" PRIVATE_VIEW=1
+    ! "$BUSYBOX" unshare -m true || exec "$BUSYBOX" unshare -m "$BUSYBOX" sh "$0" "$@"
     exec "$BUSYBOX" sh "$0" "$@"
 fi
 
@@ -29,6 +31,7 @@ TAB=$(printf '\t')
 exec 9> "$MODDIR/.lock"
 flock 9
 
+uncover_rom_files || log "files that other modules have replaced may still mention the ROM"
 build=$(build_id)
 if [ "$mode" = --saved ] && [ "$(head -n 1 "$PLAN" 2>/dev/null)" != "build$TAB$build" ]; then
     exit 0 # first boot or OTA
