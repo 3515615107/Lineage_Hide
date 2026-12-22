@@ -71,9 +71,9 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
   - 安装时扫描 `/product`、`/system`、`/system_ext`、`/vendor`、`/odm`
     下所有 `build.prop`：`userdebug` 改为 `user`，`ro.product.*.model`
     归一到当前机型，`*.build.fingerprint` 重建为
-    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`；
-    同时修正 `/product/etc/build.prop` 的设备名与描述，以及
-    `/vendor/build.prop` 的安全补丁日期；
+    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`
+    （设备名取自 `getprop ro.product.device`），重写每个 `build.prop` 中的
+    `ro.build.description`，并修正 `/vendor/build.prop` 的安全补丁日期；
   - 使用内置 C++ `rename_symbol` 工具先把 `libstagefright.so` 改写输出到临时
     暂存目录；只有返回成功、输出非空且不再包含目标符号的副本才会移入模块
     安装目录，APEX 副本随后由 `post-mount.sh` 通过 Hybrid Mount VFS 规则注册；
@@ -238,19 +238,16 @@ VFS 与内核配置项、检查更新、卸载旧挂载规则、释放 wrapper /
    （`ro.product.model=KB2000`）上，应用调用 `service list` 会得到固定的
    392 项列表；其他调用转给原始 service 二进制（`service.orig`）并做同样的
    等长 `_______` 下划线改写。其余机型上所有应用调用都会经过代理和改写；
-3. 等待 CE 存储（`sys.user.0.ce_available`），补齐缺失属性
-   （`ro.rom.version`、`ro.build.version.ota`、`ro.build.ota.versionname`、
-   `init.svc.adb_root`），并伪装 bootloader / verified boot 状态：
+3. 等待 CE 存储（`sys.user.0.ce_available`），并同步运行时属性伪装：
    `ro.boot.flash.locked=1`、`ro.boot.verifiedbootstate=green`、
    `ro.boot.vbmeta.device_state=locked`、`ro.boot.vbmeta.avb_version=1.4`、
    `ro.boot.vbmeta.hash_alg=sha256`、`ro.boot.vbmeta.size=4096`、
    `ro.debuggable=0`、`ro.force.debuggable=0`、`ro.secure=1`、
    `ro.adb.secure=1`、`ro.build.type=user`、`ro.build.tags=release-keys`、
-   recovery 状态的 `ro.bootmode`，并把 `ro.config.ringtone` 改写为 `unknown`；
-4. 把运行时残留的 `userdebug` 属性值改为 `user`，重写
-   `ro.product.*.model`、所有 `*.build.fingerprint`、
-   `ro.product.product.device` 与 `ro.vendor.build.security_patch`，并删除
-   名称含 `lineage`/`Lineage` 的系统属性或清洗其值；
+   `ro.config.ringtone=unknown`，将 `init.svc.adb_root` 清空（设为空字符串），
+   并把包含 `recovery` 的 `ro.bootmode` 改写为 `unknown`；
+4. 删除名称含 `lineage`/`Lineage` 的运行时系统属性，并从属性值中移除
+   `lineage`/`lineage_` 片段；
 5. 开启 SUSFS 注册：遍历 `/data/resource-cache`、`/system`、`/system_ext`、
    `/vendor`、`/product*` 中带 `*lineage*` 和 `*gapps*` 的条目，交给
    `ksu_susfs add_sus_path_loop`（普通文件同时 `add_sus_map`）；随后追加注册
@@ -267,8 +264,9 @@ SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/sus
 与 `/proc/susfs_map`。
 
 > **注意：** 直接改写 `build.prop` 在安装阶段进行，要求当时 system 分区已解锁
-> （可读写）。如果分区无法重挂为可写，`boot-completed.sh` 中的运行时属性伪装
-> 仍能覆盖应用读到的值。
+> （可读写）。如果分区无法重挂为可写，安装阶段会跳过这些文件改写；
+> `boot-completed.sh` 仍会执行上面列出的固定运行时属性伪装和 lineage 属性清理，
+> 而 `build.prop` 中的机型、指纹和安全补丁日期需要安装阶段改写才能生效。
 
 `pm` 与 service 的 wrapper 只对应用进程（uid ≥ 10000）去特征，root/shell 仍得到
 原始输出。开机步骤可重复执行，安装器也可安全地重复运行。与进程内钩子不同，
@@ -391,10 +389,14 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
     `_______` 下划线）；root/shell 中仍为原始输出；
 11. **Bootloader 属性**：`getprop ro.boot.flash.locked` 为 `1`，
     `ro.boot.verifiedbootstate` 为 `green`，`ro.boot.vbmeta.device_state`
-    为 `locked`，`ro.build.type` 为 `user`，`ro.debuggable` 为 `0`，
-    `ro.config.ringtone` 为 `unknown`；`getprop ro.build.fingerprint` 仍应
-    包含 `:user/`，不能变成裸 `user`；`ro.build.flavor` 不应被截断为
-    `user`；
+    为 `locked`，`ro.boot.vbmeta.avb_version` 为 `1.4`，
+    `ro.boot.vbmeta.hash_alg` 为 `sha256`，`ro.boot.vbmeta.size` 为 `4096`，
+    `ro.build.type` 为 `user`，`ro.build.tags` 为 `release-keys`，
+    `ro.debuggable` 为 `0`，`ro.force.debuggable` 为 `0`，`ro.secure` 为 `1`，
+    `ro.adb.secure` 为 `1`，`ro.config.ringtone` 为 `unknown`，
+    `init.svc.adb_root` 为空，`ro.bootmode` 不应包含 `recovery`；
+    `getprop ro.build.fingerprint` 仍应包含 `:user/`，不能变成裸 `user`；
+    `ro.build.flavor` 不应被截断为 `user`；
 12. **libstagefright 符号**：成功改写后，`/system/lib64/libstagefright.so` 与
     `/system/lib/libstagefright.so`（以及存在时的 `/apex/com.android.media/lib64`
     或 `/apex/com.android.media/lib` 副本）中不再导出

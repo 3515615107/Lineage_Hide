@@ -309,7 +309,7 @@ release=$(getprop ro.build.version.release)
 model=$(getprop ro.product.model)
 brand=$(getprop ro.product.brand)
 name=$(getprop ro.product.name)
-device=$(sed -n 's/^ro.lineage.device=//p' /system/build.prop 2>/dev/null | head -n 1)
+device=$(getprop ro.product.device)
 build_id=$(getprop ro.build.id)
 incremental=$(getprop ro.build.version.incremental)
 security_patch=$(getprop ro.build.version.security_patch)
@@ -350,21 +350,15 @@ if remount_props rw; then
     print_msg "* All partitions mounted successfully." "* 全部分区挂载成功。"
     for prop in $build_props; do
         sed -i 's/userdebug/user/g' "$prop"
-        sed -E -i "s/^(ro\\.product\\..*\\.model=).*/\\1$model/" "$prop"
-        sed -E -i "s#^([^=]*\\.build\\.fingerprint=).*#\\1$fingerprint#" "$prop"
+        sed -E -i "s/^(ro\.product\..*\.model=).*/\1$model/" "$prop"
+        sed -E -i "s#^([^=]*\.build\.fingerprint=).*#\1$fingerprint#" "$prop"
+        sed -i "s/^\(ro\.build\.description=\).*/\1$description/" "$prop"
         command -v restorecon >/dev/null 2>&1 && restorecon "$prop"
         reset_time "$prop"
     done
-    if [ -f /product/etc/build.prop ]; then
-        prop=/product/etc/build.prop
-        sed -i "s/^\\(ro\\.product\\.product\\.device=\\).*/\\1$device/" "$prop"
-        sed -i "s/^\\(ro\\.build\\.description=\\).*/\\1$description/" "$prop"
-        command -v restorecon >/dev/null 2>&1 && restorecon "$prop"
-        reset_time "$prop"
-    fi
     if [ -f /vendor/build.prop ]; then
         prop=/vendor/build.prop
-        sed -i "s/^\\(ro\\.vendor\\.build\\.security_patch=\\).*/\\1$security_patch/" "$prop"
+        sed -i "s/^\(ro\.vendor\.build\.security_patch=\).*/\1$security_patch/" "$prop"
         command -v restorecon >/dev/null 2>&1 && restorecon "$prop"
         reset_time "$prop"
     fi

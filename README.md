@@ -80,9 +80,10 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
     `/vendor` and `/odm` during installation: `userdebug` becomes `user`,
     `ro.product.*.model` values are normalized, `*.build.fingerprint` values
     are rebuilt as
-    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`,
-    `/product/etc/build.prop` gets the corrected device and description, and
-    `/vendor/build.prop` gets the current security patch date;
+    `<brand>/<name>/<device>:<release>/<id>/<incremental>:user/release-keys`
+    (using `getprop ro.product.device` for the device), `ro.build.description`
+    is rewritten in every `build.prop`, and `/vendor/build.prop` gets the
+    current security patch date;
   - patches `libstagefright.so` into a temporary staging tree first; only a
     successful, non-empty `rename_symbol` output (without the detector symbol)
     is moved into the module directory and registered by `post-mount.sh`
@@ -268,20 +269,17 @@ snapshots `/system/bin/service` as `service.orig`, patches
    (`service.orig`) and apply the same length-preserving rewrite to
    `_______` underscores.  On every other device all application calls are
    proxied and rewritten;
-3. waits for CE storage (`sys.user.0.ce_available`), fills missing properties
-   (`ro.rom.version`, `ro.build.version.ota`, `ro.build.ota.versionname`,
-   `init.svc.adb_root`), and spoofs bootloader/verified-boot state:
-   `ro.boot.flash.locked=1`, `ro.boot.verifiedbootstate=green`,
-   `ro.boot.vbmeta.device_state=locked`, `ro.boot.vbmeta.avb_version=1.4`,
-   `ro.boot.vbmeta.hash_alg=sha256`, `ro.boot.vbmeta.size=4096`,
-   `ro.debuggable=0`, `ro.force.debuggable=0`, `ro.secure=1`,
-   `ro.adb.secure=1`, `ro.build.type=user`, `ro.build.tags=release-keys`, a
-   recovery `ro.bootmode`, and sets `ro.config.ringtone` to `unknown`;
-4. normalizes remaining runtime `userdebug` property values to `user`,
-   rewrites `ro.product.*.model`, every `*.build.fingerprint`,
-   `ro.product.product.device` and `ro.vendor.build.security_patch`, and
-   deletes system properties whose name contains `lineage`/`Lineage` or scrubs
-   the value;
+3. waits for CE storage (`sys.user.0.ce_available`) and synchronizes the
+   runtime property spoofing: `ro.boot.flash.locked=1`,
+   `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`,
+   `ro.boot.vbmeta.avb_version=1.4`, `ro.boot.vbmeta.hash_alg=sha256`,
+   `ro.boot.vbmeta.size=4096`, `ro.debuggable=0`, `ro.force.debuggable=0`,
+   `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`,
+   `ro.build.tags=release-keys`, `ro.config.ringtone=unknown`, clears
+   `init.svc.adb_root` (sets it empty), and rewrites `ro.bootmode` containing
+   `recovery` to `unknown`;
+4. deletes runtime system properties whose name contains `lineage`/`Lineage`
+   and removes `lineage`/`lineage_` fragments from property values;
 5. enables the SUSFS registrations by walking `/data/resource-cache`,
    `/system`, `/system_ext`, `/vendor` and `/product` for `*lineage*` and
    `*gapps*` entries and registering them with `ksu_susfs add_sus_path_loop`
@@ -302,8 +300,10 @@ When SUSFS is provided as a kernel module (LKM), path/map registration uses
 
 > **Note:** The direct `build.prop` rewrite happens during installation and
 > requires the system partitions to be unlocked (writable) at that time.  If a
-> partition cannot be remounted read-write, the runtime property spoofing in
-> `boot-completed.sh` still covers the values applications read.
+> partition cannot be remounted read-write, the installation skips those file
+> edits; `boot-completed.sh` still applies the fixed runtime property spoofing
+> and lineage property cleanup listed above, while `build.prop` model,
+> fingerprint and security-patch fixes require the installation-time rewrite.
 
 The `pm` and `service` wrappers only rewrite output for application processes
 (uid >= 10000); root/shell still sees the original output.  The boot steps are
@@ -422,7 +422,7 @@ module updates from the repository's releases.
 8. **Kernel patch**: procfs path output for `/proc/self/fd/*` and related paths containing keywords is rewritten to equal-length underscores (`_______`); root processes are unaffected;
 9. **Service list**: third-party app `service list` contains no `lineage` service names (matching substrings become `_______`; OnePlus 8T returns the static 392-entry list); root/shell still sees the original output;
 10. **pm command**: third-party app `pm list packages` output contains no `lineage` (shown as equal-length `_______` underscores); root/shell still sees the original output;
-11. **Bootloader properties**: `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.build.type` is `user`, `ro.debuggable` is `0`, and `ro.config.ringtone` is `unknown`; `getprop ro.build.fingerprint` must still contain `:user/` (not the bare value `user`), and `ro.build.flavor` must not be truncated to `user`;
+11. **Bootloader properties**: `getprop ro.boot.flash.locked` is `1`, `ro.boot.verifiedbootstate` is `green`, `ro.boot.vbmeta.device_state` is `locked`, `ro.boot.vbmeta.avb_version` is `1.4`, `ro.boot.vbmeta.hash_alg` is `sha256`, `ro.boot.vbmeta.size` is `4096`, `ro.build.type` is `user`, `ro.build.tags` is `release-keys`, `ro.debuggable` is `0`, `ro.force.debuggable` is `0`, `ro.secure` is `1`, `ro.adb.secure` is `1`, `ro.config.ringtone` is `unknown`, `init.svc.adb_root` is empty, and `ro.bootmode` must not contain `recovery`; `getprop ro.build.fingerprint` must still contain `:user/` (not the bare value `user`), and `ro.build.flavor` must not be truncated to `user`;
 12. **libstagefright symbols**: after successful patching, `/system/lib64/libstagefright.so`, `/system/lib/libstagefright.so` and the matching APEX copies no longer export `_ZN7android15ANetworkSession10threadLoopEv`, while media playback and the rest of the library keep working; if patching fails, the original library keeps its SUSFS path-loop fallback;
 13. **Tricky Store**: if installed, `classes.dex` no longer contains the `160000` fallback and Tag 705 `osVersion` reports `<Android release>0000` (the patcher keeps `classes.dex.orig`);
 14. **KSU privileged probes**: after enabling `selinux_hide`, app probes for blocked contexts such as `u:r:adbroot:s0`, `u:r:su:s0`, `u:r:magisk:s0`, and `u:r:ksu:s0` through `/sys/fs/selinux/context`, `/sys/fs/selinux/access`, setprocattr or the App Zygote `NETLINK_SELINUX` socket `security.selinux` setxattr path all return `EINVAL`; root/shell processes are unaffected;

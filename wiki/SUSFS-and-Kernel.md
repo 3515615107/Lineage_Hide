@@ -12,7 +12,7 @@
   - when SUSFS is an LKM (`/sys/module/susfs_guard_lkm`), path/map registration writes to `/proc/susfs_path` and `/proc/susfs_map`; / 若 SUSFS 为 LKM（`/sys/module/susfs_guard_lkm`），路径/映射注册写入 `/proc/susfs_path` 与 `/proc/susfs_map`；
   - successfully patched `libstagefright.so` copies are removed from the SUSFS list by `customize.sh` and stay visible; `post-mount.sh` verifies the detector symbol is absent before registering APEX copies through Hybrid Mount VFS; / 成功改写符号的 `libstagefright.so` 由 `customize.sh` 从该列表中移除并保持可见，安装阶段用内置 C++ `rename_symbol` 工具改写其检测符号，post-mount 阶段由 `post-mount.sh` 验证不存在目标符号后通过 Hybrid Mount VFS 注册 APEX 副本；
   - the WebUI's circular save button on each SUSFS card saves the config and runs `boot-completed.sh --susfs-only` to re-register hiding immediately; normal boot behavior is unchanged. / WebUI 的 SUSFS 卡片右上角圆形保存按钮会保存配置并调用 `boot-completed.sh --susfs-only` 立即重新注册隐藏，普通开机流程行为不变。
-- **Property spoofing / 属性伪装**: `ro.boot.flash.locked=1`, `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`, `ro.debuggable=0`, `ro.build.type=user`, etc.
+- **Property spoofing / 属性伪装**: `ro.boot.flash.locked=1`, `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`, `ro.boot.vbmeta.avb_version=1.4`, `ro.boot.vbmeta.hash_alg=sha256`, `ro.boot.vbmeta.size=4096`, `ro.debuggable=0`, `ro.force.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`, `ro.build.tags=release-keys`, `ro.config.ringtone=unknown`, `init.svc.adb_root` empty, `ro.bootmode` recovery → `unknown`; plus lineage property name/value cleanup. / 上述运行时属性伪装（`init.svc.adb_root` 清空、含 `recovery` 的 `ro.bootmode` 改为 `unknown`），以及 lineage 属性名/值清理。
 
 ## Kernel patches / 内核补丁
 
