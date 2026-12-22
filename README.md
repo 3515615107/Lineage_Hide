@@ -97,10 +97,13 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
     patches TEESimulator-RS's Tag 705 `osVersion` fallback to
     `<Android release>0000` with the bundled C++ `patch_osversion` helper and
     keeps `classes.dex.orig` as a backup;
-  - it disables `org.lineageos.jelly` and writes the installed system packages
-    to `config.json` in the module directory;
+  - it writes the installed system packages to `config.json` in the module
+    directory.  Versions up to 4.0 disabled the browser `org.lineageos.jelly`; an
+    update enables it again;
+  - it searches for the ROM's files, so that they are hidden from the first boot
+    on;
   - removing the module restores the changed files, unless an update replaced
-    them in the meantime, and enables the browser again;
+    them in the meantime;
 - **SUSFS has a single UID filter for all modules**, and this module replaces it
   on every boot.  Add packages that another module exempts in the WebUI
   (`susfs_visible_packages` in `config.json`).  If another module sets the
@@ -388,7 +391,7 @@ previous `config.json`, patches `libstagefright.so`,
 sets the module's Hybrid Mount rule to `vfs`, creates the descriptor aliases,
 updates the `build.prop` files under `/product`, `/system`, `/system_ext`,
 `/vendor` and `/odm`, optionally patches Tricky Store's `classes.dex`, installs
-the WebUI and the runtime `jq` binary, and disables `org.lineageos.jelly`.
+the WebUI and the runtime `jq` binary, and searches for the ROM's files.
 `post-fs-data.sh` checks the aliases and the patched
 libraries against the installed ROM before anything is mounted, and lists the
 apps that get unfiltered answers from `system_server`.  `boot-completed.sh` refreshes `system_packages` and handles the runtime

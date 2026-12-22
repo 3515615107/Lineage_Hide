@@ -22,13 +22,4 @@ find "$STATE_DIR/backup" -name build.prop 2>/dev/null | while IFS= read -r prop;
 done
 restore "/data/adb/modules/tricky_store/classes.dex"
 
-if [ -f "$STATE_DIR/jelly_disabled" ]; then
-    # Runs early in the boot; PackageManager is not up yet.
-    (
-        until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 5; done
-        /system/bin/cmd package enable org.lineageos.jelly
-        rm -rf "$STATE_DIR"
-    ) >/dev/null 2>&1 &
-else
-    rm -rf "$STATE_DIR"
-fi
+rm -rf "$STATE_DIR"

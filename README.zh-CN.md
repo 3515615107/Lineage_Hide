@@ -85,9 +85,10 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
   - 如果存在 `/data/adb/modules/tricky_store/classes.dex`，安装器会用内置
     C++ `patch_osversion` 工具把 TEESimulator-RS 的 Tag 705 `osVersion` 回退值
     改为 `<Android 大版本>0000`，并保留 `classes.dex.orig` 备份；
-  - 禁用 `org.lineageos.jelly`，并把系统应用清单写入模块目录下的
-    `config.json`；
-  - 卸载模块时会恢复被修改的文件（期间已被更新替换的除外）并重新启用浏览器；
+  - 把系统应用清单写入模块目录下的 `config.json`；4.0 及更早版本会禁用浏览器
+    `org.lineageos.jelly`，更新时会重新启用；
+  - 搜索 ROM 文件，使其从首次开机起即被隐藏；
+  - 卸载模块时会恢复被修改的文件（期间已被更新替换的除外）；
 - **SUSFS 的 UID 过滤器只有一份，由所有模块共用**，本模块每次开机都会覆盖它。
   其他模块需要放行的软件包请在 WebUI 中添加（`config.json` 的
   `susfs_visible_packages`）。
@@ -326,8 +327,7 @@ ROM 自带应用只为一个目的而注入：`SystemProperties.get()` 返回 `b
 合并旧的 `config.json`、改写 `libstagefright.so`、把模块的
 Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
 `/product`、`/system`、`/system_ext`、`/vendor`、`/odm` 下的 `build.prop`、可选
-修补 Tricky Store 的 `classes.dex`、安装 WebUI 与运行时 `jq`，并禁用
-`org.lineageos.jelly`。`post-fs-data.sh` 在挂载之前按当前 ROM 校验副本与改写后的库，
+修补 Tricky Store 的 `classes.dex`、安装 WebUI 与运行时 `jq`，并搜索 ROM 文件。`post-fs-data.sh` 在挂载之前按当前 ROM 校验副本与改写后的库，
 并列出从 `system_server` 获得未过滤回复的应用。`boot-completed.sh` 刷新 `system_packages` 并处理运行时状态，其中
 属性部分位于 `properties.sh`：
 

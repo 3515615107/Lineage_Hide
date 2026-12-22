@@ -373,11 +373,10 @@ if [ -f "$TEE_DEX" ]; then
     fi
 fi
 
-if pm list packages -e org.lineageos.jelly | grep -qx "package:org.lineageos.jelly" &&
-    pm disable "org.lineageos.jelly" >/dev/null; then
-    mkdir -p "$STATE_DIR"
-    touch "$STATE_DIR/jelly_disabled" # tells uninstall.sh to enable it again
-    print_msg "* Disabled the Lineage browser." "* 已禁用lineage浏览器。"
+# Versions up to 4.0 disabled the ROM's browser.  Apps cannot see it any more.
+old_module=/data/adb/modules/$MODID
+if [ -f "$old_module/module.prop" ] && [ ! -f "$old_module/hide-files.sh" ]; then
+    pm enable org.lineageos.jelly >/dev/null 2>&1
 fi
 
 print_msg "* Searching for the ROM's files." "* 正在搜索 ROM 文件。"
