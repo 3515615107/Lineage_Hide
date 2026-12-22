@@ -1,0 +1,27 @@
+#!/system/bin/sh
+MODDIR=${0%/*}
+. "$MODDIR/common.sh"
+
+# Runs before the metamodule mounts anything, so these are the ROM's own files.
+drop_stale_libraries "$MODDIR" | while IFS= read -r line; do
+    log "$line has changed (OTA?); the patched copy is no longer used. Reinstall the module to patch it again."
+done
+
+remove_old_wrappers
+
+# Who gets unfiltered answers from system_server; see zygisk/main/cpp/server_filter.h.
+visible_app_ids "$MODDIR" > "$MODDIR/visible_uids"
+
+# The ROM's own apps get these values back; see zygisk/main/cpp/property_restore.h.
+getprop | sed -nE 's/^\[(ro\.[^]]*[Ll]ineage[^]]*|ro\.build\.version\.incremental)\]: \[(.*)\]$/\1=\2/p' \
+    > "$MODDIR/rom_properties"
+
+# An OTA replaces the originals, so check the copies before zygote starts.
+# boot-completed.sh hides an original only if this ran in the same boot.
+if [ -s "$MODDIR/fd_aliases" ]; then
+    cut -f1 "$MODDIR/fd_aliases" > "$MODDIR/.fd_originals"
+    refresh_aliases "$MODDIR/fd_aliases" < "$MODDIR/.fd_originals"
+    rm -f "$MODDIR/.fd_originals"
+fi
+remove_copies "$MODDIR/fd_aliases" "$MODDIR/clean_copies"
+cat /proc/sys/kernel/random/boot_id > "$MODDIR/boot_id"

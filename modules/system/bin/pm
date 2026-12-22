@@ -1,4 +1,0 @@
-#!/system/bin/sh
-PATH=/system/bin:$PATH
-[ "$(id -u)" -lt 10000 ] && exec cmd package "$@"
-cmd package "$@" | sed 's/[Ll][Ii][Nn][Ee][Aa][Gg][Ee]/_______/g'

@@ -107,6 +107,13 @@ jobs:
           echo "Version: $(grep '^version=' modules/module.prop)"
           echo "Version code: $(grep '^versionCode=' modules/module.prop)"
 
+      - name: Run host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends busybox-static jq shellcheck xxd
+          bash tests/run.sh
+
       - name: Compile release APK/native library
         shell: bash
         run: |
@@ -140,10 +147,13 @@ jobs:
             webroot/index.html \
             changelog.md \
             customize.sh \
+            common.sh \
+            post-fs-data.sh \
             post-mount.sh \
             boot-completed.sh \
-            system/bin/pm \
-            system/bin/service \
+            properties.sh \
+            uninstall.sh \
+            classes.dex \
             local/bin/curl_arm \
             local/bin/jq_arm \
             local/bin/yq_arm \
@@ -172,8 +182,8 @@ jobs:
             echo "[verify] development scripts must not be packaged" >&2
             exit 1
           fi
-          if grep -Eq '^local/src(/|$)' <<< "$entries"; then
-            echo "[verify] local C++ tool sources must not be packaged" >&2
+          if grep -Eq '^(local/src|zygisk/main)(/|$)' <<< "$entries"; then
+            echo "[verify] sources must not be packaged" >&2
             exit 1
           fi
           python3 - <<'PY'

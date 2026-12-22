@@ -90,21 +90,22 @@ for entry in "$ROOT_DIR"/modules/* "$ROOT_DIR"/modules/.[!.]*; do
     cp -aL "$entry" "$STAGE/"
 done
 
-mkdir -p "$STAGE/local/bin" "$STAGE/scripts"
+rm -rf "$STAGE/zygisk"
+mkdir -p "$STAGE/zygisk" "$STAGE/local/bin" "$STAGE/scripts"
 cp -aL "$ROOT_DIR/modules/local/bin/." "$STAGE/local/bin/"
 cp -aL "$ROOT_DIR/modules/local/README.md" "$ROOT_DIR/modules/local/README.zh-CN.md" "$STAGE/local/"
 cp -aL "$ROOT_DIR/LICENSE" "$ROOT_DIR/README.md" "$ROOT_DIR/README.zh-CN.md" "$ROOT_DIR/changelog.md" "$STAGE/"
 cp -aL "$ROOT_DIR/scripts/." "$STAGE/scripts/"
 rm -f "$STAGE/scripts/package.sh" "$STAGE/scripts/verify_stealth.sh"
-chmod 0755 "$STAGE/customize.sh" "$STAGE/post-mount.sh" "$STAGE/boot-completed.sh"
-chmod 0755 "$STAGE/system/bin/pm" "$STAGE/system/bin/service"
+chmod 0755 "$STAGE"/*.sh
 chmod 0755 \
     "$STAGE/local/bin/curl_arm" "$STAGE/local/bin/jq_arm" "$STAGE/local/bin/yq_arm" \
     "$STAGE/local/bin/curl_arm64" "$STAGE/local/bin/jq_arm64" "$STAGE/local/bin/yq_arm64"
 
 for path in \
-    module.prop customize.sh post-mount.sh boot-completed.sh \
-    system/bin/pm system/bin/service config.json webroot/index.html \
+    module.prop customize.sh common.sh post-fs-data.sh post-mount.sh \
+    boot-completed.sh properties.sh uninstall.sh \
+    config.json webroot/index.html \
     local/README.md local/README.zh-CN.md
 do
     [ -f "$STAGE/$path" ] || die "missing packaged file: $path"
@@ -117,6 +118,12 @@ done
 [ ! -e "$STAGE/scripts/package.sh" ] || die "development script was packaged: scripts/package.sh"
 [ ! -e "$STAGE/scripts/verify_stealth.sh" ] || die "development script was packaged: scripts/verify_stealth.sh"
 [ ! -e "$STAGE/local/src" ] || die "C++ tool sources were packaged: local/src"
+
+# What system_server loads, from modules/zygisk/main/java.
+apk=$(find "$ROOT_DIR/modules/build/outputs/apk/release" -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
+[ -n "$apk" ] || die "the APK with classes.dex was not produced"
+unzip -p "$apk" classes.dex > "$STAGE/classes.dex"
+grep -aqF 'Lcom/lineage_hide/module/FilteredService;' "$STAGE/classes.dex" || die "classes.dex is incomplete"
 
 for abi in arm64-v8a armeabi-v7a; do
     suffix=$(abi_suffix "$abi")
@@ -168,7 +175,8 @@ for required in \
     module.prop module.prop.sha256 customize.sh.sha256 LICENSE \
     README.md README.zh-CN.md local/README.md local/README.zh-CN.md \
     config.json webroot/index.html changelog.md customize.sh \
-    post-mount.sh boot-completed.sh system/bin/pm system/bin/service \
+    common.sh post-fs-data.sh post-mount.sh boot-completed.sh properties.sh \
+    uninstall.sh classes.dex classes.dex.sha256 \
     local/bin/curl_arm local/bin/jq_arm local/bin/yq_arm \
     local/bin/curl_arm64 local/bin/jq_arm64 local/bin/yq_arm64 \
     local/bin/rename_symbol_arm local/bin/rename_symbol_arm64 \
@@ -186,7 +194,7 @@ fi
 if grep -Exq 'scripts/(package|verify_stealth)\.sh' "$ENTRY_LIST"; then
     die "development scripts must not be packaged"
 fi
-if grep -Eq '^local/src(/|$)' "$ENTRY_LIST"; then
-    die "local C++ tool sources must not be packaged"
+if grep -Eq '^(local/src|zygisk/main)(/|$)' "$ENTRY_LIST"; then
+    die "sources must not be packaged"
 fi
 echo "Packaged $ZIP_PATH"

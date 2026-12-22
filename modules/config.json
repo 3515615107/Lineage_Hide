@@ -18,14 +18,7 @@
     "/data/lineageos_updates",
     "/data/adbroot",
     "/system/bin/sqlite3",
-    "/data/storage_area",
-    "/data/ssh",
-    "/vendor/etc/selinux/vendor_file_contexts",
-    "/system_ext/etc/selinux/system_ext_sepolicy.cil",
-    "/vendor/etc/selinux/vendor_sepolicy.cil",
-    "/vendor/etc/selinux/vendor_hwservice_contexts",
-    "/system_ext/etc/init/init.lineage-system_ext.rc",
-    "/system_ext/etc/permissions/AudioFX.xml",
-    "/system_ext/etc/permissions/Updater.xml"
-  ]
+    "/data/ssh"
+  ],
+  "susfs_visible_packages": []
 }

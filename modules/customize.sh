@@ -3,13 +3,18 @@ SKIPUNZIP=1
 PATH=/system/bin:$PATH
 trap 'sleep 0.618' EXIT
 
+# Volume Up confirms.  Volume Down, 30 seconds without an answer and a missing
+# getevent all mean "skip", so an unattended installation never hangs.
 confirm() {
-    getevent -ql | while IFS= read -r line; do
-        case "$line" in
-            *KEY_VOLUMEUP*DOWN*) return 0 ;;
-            *KEY_VOLUMEDOWN*DOWN*) return 1 ;;
-        esac
-    done
+    timeout 30 getevent -ql 2>/dev/null | {
+        while IFS= read -r line; do
+            case "$line" in
+                *KEY_VOLUMEUP*DOWN*) exit 0 ;;
+                *KEY_VOLUMEDOWN*DOWN*) exit 1 ;;
+            esac
+        done
+        exit 1
+    }
 }
 
 reset_time() {
@@ -90,6 +95,9 @@ case "$ARCH" in
     *) abort_msg "! Unsupported architecture." "! 不支持的架构类型。" ;;
 esac
 
+extract_verified common.sh "$MODPATH"
+. "$MODPATH/common.sh"
+
 if [ ! -f /data/adb/ksu/bin/ksu_susfs ] && [ ! -e /sys/module/susfs_guard_lkm ]; then
     abort_msg "! SUSFS is not integrated." "! 未集成 SUSFS。"
 fi
@@ -100,22 +108,16 @@ mv "$MODPATH/local/bin/jq_${ARCH_SUFFIX}" "$MODPATH/local/bin/jq"
 JQ=$MODPATH/local/bin/jq
 set_perm "$JQ" 0 0 0700
 
-update_config() {
-    _config_tmp=$MODPATH/config.json.tmp
-    "$JQ" "$@" "$MODPATH/config.json" > "$_config_tmp" || {
-        rm -f "$_config_tmp"
-        return 1
-    }
-    mv "$_config_tmp" "$MODPATH/config.json"
-}
-
-if ! /data/adb/metamodule/hybrid-mount vfs-doctor 2>&1 | "$JQ" -e '
+VFS_BACKEND=$(vfs_backend)
+if [ "$VFS_BACKEND" = nomount ]; then
+    print_msg "* Using NoMount for path redirection." "* 使用 NoMount 进行路径重定向。"
+elif ! "$HYBRID_MOUNT" vfs-doctor 2>&1 | "$JQ" -e '
     .responds == true and
     .probe_error == null and
     .list_error == null
 ' >/dev/null; then
     open_url https://github.com/Hybrid-Mount/meta-hybrid_mount
-    abort_msg "! VFS is unavailable; installation aborted." "! VFS 不可用，安装终止。"
+    abort_msg "! VFS is unavailable; install Hybrid Mount or NoMount first." "! VFS 不可用，请先安装 Hybrid Mount 或 NoMount。"
 fi
 
 extract_verified module.prop "$MODPATH"
@@ -182,28 +184,35 @@ if [ "$API" -lt 35 ]; then
     abort_msg "! This module does not support Android versions below 15 (API $API)." "! 此模块不支持 Android 15 (API $API) 以下系统版本。"
 fi
 
-check_kernel_config() {
-    zcat /proc/config.gz 2>/dev/null | grep -qx "CONFIG_${1}=y" && return 0
-    print_msg "? Kernel is unpatched; $2 is unavailable." "? 未修补内核，$3。"
+KERNEL_CONFIG=$(zcat /proc/config.gz 2>/dev/null)
+has_kernel_option() {
+    echo "$KERNEL_CONFIG" | grep -qx "$1=y"
+}
+
+if ! has_kernel_option CONFIG_KSU_SUSFS_LINEAGE_HIDE; then
+    print_msg "* Kernel patch add_sus_lineage_hide.sh not detected; the module aliases inherited descriptors itself." "* 未检测到内核补丁 add_sus_lineage_hide.sh；继承的描述符由模块自行处理。"
+fi
+
+# Many builds strip KernelSU options from /proc/config.gz, so their absence
+# only proves something when the file lists any of them.
+if ! echo "$KERNEL_CONFIG" | grep -q '^CONFIG_KSU'; then
+    print_msg "W Kernel options are not readable; cannot check for selinux_hide_expand.sh." "W 无法读取内核选项，不能确认 selinux_hide_expand.sh 是否已应用。"
+elif ! has_kernel_option CONFIG_KSU_SELINUX_HIDE_EXPAND; then
+    print_msg "? Kernel is unpatched; native aosp_selinux feature detection is unavailable." "? 未修补内核，无法通过原生 aosp_selinux 特征检测。"
     print_msg "? Press Volume Up to open the patch, Volume Down to skip." "? 按音量上前往补丁，音量下跳过。"
     if confirm; then
-        open_url "https://github.com/3515615107/Lineage_Hide/blob/main/scripts/kernel_patch/$4"
+        open_url https://github.com/3515615107/Lineage_Hide/blob/main/scripts/kernel_patch/selinux_hide_expand.sh
         abort_msg "! Installation aborted." "! 安装终止。"
     fi
     print_msg "W Skipped." "W 跳过。"
-}
-
-check_kernel_config KSU_SUSFS_LINEAGE_HIDE \
-    "readlink fd detection is unavailable" "无法通过 readlink fd 检测" add_sus_lineage_hide.sh
-check_kernel_config KSU_SELINUX_HIDE_EXPAND \
-    "native aosp_selinux feature detection is unavailable" "无法通过原生 aosp_selinux 特征检测" selinux_hide_expand.sh
+fi
 
 print_msg "* Unmounting old module mount points." "* 卸载旧模块挂载点。"
-/data/adb/metamodule/hybrid-mount runtime unload "$MODID"
+vfs_unload "$MODID"
 old_apex="/data/adb/modules/$MODID/apex"
 if [ -d "$old_apex" ]; then
     find "$old_apex" -type f | while IFS= read -r path; do
-        /data/adb/metamodule/hybrid-mount vfs rule del "${path#"$old_apex"}"
+        vfs_rule_del "${path#"${old_apex%/apex}"}"
     done
 fi
 
@@ -214,193 +223,171 @@ if [ -f "/data/adb/modules/$MODID/config.json" ]; then
     cp -a "/data/adb/modules/$MODID/config.json" "$old_config" 2>/dev/null || rm -f "$old_config"
 fi
 for entry in \
-    system/bin/pm \
-    system/bin/service \
     zygisk/arm64-v8a.so \
     zygisk/armeabi-v7a.so \
     boot-completed.sh \
+    properties.sh \
     post-mount.sh \
+    post-fs-data.sh \
+    uninstall.sh \
     config.json \
+    classes.dex \
     webroot/index.html
 do
     extract_verified "$entry" "$MODPATH"
 done
 if [ -f "$old_config" ]; then
-    update_config --slurpfile old "$old_config" '
-        . as $new | ($new + $old[0]) | .system_packages = $new.system_packages
+    # 4.0 listed libstagefright.so, which must stay visible, and by default these
+    # files.  Stock builds have most of them, too, so a missing one stands out;
+    # boot-completed.sh treats each as it needs.
+    update_config "$MODPATH" --slurpfile old "$old_config" '
+        . as $new | ($new + $old[0]) | .system_packages = $new.system_packages |
+        .susfs_hide_paths |= map(select(endswith("/libstagefright.so") | not)) - [
+            "/data/storage_area",
+            "/vendor/etc/selinux/vendor_file_contexts",
+            "/vendor/etc/selinux/vendor_hwservice_contexts",
+            "/vendor/etc/selinux/vendor_sepolicy.cil",
+            "/system_ext/etc/selinux/system_ext_sepolicy.cil",
+            "/system_ext/etc/init/init.lineage-system_ext.rc",
+            "/system_ext/etc/permissions/AudioFX.xml",
+            "/system_ext/etc/permissions/Updater.xml"
+        ]
     ' || true
 fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$JQ" 0 0 0755
 
-print_msg "* Installing command wrappers." "* 命令劫持。"
-set_perm "$MODPATH/system/bin/pm" 0 2000 0755
-set_perm "$MODPATH/system/bin/service" 0 2000 0755
-reset_time "$MODPATH/system/bin/pm"
-reset_time "$MODPATH/system/bin/service"
-cp -a /system/bin/service "$MODPATH/system/bin/service.orig"
+print_msg "* Listing system packages and the ROM's own." "* 正在生成系统应用与 ROM 应用列表。"
+write_package_lists "$MODPATH" || abort_msg "! PackageManager does not answer." "! PackageManager 无响应。"
+print_msg "* ROM packages hidden from apps: $(grep -c . "$MODPATH/hidden_packages.txt")" "* 对应用隐藏的 ROM 软件包：$(grep -c . "$MODPATH/hidden_packages.txt")"
+print_msg "* To let an app see them, exclude it in the WebUI and reboot." "* 如需让某个应用可见，请在 WebUI 中将其排除并重启手机。"
+
+print_msg "* Preparing copies of the resource files zygote keeps open." "* 为 zygote 持有的资源文件准备副本。"
+zygote_held_files | rom_files "$MODPATH/hidden_paths.txt" | refresh_aliases "$MODPATH/fd_aliases"
 
 print_msg "* Patching libstagefright." "* stagefright 脱敏。"
-add_susfs_hide_path() {
-    update_config --arg path "$1" '
-        .susfs_hide_paths = ((.susfs_hide_paths // []) as $list |
-            if ($list | index($path)) then $list else $list + [$path] end)
-    '
-}
-remove_susfs_hide_path() {
-    update_config --arg path "$1" '
-        .susfs_hide_paths = ((.susfs_hide_paths // []) | map(select(. != $path)))
-    '
-}
 extract_verified "local/bin/rename_symbol_${ARCH_SUFFIX}" "$TMPDIR"
 mv "$TMPDIR/local/bin/rename_symbol_${ARCH_SUFFIX}" "$TMPDIR/bin/rename_symbol"
 set_perm "$TMPDIR/bin/rename_symbol" 0 0 0700
 stage_dir=$TMPDIR/stagefright
 rm -rf "$stage_dir"
 mkdir -p "$stage_dir"
-stagefright_fallback() {
-    rm -f "$staged" "$MODPATH$so"
-    rmdir -p "$MODPATH${so%/*}" 2>/dev/null || true
-    add_susfs_hide_path "$so"
-}
 for so in "/apex/com.android.media/lib"*"/libstagefright.so" "/system/lib"*"/libstagefright.so"; do
     [ -f "$so" ] || continue
     rm -f "$MODPATH$so"
     staged=$stage_dir$so
     if ! "$TMPDIR/bin/rename_symbol" "$so" -o "$staged" --skip-unchanged 2>&1; then
-        stagefright_fallback
         print_msg "! Failed to patch the target library." "! 定位 patch 失败。"
         print_msg "? Press Volume Up to view supported code, Volume Down to skip." "? 按音量上前往查看代码支持，音量下跳过。"
         if confirm; then
             open_url https://github.com/3515615107/Lineage_Hide/blob/main/modules/local/src/rename_symbol.cpp
             abort_msg "! Installation aborted." "! 安装终止。"
         fi
-        print_msg "W Skipped; using path_loop fallback." "W 跳过，已回退 path_loop 方案。"
+        print_msg "W Skipped; the library stays unmodified and visible." "W 跳过，该库保持原样且可见。"
         continue
     fi
     if [ ! -s "$staged" ]; then
-        stagefright_fallback
-        print_msg "W Target symbol not found; keeping path_loop fallback: $so" "W 未定位到目标符号，保留 path_loop 方案：$so"
+        print_msg "* Nothing to scrub: $so" "* 无需处理：$so"
         continue
     fi
     mkdir -p "$MODPATH${so%/*}"
     if ! mv -f "$staged" "$MODPATH$so" || [ ! -s "$MODPATH$so" ]; then
-        stagefright_fallback
-        print_msg "W Failed to deploy patched library; keeping path_loop fallback: $so" "W 部署改写库失败，保留 path_loop 方案：$so"
+        rm -f "$MODPATH$so"
+        print_msg "W Failed to deploy patched library; $so stays unmodified." "W 部署改写库失败，$so 保持原样。"
         continue
     fi
     set_perm "$MODPATH$so" 0 0 0644
-    remove_susfs_hide_path "$so"
+    add_library_sum "$MODPATH/library_sums" "$so"
 done
 rm -rf "$stage_dir"
 
-print_msg "* Setting VFS mount mode." "* 设置 VFS 挂载方式。"
-extract_verified "local/bin/yq_${ARCH_SUFFIX}" "$TMPDIR"
-mv "$TMPDIR/local/bin/yq_${ARCH_SUFFIX}" "$TMPDIR/bin/yq"
-set_perm "$TMPDIR/bin/yq" 0 0 0700
-if ! "$TMPDIR/bin/yq" -p toml -o toml -i \
-    ".rules[\"$MODID\"].default_mode = \"vfs\"" \
-    /data/adb/hybrid-mount/config.toml 2>&1; then
-    abort_msg "! Failed to update VFS configuration." "! VFS 配置修改失败。"
+if [ "$VFS_BACKEND" = hybrid ]; then
+    print_msg "* Setting VFS mount mode." "* 设置 VFS 挂载方式。"
+    extract_verified "local/bin/yq_${ARCH_SUFFIX}" "$TMPDIR"
+    mv "$TMPDIR/local/bin/yq_${ARCH_SUFFIX}" "$TMPDIR/bin/yq"
+    set_perm "$TMPDIR/bin/yq" 0 0 0700
+    if ! "$TMPDIR/bin/yq" -p toml -o toml -i \
+        ".rules[\"$MODID\"].default_mode = \"vfs\"" \
+        /data/adb/hybrid-mount/config.toml 2>&1; then
+        abort_msg "! Failed to update VFS configuration." "! VFS 配置修改失败。"
+    fi
 fi
+
+# backup FILE NEW: keeps the original for uninstall.sh together with the
+# checksum of the version that replaces it.  A file that already is our own
+# version keeps its older backup.
+backup() {
+    local BACKUP="$STATE_DIR/backup$1"
+    mkdir -p "${BACKUP%/*}"
+    if [ ! -f "$BACKUP" ] || [ "$(sha256sum < "$1")" != "$(cat "$BACKUP.patched" 2>/dev/null)" ]; then
+        cp "$1" "$BACKUP" || return 1
+    fi
+    sha256sum < "$2" > "$BACKUP.patched"
+}
 
 print_msg "* Fixing build.prop files." "* 修复 build.prop。"
-release=$(getprop ro.build.version.release)
 model=$(getprop ro.product.model)
-brand=$(getprop ro.product.brand)
-name=$(getprop ro.product.name)
-device=$(getprop ro.product.device)
-build_id=$(getprop ro.build.id)
-incremental=$(getprop ro.build.version.incremental)
+device=$(sed -n 's/^ro.lineage.device=//p' "/system/build.prop")
+[ -n "$device" ] || device=$(getprop ro.lineage.device)
+[ -n "$device" ] || device=$(getprop ro.product.device)
+release=$(getprop ro.build.version.release)
 security_patch=$(getprop ro.build.version.security_patch)
-fingerprint="$brand/$name/$device:$release/$build_id/$incremental:user/release-keys"
-description="$device-user $release $build_id $incremental release-keys"
+# Read the files rather than the properties, which an installed version of this
+# module has already rewritten.
+fingerprint=$(
+    for file in "/system/build.prop" "/vendor/build.prop" "/odm/etc/build.prop"; do
+        [ ! -f "$file" ] || sed -n 's/^ro\..*build\.fingerprint=//p' "$file"
+    done | choose_fingerprint "$(generate_fingerprint "$(getprop ro.product.brand)" \
+        "$(getprop ro.product.name)" "$device" "$release" "$(getprop ro.build.id)" \
+        "$(getprop ro.build.version.incremental)")"
+)
+print_msg "* Fingerprint: $fingerprint" "* 指纹：$fingerprint"
 build_props=$(find /product /system /system_ext /vendor /odm -type f -name build.prop 2>/dev/null)
-
-is_rw_mount() {
-    awk -v mp="$1" '
-        $1 == mp {
-            found = 1
-            n = split($4, flags, ",")
-            for (i = 1; i <= n; i++) if (flags[i] == "ro") exit 1
-            exit 0
-        }
-        END { if (!found) exit 2 }
-    ' /proc/mounts
-}
-
-remount_props() {
-    _mode=$1
-    for prop in $build_props; do
-        mp=$(df "$prop" 2>/dev/null | awk 'NR == 2 { print $1 }')
-        if [ -z "$mp" ]; then
-            [ "$_mode" = ro ] && continue
-            return 1
-        fi
-        if [ "$_mode" = rw ]; then
-            /system/bin/mount -o remount,rw "$mp" 2>&1 || return 1
-            is_rw_mount "$mp" || return 1
-        else
-            /system/bin/mount -o remount,ro "$mp" 2>&1 || true
-        fi
-    done
-}
-
-if remount_props rw; then
-    print_msg "* All partitions mounted successfully." "* 全部分区挂载成功。"
-    for prop in $build_props; do
-        sed -i 's/userdebug/user/g' "$prop"
-        sed -E -i "s/^(ro\.product\..*\.model=).*/\1$model/" "$prop"
-        sed -E -i "s#^([^=]*\.build\.fingerprint=).*#\1$fingerprint#" "$prop"
-        sed -i "s/^\(ro\.build\.description=\).*/\1$description/" "$prop"
-        command -v restorecon >/dev/null 2>&1 && restorecon "$prop"
-        reset_time "$prop"
-    done
-    if [ -f /vendor/build.prop ]; then
-        prop=/vendor/build.prop
-        sed -i "s/^\(ro\.vendor\.build\.security_patch=\).*/\1$security_patch/" "$prop"
-        command -v restorecon >/dev/null 2>&1 && restorecon "$prop"
-        reset_time "$prop"
+read_only=
+for prop in $build_props; do
+    normalize_build_prop "$model" "$device" "$fingerprint" "$security_patch" < "$prop" > "$TMPDIR/build.prop"
+    # Nothing to change, or the filter failed: leave the partition alone.
+    if [ ! -s "$TMPDIR/build.prop" ] || cmp -s "$TMPDIR/build.prop" "$prop"; then
+        continue
     fi
-    print_msg "* build.prop fields corrected." "* 已修正 build.prop 字段。"
-    sync
-    remount_props ro
-    print_msg "* The partitions were remounted read-only." "* 分区已重新挂载为只读。"
-    sync
-else
-    print_msg "W Partition mounting failed." "W 分区挂载失败。"
-    print_msg "? Press Volume Up to view supported code, Volume Down to skip." "? 按音量上前往查看代码支持，音量下跳过。"
-    if confirm; then
-        open_url https://github.com/3515615107/avb_erofs_to_ext4
-        abort_msg "! Installation aborted." "! 安装终止。"
+    mp=$(df "$prop" | awk 'NR==2 {print $6}')
+    if ! /system/bin/mount -o remount,rw "$mp" 2>/dev/null; then
+        read_only="$read_only $prop"
+        continue
     fi
-    print_msg "W Skipped." "W 跳过。"
+    if backup "$prop" "$TMPDIR/build.prop" && replace_file "$TMPDIR/build.prop" "$prop"; then
+        restorecon "$prop" 2>/dev/null
+        reset_time "$prop"
+    else
+        read_only="$read_only $prop"
+    fi
+    /system/bin/mount -o remount,ro "$mp"
+done
+if [ -n "$read_only" ]; then
+    # Expected on images built with EROFS or deduplicated ext4.  The files are
+    # readable by root only; what apps see is covered at boot and in process.
+    print_msg "* Not writable, left unchanged:$read_only" "* 不可写，保持不变：$read_only"
+    print_msg "* The properties are corrected at boot instead.  To make the images writable: https://github.com/3515615107/avb_erofs_to_ext4" "* 改为在开机时修正属性。如需使镜像可写，参见 https://github.com/3515615107/avb_erofs_to_ext4"
 fi
 
-if [ -f /data/adb/modules/tricky_store/classes.dex ]; then
+TEE_DEX="/data/adb/modules/tricky_store/classes.dex"
+if [ -f "$TEE_DEX" ]; then
     print_msg "* TEE OSVersion fix." "* TEE OSVersion 修复。"
     extract_verified "local/bin/patch_osversion_${ARCH_SUFFIX}" "$TMPDIR"
     mv "$TMPDIR/local/bin/patch_osversion_${ARCH_SUFFIX}" "$TMPDIR/bin/patch_osversion"
     set_perm "$TMPDIR/bin/patch_osversion" 0 0 0700
-    if "$TMPDIR/bin/patch_osversion" /data/adb/modules/tricky_store/classes.dex --value "${release}0000" --in-place 2>&1; then
-        print_msg "* PASS." "* 通过。"
-    else
-        print_msg "W Patch failed." "W patch 失败。"
+    rm -f "$TMPDIR/classes.dex"
+    if ! "$TMPDIR/bin/patch_osversion" "$TEE_DEX" --value "${release}0000" --output "$TMPDIR/classes.dex" 2>&1; then
+        print_msg "W Not a supported version; left unchanged." "W 不支持的版本，保持不变。"
+    elif [ -f "$TMPDIR/classes.dex" ]; then
+        backup "$TEE_DEX" "$TMPDIR/classes.dex" && replace_file "$TMPDIR/classes.dex" "$TEE_DEX" &&
+            print_msg "* PASS." "* 通过。"
     fi
 fi
 
-if pm disable org.lineageos.jelly >/dev/null; then
-    print_msg "* Disabled the Lineage browser." "* 已禁用 Lineage 浏览器。"
-fi
-
-print_msg "* Updating config.json system package list." "* 更新 config.json 系统应用列表。"
-pkgs_json=$TMPDIR/system_packages.json
-if pm list packages -s | sed 's/^package://' | sort -u |
-    "$JQ" -Rn '[inputs]' > "$pkgs_json" &&
-    "$JQ" -e 'length > 0' "$pkgs_json" >/dev/null &&
-    update_config --slurpfile sp "$pkgs_json" '.system_packages = $sp[0]'; then
-    print_msg "* System package list saved." "* 系统应用列表已保存。"
-else
-    rm -f "$pkgs_json"
-    print_msg "W Failed to update config.json system packages." "W 更新 config.json 系统应用列表失败。"
+if pm list packages -e org.lineageos.jelly | grep -qx "package:org.lineageos.jelly" &&
+    pm disable "org.lineageos.jelly" >/dev/null; then
+    mkdir -p "$STATE_DIR"
+    touch "$STATE_DIR/jelly_disabled" # tells uninstall.sh to enable it again
+    print_msg "* Disabled the Lineage browser." "* 已禁用lineage浏览器。"
 fi
