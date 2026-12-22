@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+// Pure, bounds-checked editing of marshalled Binder replies.
+//
+// Replies delivered by the kernel live in a read-only mapping, so they must
+// never be edited in place.  These helpers take the marshalled bytes, drop the
+// hidden entries, fix the element count and return a new buffer for
+// Parcel.unmarshall().  They return nullopt when there is nothing to hide or
+// when the buffer does not match the expected layout exactly, in which case
+// the caller leaves the reply untouched.
+//
+// This file has no Android dependency; tests/unit covers it on the host.
+namespace parcel_codec {
+
+using NamePredicate = bool (*)(std::string_view);
+using Bytes = std::vector<std::uint8_t>;
+
+// IServiceManager.listServices():  int exception, int count, String16[count].
+std::optional<Bytes> filter_service_list(const Bytes &reply, NamePredicate hide);
+
+// IServiceManager.getServiceDebugInfo():  int exception, int count, then for
+// every element int present, int size, String16 name, int pid.
+std::optional<Bytes> filter_service_debug_info(const Bytes &reply, NamePredicate hide);
+
+// IPackageManager.getSystemAvailableFeatures():  int exception, int present,
+// ParceledListSlice<FeatureInfo>.
+std::optional<Bytes> filter_feature_list(const Bytes &reply, NamePredicate hide);
+
+} // namespace parcel_codec

@@ -20,6 +20,9 @@ namespace {
 // components live below that.  Injection is controlled by config.json
 // (system_packages / exclude_packages) and the fallback protection below.
 constexpr jint kAppUidStart = 10000;
+// Every Android user owns a block of 100000 uids; com.android.phone is 1001 for
+// the owner but 1001001 in a work profile.
+constexpr jint kUidsPerUser = 100000;
 
 // System packages and user exclusions live in config.json in the module root.
 // Prefer the module-directory fd supplied by Zygisk; keep a path fallback for
@@ -47,9 +50,18 @@ std::string jstr_to_str(JNIEnv *env, jstring value) {
     }
 }
 
-std::string package_from_process_name(const std::string &name) {
-    const std::size_t colon = name.find(':');
-    return colon == std::string::npos ? name : name.substr(0, colon);
+// The data directory names the package.  The process name does not: components
+// may run under any android:process value ("com.google.process.gapps" belongs to
+// Play services), so an app could otherwise opt out of the module by naming a
+// process after a system package.
+//
+// Isolated processes and App Zygotes have no data directory.  Nothing else in
+// the arguments is out of the app's control, so the result is empty and the
+// process counts as an ordinary app.
+std::string resolve_package(JNIEnv *env, const zygisk::AppSpecializeArgs *args) {
+    const std::string data_dir = jstr_to_str(env, args->app_data_dir);
+    const std::size_t slash = data_dir.rfind('/');
+    return slash == std::string::npos ? std::string() : data_dir.substr(slash + 1);
 }
 
 // Safety boundary for the boot window before boot-completed.sh has written
@@ -115,7 +127,7 @@ bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
 }
 
 bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
-    if (package.empty()) return true;
+    if (package.empty()) return false;
     if (config.exclude_packages.count(package)) return true;
     if (!config.system_packages.empty()) return config.system_packages.count(package) != 0;
     return is_fallback_system_component(package);
@@ -135,7 +147,7 @@ public:
         g_process_name.fill('\0');
         if (!args) return;
 
-        if (args->uid < kAppUidStart) {
+        if (args->uid % kUidsPerUser < kAppUidStart) {
             if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
         }
@@ -148,7 +160,7 @@ public:
             std::memcpy(g_process_name.data(), process_name.data(), count);
             g_process_name[count] = '\0';
         }
-        const std::string package = package_from_process_name(process_name);
+        const std::string package = resolve_package(env_, args);
         ModuleConfig config;
         read_module_config(api_, config);
         if (should_skip_injection(config, package)) {
@@ -159,8 +171,6 @@ public:
         g_enabled_for_process = true;
         if (api_) api_->setOption(zygisk::Option::FORCE_DENYLIST_UNMOUNT);
         log_attach(api_);
-        set_feature_filtering(true);
-        set_broadcast_filtering(true);
         // The Zygisk API is guaranteed to be live in preAppSpecialize.  Hook
         // the boot-class native methods here, before post-specialization API
         // calls become implementation-defined.

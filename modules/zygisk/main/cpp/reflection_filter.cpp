@@ -123,11 +123,41 @@ jobjectArray filter_field_array(JNIEnv *env, jobjectArray fields) {
     return filtered;
 }
 
+// Throws what ART throws for a field that does not exist.  The runtime's
+// message names the class and its dex location ("No field X in class ...;
+// (declaration of ... appears in ...)"), so let the original implementation
+// fail on a name of the same length and put the requested name back.
+void throw_no_such_field(JNIEnv *env, jobject clazz) {
+    std::string message = kHiddenField;
+    const std::string absent(message.size(), 'Z');
+    if (env->PushLocalFrame(8) < 0) return; // OutOfMemoryError is pending
+    jstring probe = env->NewStringUTF(absent.c_str());
+    if (probe) (void) g_original_get_declared_field(env, clazz, probe);
+    jthrowable failure = env->ExceptionOccurred();
+    env->ExceptionClear();
+    if (failure) {
+        jclass throwable = env->GetObjectClass(failure);
+        const jmethodID get_message =
+            env->GetMethodID(throwable, "getMessage", "()Ljava/lang/String;");
+        auto text = get_message
+                        ? static_cast<jstring>(env->CallObjectMethod(failure, get_message))
+                        : nullptr;
+        clear_jni_exception(env);
+        std::string original = jstring_to_ascii(env, text);
+        const std::size_t position = original.find(absent);
+        if (position != std::string::npos) {
+            message = original.replace(position, absent.size(), kHiddenField);
+        }
+    }
+    jclass exception = env->FindClass("java/lang/NoSuchFieldException");
+    if (exception) env->ThrowNew(exception, message.c_str());
+    env->PopLocalFrame(nullptr);
+}
+
 jobject hook_get_declared_field(JNIEnv *env, jobject clazz, jstring name) {
     if (!g_original_get_declared_field) return nullptr;
     if (is_asset_manager_class(env, clazz) && jstring_equals(env, name, kHiddenField)) {
-        jclass exception = env->FindClass("java/lang/NoSuchFieldException");
-        if (exception) env->ThrowNew(exception, kHiddenField);
+        throw_no_such_field(env, clazz);
         return nullptr;
     }
     return g_original_get_declared_field(env, clazz, name);
