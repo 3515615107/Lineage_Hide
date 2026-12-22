@@ -1033,7 +1033,7 @@
 
       <div class="card">
         <h2>安装结果与实现</h2>
-        <p class="hint">安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和命令劫持结果。</p>
+        <p class="hint">安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和系统侧过滤结果。</p>
         <div id="overview-status" class="status-list">
           <div class="empty-state">正在检查安装结果...</div>
         </div>
@@ -1059,7 +1059,7 @@
     <section id="panel-config" class="tab-panel" hidden>
       <div class="card">
         <h2>排除的三方应用</h2>
-        <p class="hint">排除注册钩子的应用，重启应用生效。</p>
+        <p class="hint">排除后，应用将看到未过滤的内容；重启手机后完全生效。</p>
         <div class="count" id="exclude-count"></div>
         <div id="exclude-list" class="app-list exclude-scroll"></div>
       </div>
@@ -1100,6 +1100,18 @@
         <p class="hint">开机脚本会直接对这些路径注册 sus_path_loop。</p>
         <div class="count" id="hide-count"></div>
         <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>SUSFS 放行应用</h2>
+          <button id="susfs-visible-apply-btn" class="icon-action-btn primary" title="保存立即注册" aria-label="保存立即注册">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+          </button>
+        </div>
+        <p class="hint">这些应用可以看到所有模块隐藏的文件，包括 root 痕迹。ROM 自带应用与当前桌面会自动放行。</p>
+        <div class="count" id="visible-count"></div>
+        <textarea id="susfs_visible_packages" spellcheck="false" placeholder="每行一个包名"></textarea>
       </div>
     </section>
 
@@ -1208,13 +1220,15 @@
   const EDITABLE_KEYS = [
     'susfs_find_roots',
     'susfs_find_patterns',
-    'susfs_hide_paths'
+    'susfs_hide_paths',
+    'susfs_visible_packages'
   ];
   const COUNT_IDS = {
     exclude_packages: 'exclude-count',
     susfs_find_roots: 'roots-count',
     susfs_find_patterns: 'patterns-count',
-    susfs_hide_paths: 'hide-count'
+    susfs_hide_paths: 'hide-count',
+    susfs_visible_packages: 'visible-count'
   };
   const MONET_VARS = {
     '--md-primary': 'primary',
@@ -1307,14 +1321,14 @@
     '系统信息': 'System information',
     '正在读取系统信息...': 'Reading system information...',
     '安装结果与实现': 'Installation results & implementation',
-    '安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和命令劫持结果。': 'Installer/runtime status, kernel configs, TEE, system properties, stagefright and command hijacking results.',
+    '安装脚本与运行时实现的状态，以及内核配置、TEE、系统属性、stagefright 和系统侧过滤结果。': 'Installer/runtime status, kernel configs, TEE, system properties, stagefright and the filter in system_server.',
     '正在检查安装结果...': 'Checking installation results...',
     '模块自身 Zygisk 库对已注入三方应用进程启用的 5 个进程内 Hook 通道，常开且等长改写。': "Five in-process hook channels enabled by the module's Zygisk library for injected third-party apps; always on and length-preserving.",
     '正在读取隐藏通道...': 'Loading hidden channels...',
     'SUSFS 信息': 'SUSFS information',
     '正在读取 SUSFS 信息...': 'Reading SUSFS information...',
     '排除的三方应用': 'Excluded third-party apps',
-    '排除注册钩子的应用，重启应用生效。': 'Exclude apps from hook registration; restart the app to apply.',
+    '排除后，应用将看到未过滤的内容；重启手机后完全生效。': 'Excluded apps see everything unfiltered; a reboot applies this completely.',
     'Build.HARDWARE 伪装': 'Build.HARDWARE spoof',
     '配置后，被注入的三方应用读取 Build.HARDWARE 时返回该值；留空表示保持原值，重启应用生效。': 'When set, injected third-party apps read this value for Build.HARDWARE; leave empty to keep the original value. Restart the app to apply.',
     '例如 qcom': 'e.g. qcom',
@@ -1325,6 +1339,9 @@
     '每行一个根目录': 'One root directory per line',
     '每行一个通配符，例如 *lineage*': 'One wildcard per line, e.g. *lineage*',
     'SUSFS 隐藏路径': 'SUSFS hidden paths',
+    'SUSFS 放行应用': 'Apps exempt from SUSFS hiding',
+    '这些应用可以看到所有模块隐藏的文件，包括 root 痕迹。ROM 自带应用与当前桌面会自动放行。': 'These apps see the files that all modules hide, root traces included. The ROM\'s own apps and the current launcher are exempt automatically.',
+    '每行一个包名': 'One package name per line',
     '开机脚本会直接对这些路径注册 sus_path_loop。': 'The boot script registers these paths directly with sus_path_loop.',
     '每行一个路径': 'One path per line',
     '打开日志页后开始复查...': 'Open the Logs tab to start checking...',
@@ -1423,7 +1440,8 @@
       build_hardware: '',
       susfs_find_roots: [],
       susfs_find_patterns: [],
-      susfs_hide_paths: []
+      susfs_hide_paths: [],
+      susfs_visible_packages: []
     },
     loaded: false,
     installedLoaded: false,
@@ -2146,6 +2164,7 @@
     next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
     next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
     next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
+    next.susfs_visible_packages = uniqueLines($('susfs_visible_packages').value);
     return next;
   }
 
@@ -2210,7 +2229,7 @@
       immediateSaveTimer = 0;
     }
     state.susfsBusy = true;
-    const buttons = ['susfs-apply-btn', 'susfs-hide-apply-btn']
+    const buttons = ['susfs-apply-btn', 'susfs-hide-apply-btn', 'susfs-visible-apply-btn']
       .map((id) => $(id))
       .filter(Boolean);
     for (const button of buttons) {
@@ -2221,7 +2240,7 @@
       await enqueueSaveConfig();
       const res = await ksuExec(
         '/system/bin/sh ' + shellQuote(MODDIR + '/boot-completed.sh') + ' --susfs-only',
-        30000
+        60000
       );
       if (res.errno !== 0) {
         throw new Error(res.stderr || res.stdout || T('重新注册 SUSFS 隐藏失败', 'Failed to re-register SUSFS hiding'));
@@ -2427,25 +2446,33 @@ if [ -x "$JQ" ] && [ -f "$C" ]; then
   kv cfg.susfs_find_patterns "$("$JQ" -r '(.susfs_find_patterns // []) | length' "$C" 2>/dev/null)"
   kv cfg.susfs_hide_paths "$("$JQ" -r '(.susfs_hide_paths // []) | length' "$C" 2>/dev/null)"
 fi
-if zcat /proc/config.gz 2>/dev/null | grep -qx 'CONFIG_KSU_SUSFS_LINEAGE_HIDE=y'; then kv kcfg.lineage 1; elif [ -r /proc/config.gz ]; then kv kcfg.lineage 0; else kv kcfg.lineage na; fi
-if zcat /proc/config.gz 2>/dev/null | grep -qx 'CONFIG_KSU_SELINUX_HIDE_EXPAND=y'; then kv kcfg.selinux 1; elif [ -r /proc/config.gz ]; then kv kcfg.selinux 0; else kv kcfg.selinux na; fi
+# Many builds leave the KernelSU options out of /proc/config.gz.
+config=$(zcat /proc/config.gz 2>/dev/null | grep '^CONFIG_KSU')
+option() { if [ -z "$config" ]; then echo na; elif echo "$config" | grep -qx "$1=y"; then echo 1; else echo 0; fi; }
+kv kcfg.lineage "$(option CONFIG_KSU_SUSFS_LINEAGE_HIDE)"
+kv kcfg.selinux "$(option CONFIG_KSU_SELINUX_HIDE_EXPAND)"
 if [ -f "$M/zygisk/arm64-v8a.so" ]; then kv zygisk.arm64 "$(stat -c %s "$M/zygisk/arm64-v8a.so" 2>/dev/null)"; else kv zygisk.arm64 0; fi
 if [ -f "$M/zygisk/armeabi-v7a.so" ]; then kv zygisk.armv7 "$(stat -c %s "$M/zygisk/armeabi-v7a.so" 2>/dev/null)"; else kv zygisk.armv7 0; fi
 kv zygisk.next_version "$(sed -n 's/^version=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
 kv zygisk.next_desc "$(sed -n 's/^description=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
-loaded=$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)
-[ -n "$loaded" ] || loaded=0
-kv zygisk.loaded_entries "$loaded"
-if [ -f "$M/system/bin/pm" ]; then kv wrap.pm "$(stat -c %a "$M/system/bin/pm" 2>/dev/null)"; else kv wrap.pm missing; fi
-if [ -f "$M/system/bin/service" ]; then kv wrap.service "$(stat -c %a "$M/system/bin/service" 2>/dev/null)"; else kv wrap.service missing; fi
-if [ -f "$M/system/bin/service.orig" ]; then kv wrap.service_orig "$(stat -c %a "$M/system/bin/service.orig" 2>/dev/null)"; else kv wrap.service_orig missing; fi
+kv zygisk.name "$(sed -n 's/^name=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
+if [ -f /data/adb/zygisksu/modules_info ]; then kv zygisk.loaded_entries "$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)"; else kv zygisk.loaded_entries na; fi
 if [ -f /data/adb/modules/tricky_store/classes.dex ]; then kv tee.dex 1; else kv tee.dex 0; fi
 if [ -f /data/adb/modules/tricky_store/classes.dex.orig ]; then kv tee.orig 1; else kv tee.orig 0; fi
 if [ -f /data/adb/modules/tricky_store/classes.dex ] && [ -f /data/adb/modules/tricky_store/classes.dex.orig ] && ! cmp -s /data/adb/modules/tricky_store/classes.dex /data/adb/modules/tricky_store/classes.dex.orig; then kv tee.diff 1; else kv tee.diff 0; fi
 if [ -f /data/adb/ksu/bin/ksu_susfs ]; then kv susfs.binary 1; else kv susfs.binary 0; fi
 if [ -e /sys/module/susfs_guard_lkm ]; then kv susfs.lkm 1; else kv susfs.lkm 0; fi
+backend=
+if [ -f "$M/common.sh" ]; then . "$M/common.sh"; backend=$(vfs_backend); fi
+kv vfs.backend "$backend"
+[ "$backend" != nomount ] || kv vfs.nomount_version "$("$NOMOUNT" version 2>/dev/null | head -n 1)"
+kv filter.state "$(head -n 1 "$M/system_filter" 2>/dev/null)"
+kv filter.boot "$(cat /proc/sys/kernel/random/boot_id)"
 printf '<<<VFS_BEGIN>>>\n'
-/data/adb/metamodule/hybrid-mount vfs-doctor 2>/dev/null
+case "$backend" in
+  hybrid) "$HYBRID_MOUNT" vfs-doctor 2>/dev/null ;;
+  nomount) "$NOMOUNT" rule list --json 2>/dev/null ;;
+esac
 printf '\n<<<VFS_END>>>\n'
 printf '<<<TOML_BEGIN>>>\n'
 cat /data/adb/hybrid-mount/config.toml 2>/dev/null
@@ -2458,13 +2485,12 @@ printf '\n---\n'
 /data/adb/ksu/bin/ksu_susfs show enabled_features 2>/dev/null
 printf '\n<<<SUSFS_END>>>\n'
 printf '<<<BP_BEGIN>>>\n'
-for f in /system/build.prop /product/etc/build.prop /vendor/build.prop /system_ext/build.prop /odm/build.prop; do
-  [ -f "$f" ] || continue
+find /product /system /system_ext /vendor /odm -type f -name build.prop 2>/dev/null | while IFS= read -r f; do
   printf 'file\t%s\n' "$f"
   n=$(grep -c 'userdebug' "$f" 2>/dev/null || true)
   [ -n "$n" ] || n=0
   printf 'userdebug\t%s\t%s\n' "$f" "$n"
-  grep -E '^(ro\.product\..*\.model|ro\.build\.fingerprint|ro\.build\.description|ro\.product\.product\.device|ro\.lineage\.device|ro\.vendor\.build\.security_patch)=' "$f" 2>/dev/null | while IFS= read -r line; do
+  grep -E '^(ro\.product\..*\.model|ro\.(.*\.)?build\.fingerprint|ro\.build\.description|ro\.product\.product\.device|ro\.lineage\.device|ro\.vendor\.build\.security_patch)=' "$f" 2>/dev/null | while IFS= read -r line; do
     printf 'propline\t%s\t%s\n' "$f" "$line"
   done
 done
@@ -2473,13 +2499,11 @@ printf '<<<SF_BEGIN>>>\n'
 for so in /apex/com.android.media/lib64/libstagefright.so /apex/com.android.media/lib/libstagefright.so /system/lib64/libstagefright.so /system/lib/libstagefright.so; do
   [ -e "$so" ] || continue
   mod="$M$so"
-  state=unpatched
+  state=clean
   if [ -f "$mod" ]; then
     if grep -aq '_ZN7android15ANetworkSession10threadLoopEv' "$mod" 2>/dev/null; then state=symbol_present; else state=patched; fi
-  else
-    if [ -x "$JQ" ] && "$JQ" -e --arg p "$so" '(.susfs_hide_paths // []) | index($p) != null' "$C" >/dev/null 2>&1; then
-      state=fallback
-    fi
+  elif grep -aq '_ZN7android15ANetworkSession10threadLoopEv' "$so" 2>/dev/null; then
+    state=unpatched
   fi
   printf 'lib\t%s\t%s\n' "$so" "$state"
 done
@@ -2514,9 +2538,12 @@ printf '<<<SF_END>>>\n'
       incremental: kv['sys.incremental'] || '',
       securityPatch: kv['sys.security_patch'] || ''
     };
-    const expectedFingerprint = sys.brand + '/' + sys.name + '/' + sys.device + ':' +
-      sys.release + '/' + sys.id + '/' + sys.incremental + ':user/release-keys';
-    const expectedDescription = sys.device + '-user ' + sys.release + ' ' + sys.id + ' ' + sys.incremental + ' release-keys';
+    // brand/name/device:release/id/incremental:type/tags
+    const expectedFingerprint = kv['sys.fingerprint'] || '';
+    const parts = expectedFingerprint.match(/^[^/]*\/([^/]*)\/[^:]*:([^/]*)\/([^/]*)\/([^:]*):([^/]*)\/(.*)$/);
+    const expectedDescription = parts
+      ? parts[1] + '-' + parts[5] + ' ' + parts[2] + ' ' + parts[3] + ' ' + parts[4] + ' ' + parts[6]
+      : '';
     const checks = [];
     const badUserdebug = Object.entries(bp.userdebug).filter(([, count]) => count > 0);
     checks.push({
@@ -2527,17 +2554,18 @@ printf '<<<SF_END>>>\n'
         : T('仍含 userdebug：', 'Still contains userdebug: ') + joinLocalized(badUserdebug.map(([file]) => file))
     });
     const modelLines = bp.props.filter((item) => /^ro\.product\..*\.model$/.test(item.key));
-    const badModels = modelLines.filter((item) => item.value !== sys.model);
+    // Stock images report "mainline" for the system partition.
+    const badModels = modelLines.filter((item) => item.value !== sys.model && item.value !== 'mainline');
     checks.push({
       name: T('机型修正', 'Device model fix'),
       ok: modelLines.length > 0 && badModels.length === 0,
       text: modelLines.length === 0
         ? T('未找到机型属性', 'No device model property found')
         : (badModels.length === 0
-          ? T('机型字段均为 ' + sys.model, 'Model fields all match ' + sys.model)
+          ? T('机型字段与 ' + sys.model + ' 一致', 'Model fields match ' + sys.model)
           : T('与当前机型不一致：', 'Mismatch with current model: ') + joinLocalized(badModels.map((item) => item.file)))
     });
-    const fingerprints = bp.props.filter((item) => item.key === 'ro.build.fingerprint');
+    const fingerprints = bp.props.filter((item) => /\.build\.fingerprint$/.test(item.key));
     const badFingerprints = fingerprints.filter((item) => item.value !== expectedFingerprint);
     checks.push({
       name: T('指纹修正', 'Fingerprint fix'),
@@ -2553,8 +2581,8 @@ printf '<<<SF_END>>>\n'
       const productProps = bp.props.filter((item) => item.file === productFile);
       const deviceProp = productProps.find((item) => item.key === 'ro.product.product.device');
       const descProp = productProps.find((item) => item.key === 'ro.build.description');
-      const ok = !!deviceProp && deviceProp.value === sys.device &&
-        !!descProp && descProp.value === expectedDescription;
+      const ok = (!deviceProp || deviceProp.value === sys.device) &&
+        (!descProp || descProp.value === expectedDescription);
       checks.push({
         name: T('product 描述与设备', 'product description & device'),
         ok,
@@ -2583,7 +2611,8 @@ printf '<<<SF_END>>>\n'
     const failed = checks.filter((item) => !item.ok);
     const allOk = bp.files.size > 0 && failed.length === 0;
     return {
-      status: allOk ? 'pass' : 'fail',
+      // The boot script corrects the properties even if the files are read-only.
+      status: allOk ? 'pass' : (bp.files.size === 0 ? 'fail' : 'warn'),
       detail: bp.files.size === 0
         ? T('未找到 build.prop 文件', 'No build.prop files found')
         : (allOk
@@ -2591,9 +2620,10 @@ printf '<<<SF_END>>>\n'
             '已检查 ' + bp.files.size + ' 个文件，字段均符合安装脚本结果',
             'Checked ' + bp.files.size + ' files; fields match installer results'
           )
-          : T('未通过：', 'Failed: ') + joinLocalized(failed.map((item) => item.name))),
+          : T('文件未修正（属性在开机时修正）：', 'Not corrected in the files (the properties are, at boot): ') +
+            joinLocalized(failed.map((item) => item.name))),
       items: checks.map((item) => ({
-        status: item.ok ? 'pass' : 'fail',
+        status: item.ok ? 'pass' : 'warn',
         text: item.name + T('：', ': ') + item.text
       }))
     };
@@ -2625,52 +2655,70 @@ printf '<<<SF_END>>>\n'
     try {
       vfs = JSON.parse(sections.VFS || '');
     } catch (_) {}
-    const vfsOk = !!(vfs && vfs.responds === true && vfs.probe_error == null && vfs.list_error == null);
-    const toml = sections.TOML || '';
-    const ruleBlock = toml.match(/\[rules\.lineage_hide\][\s\S]*?(?=\n\[|$)/);
-    let vfsMode = '';
-    if (ruleBlock) {
-      const modeMatch = ruleBlock[0].match(/default_mode\s*=\s*"([^"]+)"/);
-      if (modeMatch) vfsMode = modeMatch[1];
-    }
-    const rules = vfs && Array.isArray(vfs.rules) ? vfs.rules : [];
-    const moduleRules = rules.filter((rule) => String(rule.real_path || '').startsWith(MODDIR + '/'));
+    const backend = kv['vfs.backend'] || '';
+    const rules = (backend === 'nomount' ? (Array.isArray(vfs) ? vfs : []) : ((vfs && vfs.rules) || []))
+      .map((rule) => ({
+        virtual: rule.virtual_path || rule.virtual || '',
+        real: rule.real_path || rule.real || ''
+      }));
+    const moduleRules = rules.filter((rule) => rule.real.startsWith(MODDIR + '/'));
     const hasRule = (virtualPath, realPath) => rules.some((rule) =>
-      rule.virtual_path === virtualPath && (!realPath || rule.real_path === realPath));
+      rule.virtual === virtualPath && rule.real === realPath);
 
     const statusRows = [];
-    const vfsStatus = vfsOk && vfsMode === 'vfs' ? 'pass' : (vfsOk ? 'warn' : 'fail');
-    const vfsProvider = vfs && vfs.provider === 'hm' ? 'Hybrid Mount' : ((vfs && vfs.provider) || 'Hybrid Mount');
-    const vfsDetail = vfsOk
-      ? T(
-        vfsProvider + ' ' + (vfs.version || '') +
-          (vfs.presence === 'built_in' ? '（内核内置）' : '') +
-          ' · 挂载模式 ' + (vfsMode || '未知') + ' · ' + moduleRules.length + ' 条模块规则',
-        vfsProvider + ' ' + (vfs.version || '') +
-          (vfs.presence === 'built_in' ? ' (built-in)' : '') +
-          ' · mount mode ' + (vfsMode || 'unknown') + ' · ' + moduleRules.length + ' module rules'
-      ).replace(/\s+/g, ' ').trim()
-      : T('hybrid-mount vfs-doctor 检查失败或不可用', 'hybrid-mount vfs-doctor check failed or unavailable');
-    statusRows.push({
-      title: T('VFS 实现（Hybrid Mount）', 'VFS implementation (Hybrid Mount)'),
-      status: vfsStatus,
-      detail: vfsDetail
-    });
+    let vfsTitle = T('VFS 实现', 'VFS implementation');
+    let vfsStatus = 'fail';
+    let vfsDetail = T('未找到 Hybrid Mount 或 NoMount', 'Neither Hybrid Mount nor NoMount found');
+    if (backend === 'nomount') {
+      vfsTitle += T('（NoMount）', ' (NoMount)');
+      vfsStatus = Array.isArray(vfs) ? 'pass' : 'fail';
+      vfsDetail = Array.isArray(vfs)
+        ? T(
+          '驱动版本 ' + (kv['vfs.nomount_version'] || '—') + ' · ' + moduleRules.length + ' 条模块规则',
+          'Driver version ' + (kv['vfs.nomount_version'] || '—') + ' · ' + moduleRules.length + ' module rules'
+        )
+        : T('无法读取 NoMount 规则', 'Unable to read the NoMount rules');
+    } else if (backend === 'hybrid') {
+      vfsTitle += T('（Hybrid Mount）', ' (Hybrid Mount)');
+      const vfsOk = !!(vfs && vfs.responds === true && vfs.probe_error == null && vfs.list_error == null);
+      const ruleBlock = (sections.TOML || '').match(/\[rules\.lineage_hide\][\s\S]*?(?=\n\[|$)/);
+      const modeMatch = ruleBlock && ruleBlock[0].match(/default_mode\s*=\s*"([^"]+)"/);
+      const vfsMode = modeMatch ? modeMatch[1] : '';
+      vfsStatus = vfsOk && vfsMode === 'vfs' ? 'pass' : (vfsOk ? 'warn' : 'fail');
+      const vfsProvider = !vfsOk || vfs.provider === 'hm' ? 'Hybrid Mount' : (vfs.provider || 'Hybrid Mount');
+      vfsDetail = vfsOk
+        ? T(
+          vfsProvider + ' ' + (vfs.version || '') +
+            (vfs.presence === 'built_in' ? '（内核内置）' : '') +
+            ' · 挂载模式 ' + (vfsMode || '未知') + ' · ' + moduleRules.length + ' 条模块规则',
+          vfsProvider + ' ' + (vfs.version || '') +
+            (vfs.presence === 'built_in' ? ' (built-in)' : '') +
+            ' · mount mode ' + (vfsMode || 'unknown') + ' · ' + moduleRules.length + ' module rules'
+        ).replace(/\s+/g, ' ').trim()
+        : T('hybrid-mount vfs-doctor 检查失败或不可用', 'hybrid-mount vfs-doctor check failed or unavailable');
+    }
+    statusRows.push({ title: vfsTitle, status: vfsStatus, detail: vfsDetail });
 
     const nextVersion = kv['zygisk.next_version'] || '';
     const libArm64 = Number(kv['zygisk.arm64'] || 0) > 0;
     const libArm = Number(kv['zygisk.armv7'] || 0) > 0;
-    const zgLoaded = Number(kv['zygisk.loaded_entries'] || 0);
-    const zygiskStatus = !nextVersion ? 'fail' : ((libArm64 && libArm && zgLoaded > 0) ? 'pass' : 'warn');
+    // Only Zygisk Next keeps a record of the modules it has loaded.
+    const zgRecords = kv['zygisk.loaded_entries'] !== 'na';
+    const zgLoaded = zgRecords ? Number(kv['zygisk.loaded_entries'] || 0) : 0;
+    const zygiskName = kv['zygisk.name'] || 'Zygisk';
+    const zygiskStatus = !nextVersion ? 'fail'
+      : ((libArm64 && libArm && (!zgRecords || zgLoaded > 0)) ? 'pass' : 'warn');
     const zygiskDetail = nextVersion
-      ? ('Zygisk Next ' + nextVersion + ' · ' +
-        (zgLoaded > 0
-          ? T('lineage_hide 已加载', 'lineage_hide loaded')
-          : T('未检测到模块加载记录', 'No module load record found')) +
+      ? (zygiskName + ' ' + nextVersion + ' · ' +
+        (!zgRecords
+          ? T('不提供模块加载记录', 'keeps no module load records')
+          : zgLoaded > 0
+            ? T('lineage_hide 已加载', 'lineage_hide loaded')
+            : T('未检测到模块加载记录', 'No module load record found')) +
         ' · arm64 ' + (libArm64 ? '✓' : '✗') + ' / armv7 ' + (libArm ? '✓' : '✗'))
-      : T('未检测到 Zygisk Next 模块', 'Zygisk Next module not found');
+      : T('未检测到 Zygisk 实现', 'No Zygisk implementation found');
     statusRows.push({
-      title: T('Zygisk 实现（Zygisk Next）', 'Zygisk implementation (Zygisk Next)'),
+      title: T('Zygisk 实现', 'Zygisk implementation'),
       status: zygiskStatus,
       detail: zygiskDetail,
       items: [
@@ -2684,10 +2732,10 @@ printf '<<<SF_END>>>\n'
           text: T('armeabi-v7a 模块库：', 'armeabi-v7a module library: ') +
             (libArm ? T(kv['zygisk.armv7'] + ' 字节', kv['zygisk.armv7'] + ' bytes') : T('缺失', 'missing'))
         },
-        {
+        ...(zgRecords ? [{
           status: zgLoaded > 0 ? 'pass' : 'warn',
-          text: T('Zygisk Next 加载记录：', 'Zygisk Next load records: ') + zgLoaded + T(' 条', ' entries')
-        }
+          text: T('加载记录：', 'Load records: ') + zgLoaded + T(' 条', ' entries')
+        }] : [])
       ]
     });
 
@@ -2698,7 +2746,7 @@ printf '<<<SF_END>>>\n'
         ? (title + '=y' + T('（' + hintZh + '）', ' (' + hintEn + ')'))
         : stateValue === '0'
           ? T(title + ' 未启用', title + ' disabled')
-          : T('无法读取 /proc/config.gz', 'Unable to read /proc/config.gz');
+          : T('/proc/config.gz 未提供 KernelSU 选项', '/proc/config.gz does not list the KernelSU options');
       return { title: T('内核配置 · ' + title, 'Kernel config · ' + title), status, detail };
     };
     statusRows.push(kernelRow(
@@ -2759,14 +2807,14 @@ printf '<<<SF_END>>>\n'
       if (parts[0] === 'lib' && parts[1]) sfLibs.push({ path: parts[1], state: parts[2] || 'unpatched' });
     }
     const sfItems = sfLibs.map((lib) => {
-      let status = 'fail';
-      let text = lib.path + T('：未修补', ': unpatched');
+      let status = 'warn';
+      let text = lib.path + T('：未改写，ROM 符号可见', ': not rewritten, the ROM symbol is visible');
       if (lib.state === 'patched') {
         status = 'pass';
         text = lib.path + T('：符号已改写', ': symbol rewritten');
-      } else if (lib.state === 'fallback') {
-        status = 'warn';
-        text = lib.path + T('：path_loop 回退', ': path_loop fallback');
+      } else if (lib.state === 'clean') {
+        status = 'pass';
+        text = lib.path + T('：不含 ROM 符号', ': contains no ROM symbol');
       } else if (lib.state === 'symbol_present') {
         status = 'fail';
         text = lib.path + T('：模块副本仍包含目标符号', ': module copy still contains the target symbol');
@@ -2774,19 +2822,16 @@ printf '<<<SF_END>>>\n'
       return { status, text };
     });
     const sfPatched = sfItems.filter((item) => item.status === 'pass').length;
-    const sfFallback = sfItems.filter((item) => item.status === 'warn').length;
-    const sfFail = sfItems.filter((item) => item.status === 'fail').length;
+    const sfVisible = sfItems.length - sfPatched;
     let sfStatus = 'skip';
     let sfDetail = T('未找到 libstagefright.so', 'libstagefright.so not found');
     if (sfLibs.length) {
-      sfStatus = sfFail > 0 ? 'fail' : (sfFallback > 0 ? 'warn' : 'pass');
+      sfStatus = sfItems.some((item) => item.status === 'fail') ? 'fail' : (sfVisible > 0 ? 'warn' : 'pass');
       sfDetail = T(
-        '已改写 ' + sfPatched + '/' + sfLibs.length + ' 个库' +
-          (sfFallback > 0 ? ' · path_loop 回退 ' + sfFallback + ' 个' : '') +
-          (sfFail > 0 ? ' · 未修补 ' + sfFail + ' 个' : ''),
-        'Patched ' + sfPatched + '/' + sfLibs.length + ' libraries' +
-          (sfFallback > 0 ? ' · path_loop fallback ' + sfFallback : '') +
-          (sfFail > 0 ? ' · unpatched ' + sfFail : '')
+        sfPatched + '/' + sfLibs.length + ' 个库不含 ROM 符号' +
+          (sfVisible > 0 ? '；系统更新后请重新安装模块' : ''),
+        sfPatched + '/' + sfLibs.length + ' libraries free of the ROM symbol' +
+          (sfVisible > 0 ? '; reinstall the module after a system update' : '')
       );
     }
     statusRows.push({
@@ -2796,45 +2841,26 @@ printf '<<<SF_END>>>\n'
       items: sfItems
     });
 
-    const modeExecutable = (mode) => mode !== 'missing' && mode !== '' &&
-      (parseInt(String(mode), 8) & 0o111) !== 0;
-    const pmMode = kv['wrap.pm'] || 'missing';
-    const serviceMode = kv['wrap.service'] || 'missing';
-    const origMode = kv['wrap.service_orig'] || 'missing';
-    const pmRuleOk = hasRule('/system/bin/pm', MODDIR + '/system/bin/pm');
-    const serviceRuleOk = hasRule('/system/bin/service', MODDIR + '/system/bin/service');
-    const wrapFilesOk = modeExecutable(pmMode) && modeExecutable(serviceMode) && modeExecutable(origMode);
-    const hijackStatus = wrapFilesOk && pmRuleOk && serviceRuleOk ? 'pass' : (wrapFilesOk ? 'warn' : 'fail');
-    const hijackDetail = wrapFilesOk
-      ? T(
-        'pm ' + (pmRuleOk ? 'VFS 已劫持' : '规则缺失') + ' · service ' +
-          (serviceRuleOk ? 'VFS 已劫持' : '规则缺失') +
-          (modeExecutable(origMode) ? ' · service.orig 已备份' : ''),
-        'pm ' + (pmRuleOk ? 'VFS hijacked' : 'rule missing') + ' · service ' +
-          (serviceRuleOk ? 'VFS hijacked' : 'rule missing') +
-          (modeExecutable(origMode) ? ' · service.orig backed up' : '')
-      )
-      : T('pm/service wrapper 或 service.orig 缺失', 'pm/service wrapper or service.orig missing');
+    // The record may be that of an earlier boot.
+    const [filterState, filterFailures, filterBoot] = (kv['filter.state'] || '').split(' ');
+    const filterCurrent = Boolean(filterBoot) && filterBoot === kv['filter.boot'];
+    const filterDetails = {
+      on: T('system_server 在回复应用之前过滤，对 native 代码同样有效',
+        'system_server filters what it tells apps, native code included'),
+      starting: T('已启用，解锁并使用三分钟后确认', 'Active; confirmed after three minutes of use'),
+      off: Number(filterFailures) > 1
+        ? T('system_server 两次未能稳定运行，已停用；重新安装模块后重试。各应用自行过滤',
+          'Off after system_server failed twice; reinstall the module to try again. Apps filter for themselves')
+        : T('system_server 上次未能稳定运行，本次停用，下次启动时重试。各应用自行过滤',
+          'Off for now, because the last start of system_server was not confirmed. The next one tries again. Apps filter for themselves'),
+      unsupported: T('不支持此 Android 版本；各应用自行过滤',
+        'Not supported on this version of Android; apps filter for themselves')
+    };
     statusRows.push({
-      title: 'hijack command',
-      status: hijackStatus,
-      detail: hijackDetail,
-      items: [
-        {
-          status: modeExecutable(pmMode) ? 'pass' : 'fail',
-          text: T('wrapper pm：', 'wrapper pm: ') + pmMode
-        },
-        {
-          status: modeExecutable(serviceMode) ? 'pass' : 'fail',
-          text: T('wrapper service：', 'wrapper service: ') + serviceMode
-        },
-        {
-          status: modeExecutable(origMode) ? 'pass' : 'fail',
-          text: T('原始备份 service.orig：', 'service.orig backup: ') + origMode
-        },
-        { status: pmRuleOk ? 'pass' : 'warn', text: T('/system/bin/pm → 模块 wrapper', '/system/bin/pm → module wrapper') },
-        { status: serviceRuleOk ? 'pass' : 'warn', text: T('/system/bin/service → 模块 wrapper', '/system/bin/service → module wrapper') }
-      ]
+      title: T('系统侧过滤', 'Filter in system_server'),
+      status: filterCurrent && (filterState === 'on' || filterState === 'starting') ? 'pass' : 'warn',
+      detail: (filterCurrent && filterDetails[filterState]) ||
+        T('本次开机未启动；需要启用 Zygisk，并在安装后重启', 'Not started in this boot; it needs Zygisk and a reboot after the installation')
     });
 
     const susfsBlocks = splitSections((sections.SUSFS || '').split('\n'));
@@ -2959,21 +2985,22 @@ else
   kv patterns_count 0
   kv hide_count 0
 fi
-prop() { printf 'prop\t%s\t%s\t%s\n' "$1" "$2" "$(getprop "$1")"; }
+# The third argument tells what else is fine: "unset", or "any" value at all.
+prop() { printf 'prop\t%s\t%s\t%s\t%s\n' "$1" "$2" "$(getprop "$1")" "$3"; }
 prop ro.boot.verifiedbootstate green
-prop ro.debuggable 0
-prop ro.force.debuggable 0
-prop ro.secure 1
-prop ro.adb.secure 1
-prop ro.build.type user
-prop ro.build.tags release-keys
+prop ro.debuggable 0 unset
+prop ro.force.debuggable 0 unset
+prop ro.secure 1 unset
+prop ro.adb.secure 1 unset
+prop ro.build.type user unset
+prop ro.build.tags release-keys unset
 prop init.svc.adb_root ""
 prop ro.boot.flash.locked 1
-prop ro.config.ringtone unknown
+prop ro.config.ringtone unknown unset
 prop ro.boot.vbmeta.device_state locked
-prop ro.boot.vbmeta.avb_version 1.4
-prop ro.boot.vbmeta.hash_alg sha256
-prop ro.boot.vbmeta.size 4096
+prop ro.boot.vbmeta.avb_version 1.4 any
+prop ro.boot.vbmeta.hash_alg sha256 any
+prop ro.boot.vbmeta.size 4096 any
 printf 'bootmode\t%s\n' "$(getprop ro.bootmode)"
 lcount=$(getprop | grep -ci lineage 2>/dev/null)
 [ -n "$lcount" ] || lcount=0
@@ -3018,9 +3045,7 @@ for p in zygote zygote64; do
   libz=$((libz + n))
 done
 kv zygote_libzygisk "$libz"
-loaded=$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)
-[ -n "$loaded" ] || loaded=0
-kv zygisk_loaded "$loaded"
+if [ -f /data/adb/zygisksu/modules_info ]; then kv zygisk_loaded "$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)"; else kv zygisk_loaded na; fi
 `;
 
   function renderBootChecks(output) {
@@ -3033,7 +3058,7 @@ kv zygisk_loaded "$loaded"
       const line = raw.replace(/\r$/, '');
       const parts = line.split('\t');
       if (parts[0] === 'prop') {
-        props.push({ name: parts[1] || '', expected: parts[2] || '', actual: parts[3] || '' });
+        props.push({ name: parts[1] || '', expected: parts[2] || '', actual: parts[3] || '', also: parts[4] || '' });
       } else if (parts[0] === 'bootmode') {
         bootmode = parts[1] || '';
       } else if (parts[0] === 'lineage_props') {
@@ -3069,7 +3094,8 @@ kv zygisk_loaded "$loaded"
 
     const emptyLabel = T('(空)', '(empty)');
     const propItems = props.map((item) => {
-      const ok = (item.actual || '') === (item.expected || '');
+      const ok = item.actual === item.expected ||
+        (item.also === 'unset' && item.actual === '') || (item.also === 'any' && item.actual !== '');
       const displayActual = item.actual === '' ? emptyLabel : item.actual;
       return {
         status: ok ? 'pass' : 'fail',
@@ -3160,14 +3186,16 @@ kv zygisk_loaded "$loaded"
 
     const zlibs = Number(kv.zygisk_libs || 0);
     const zlibz = Number(kv.zygote_libzygisk || 0);
-    const zloaded = Number(kv.zygisk_loaded || 0);
+    const zloaded = kv.zygisk_loaded === 'na'
+      ? ''
+      : T(' · 加载记录 ' + Number(kv.zygisk_loaded || 0) + ' 条', ' · ' + Number(kv.zygisk_loaded || 0) + ' load records');
     let zygiskStatus = 'fail';
     let zygiskDetail = T('模块 zygisk 库缺失', 'Module zygisk libraries are missing');
     if (zlibs > 0) {
       zygiskStatus = zlibz > 0 ? 'pass' : 'warn';
       zygiskDetail = T(
-        '模块库 ' + zlibs + ' 个 · Zygote libzygisk ' + zlibz + ' 个 · 加载记录 ' + zloaded + ' 条',
-        zlibs + ' module libraries · ' + zlibz + ' Zygote libzygisk entries · ' + zloaded + ' load records'
+        '模块库 ' + zlibs + ' 个 · Zygote libzygisk ' + zlibz + ' 个' + zloaded,
+        zlibs + ' module libraries · ' + zlibz + ' Zygote libzygisk entries' + zloaded
       );
     }
     rows.push({ title: T('Zygisk 库隐藏映射', 'Zygisk library hidden mappings'), status: zygiskStatus, detail: zygiskDetail });
@@ -3246,6 +3274,7 @@ kv zygisk_loaded "$loaded"
     });
     $('susfs-apply-btn').addEventListener('click', applySusfsConfig);
     $('susfs-hide-apply-btn').addEventListener('click', applySusfsConfig);
+    $('susfs-visible-apply-btn').addEventListener('click', applySusfsConfig);
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') autoSaveOnLeave();
