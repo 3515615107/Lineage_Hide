@@ -34,6 +34,7 @@
 - The installer no longer waits forever for a volume key. Removing the module restores the files it changed.
 - Files are hidden before the unlock instead of some seconds after it. Apps that were opened right after a start could still see them.
 - Files that another module covers with a bind mount, for example `hide_vendor_sepolicy` of SUSFS for KernelSU, no longer show the ROM. Zygisk removes such mounts from apps.
+- The library no longer leaves executable memory without a file in apps, which detectors report as an injection.
 
 ### 中文
 
@@ -62,6 +63,7 @@
 - 安装器不再无限等待音量键；卸载模块时恢复被修改的文件。
 - 文件现在于解锁之前隐藏，而不是解锁数秒之后；此前开机后立即打开的应用仍能看到它们。
 - 被其他模块以 bind mount 覆盖的文件（例如 SUSFS for KernelSU 的 `hide_vendor_sepolicy`）不再暴露 ROM；Zygisk 会对应用移除这类挂载。
+- 模块库不再在应用中留下没有对应文件的可执行内存，检测器会将其报告为注入。
 
 ## 4.0
 

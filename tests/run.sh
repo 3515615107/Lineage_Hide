@@ -13,7 +13,7 @@ build() {
   local name="$1"
   shift
   "$CXX" -std=c++20 -g -O1 -Wall -Wextra -Werror \
-    -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -fsanitize="${SANITIZERS:-address,undefined}" -fno-sanitize-recover=all \
     -I"$CPP_DIR" "$ROOT_DIR/tests/unit/${name}_test.cpp" "${@/#/$CPP_DIR/}" -o "$WORK_DIR/${name}_test"
 }
 
@@ -33,6 +33,9 @@ build shell_filter shell_filter.cpp rom_packages.cpp feature_filter.cpp service_
 pids+=($!)
 build cert_scrub cert_scrub.cpp &
 pids+=($!)
+# It reads the whole code segment, red zones between constants included.
+SANITIZERS=undefined build code_mapping code_mapping.cpp &
+pids+=($!)
 build rom_packages rom_packages.cpp environment.cpp feature_filter.cpp service_filter.cpp &
 pids+=($!)
 build fd_alias fd_alias.cpp
@@ -40,7 +43,8 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 "$WORK_DIR/parcel_codec_test"
 "$WORK_DIR/config_test"
 "$WORK_DIR/cert_scrub_test"
-mkdir "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages" "$WORK_DIR/start_guard"
+mkdir "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages" "$WORK_DIR/start_guard" "$WORK_DIR/code_mapping"
+"$WORK_DIR/code_mapping_test" "$WORK_DIR/code_mapping"
 "$WORK_DIR/start_guard_test" "$WORK_DIR/start_guard"
 "$WORK_DIR/shell_filter_test" "$WORK_DIR/rom_packages"
 "$WORK_DIR/fd_alias_test" "$WORK_DIR/fd_alias"

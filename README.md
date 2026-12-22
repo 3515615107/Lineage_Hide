@@ -195,7 +195,9 @@ for it:
   redirected to `/proc/susfs_path` and `/proc/susfs_map`;
 - it also hides the module's own `zygisk/arm64-v8a.so`,
   `zygisk/armeabi-v7a.so` and the Zygisk library from application
-  `/proc/self/maps`;
+  `/proc/self/maps`.  Some Zygisk implementations copy the library to anonymous
+  memory; it then maps its code from the hidden file, so that no executable
+  memory without a file is left;
 - `/proc/<pid>/fd/*` readlink targets inherited from zygote are replaced by the
   Zygisk part, see "Inherited descriptors" below.  The kernel patch from
   `scripts/kernel_patch/add_sus_lineage_hide.sh` additionally covers `maps` and
@@ -692,6 +694,7 @@ modules/                     Magisk/KernelSU module source
       package_filter.{h,cpp} packages, components and certificates in replies
       rom_packages.{h,cpp}   the lists of hidden packages and paths
       cert_scrub.{h,cpp}     certificates that name the ROM
+      code_mapping.{h,cpp}   maps the code of the library from its hidden file
       environment.{h,cpp}    environment variables
       property_restore.{h,cpp} real property values for the ROM's own apps
       server_filter.{h,cpp}  the same filter in system_server

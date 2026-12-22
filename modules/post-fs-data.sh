@@ -33,3 +33,13 @@ if [ -s "$MODDIR/fd_aliases" ]; then
 fi
 remove_copies "$MODDIR/fd_aliases" "$CLEAN_COPIES"
 cat /proc/sys/kernel/random/boot_id > "$MODDIR/boot_id"
+
+# Zygisk loads the library into anonymous memory, which detectors look for.  In
+# this boot it may map its code from the file instead; see
+# zygisk/main/cpp/code_mapping.h.
+rm -f "$MODDIR/hidden_library"
+if [ ! -e /sys/module/susfs_guard_lkm ] &&
+    ksu_susfs add_sus_map "$MODDIR/zygisk/arm64-v8a.so" >/dev/null 2>&1 &&
+    ksu_susfs add_sus_map "$MODDIR/zygisk/armeabi-v7a.so" >/dev/null 2>&1; then
+    cp "$MODDIR/boot_id" "$MODDIR/hidden_library"
+fi

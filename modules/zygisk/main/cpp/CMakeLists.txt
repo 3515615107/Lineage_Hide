@@ -16,6 +16,7 @@ add_library(lineage_hide SHARED
     fd_alias.cpp
     build_fields.cpp
     cert_scrub.cpp
+    code_mapping.cpp
     environment.cpp
     package_filter.cpp
     property_restore.cpp

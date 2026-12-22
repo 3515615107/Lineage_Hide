@@ -1,6 +1,7 @@
 #include "binder_hook.h"
 #include "build_fields.h"
 #include "build_hook.h"
+#include "code_mapping.h"
 #include "config.h"
 #include "environment.h"
 #include "fd_alias.h"
@@ -47,6 +48,13 @@ constexpr const char *kVisibleUidListName = "visible_uids";
 constexpr const char *kDexName = "classes.dex";
 // Of the running system, written by post-fs-data.sh.
 constexpr const char *kBootIdName = "boot_id";
+// Holds the ID of a boot in which the kernel hides these files from maps.
+constexpr const char *kHiddenLibraryName = "hidden_library";
+#if defined(__LP64__)
+constexpr const char *kLibraryName = "zygisk/arm64-v8a.so";
+#else
+constexpr const char *kLibraryName = "zygisk/armeabi-v7a.so";
+#endif
 constexpr const char *kFallbackModuleDir = "/data/adb/modules/lineage_hide";
 
 std::array<char, 256> g_process_name{};
@@ -158,6 +166,11 @@ bool system_filter_is_active(zygisk::Api *api) {
            start_guard::is_active(start_guard::parse(state.front()), boot.front());
 }
 
+bool library_is_hidden(zygisk::Api *api) {
+    const std::vector<std::string> hidden = read_list(open_module_file(api, kHiddenLibraryName));
+    return !hidden.empty() && hidden == read_list(open_module_file(api, kBootIdName));
+}
+
 bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
     if (package.empty()) return false;
     if (config.exclude_packages.count(package)) return true;
@@ -252,6 +265,11 @@ public:
             install_class_hooks(env_, api_);
         } catch (...) {
             log_error("class hook setup failed; ROM classes stay visible");
+        }
+        try {
+            if (library_is_hidden(api_)) map_code_from_file(open_module_file(api_, kLibraryName));
+        } catch (...) {
+            // Out of memory; the code stays where it is.
         }
         scrub_environment();
         try {

@@ -171,6 +171,8 @@ root 相关异常，这些截图作为测试记录保留，并不表示所有检
   - 把文件映射与 idmap 注册为 `add_sus_map`，使其从应用 `/proc/self/maps` 中消失；
   - 用 `resetprop` 删除或清洗含 `lineage` 的系统属性；
   - 隐藏模块自身的 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 与 Zygisk 库；
+    部分 Zygisk 实现会把库复制到匿名内存，此时库会改为从已隐藏的文件映射自身代码，
+    不留下没有对应文件的可执行内存；
   - SUSFS 以内核模块（LKM）方式提供（`/sys/module/susfs_guard_lkm`）时，
     `add_sus_path*` 与 `add_sus_map` 改为写入 `/proc/susfs_path` 与
     `/proc/susfs_map`；
