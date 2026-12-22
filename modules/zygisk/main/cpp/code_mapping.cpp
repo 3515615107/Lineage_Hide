@@ -7,13 +7,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-// Defined by the linker.
-extern "C" __attribute__((visibility("hidden"))) const ElfW(Ehdr) __ehdr_start;
+// Defined by the linker.  An array without a size, because more than the header
+// is read from here.
+extern "C" __attribute__((visibility("hidden"))) const ElfW(Ehdr) __ehdr_start[];
 
 namespace {
 bool replace_segment(const ElfW(Phdr) &segment, int fd, std::size_t file_size) {
     const std::uintptr_t page = static_cast<std::uintptr_t>(getpagesize());
-    const std::uintptr_t start = reinterpret_cast<std::uintptr_t>(&__ehdr_start) + segment.p_vaddr;
+    const std::uintptr_t start = reinterpret_cast<std::uintptr_t>(__ehdr_start) + segment.p_vaddr;
     const std::uintptr_t skipped = start % page;
     if (segment.p_offset % page != skipped || segment.p_filesz != segment.p_memsz ||
         segment.p_offset + segment.p_filesz > file_size) {
@@ -41,8 +42,8 @@ bool map_code_from_file(int fd) {
     struct stat info {};
     if (fstat(fd, &info) == 0) {
         const auto *headers = reinterpret_cast<const ElfW(Phdr) *>(
-            reinterpret_cast<const char *>(&__ehdr_start) + __ehdr_start.e_phoff);
-        for (int i = 0; i < __ehdr_start.e_phnum; ++i) {
+            reinterpret_cast<const char *>(__ehdr_start) + __ehdr_start->e_phoff);
+        for (int i = 0; i < __ehdr_start->e_phnum; ++i) {
             if (headers[i].p_type != PT_LOAD || !(headers[i].p_flags & PF_X)) continue;
             replaced = replace_segment(headers[i], fd, static_cast<std::size_t>(info.st_size));
             if (!replaced) break;
