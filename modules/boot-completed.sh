@@ -7,9 +7,20 @@ resetprop -w sys.user.0.ce_available "false"
 # --- Package lists ----------------------------------------------------------
 
 # Refreshed on every boot, because an OTA can add system apps.
-write_rom_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
+update_lists() {
+    write_rom_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
+}
 
-. "$MODDIR/properties.sh"
+# Tools with their own list of ROMs remove properties after the unlock, too, and some
+# damage the names of others.  They find nothing to do if this module is first, so it
+# uses the lists of the last boot, unless the build is another one.
+if [ -f "$MODDIR/framework_names" ]; then
+    . "$MODDIR/properties.sh"
+    update_lists
+else
+    update_lists
+    . "$MODDIR/properties.sh"
+fi
 
 # --- Services ---------------------------------------------------------------
 

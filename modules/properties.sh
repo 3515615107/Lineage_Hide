@@ -25,6 +25,23 @@ props_matching() {
     getprop | awk -F '[][]' -v pattern="$1" 'tolower($2) ~ pattern { print $2 }'
 }
 
+# --- The ROM's own ---------------------------------------------------------
+
+removed=$({
+    getprop | rom_traces | sed -n 's/^name\t//p'
+    rom_constants
+} | sort -u)
+for prop in $removed; do resetprop -d "$prop"; done
+# A deleted entry leaves a gap that no stock device has.  Rebuilding an area
+# moves its entries, and processes keep pointers to them, so only an area without
+# other entries is rebuilt.  Tools without this option print their usage and
+# change nothing.
+for prop in $removed; do
+    getprop -Z | grep -qF "]: [$(getprop -Z "$prop")]" || resetprop -Z -c "$prop" >/dev/null 2>&1
+done
+
+# --- Values of a stock build -----------------------------------------------
+
 # These exist on OPLUS builds only; anywhere else they would stand out.
 case "$(getprop ro.product.manufacturer | tr '[:upper:]' '[:lower:]')" in
     oneplus|oppo|realme)
@@ -111,19 +128,6 @@ done
 getprop | rom_traces | sed -n 's/^value\t//p' | while IFS= read -r prop; do
     set_prop "$prop" "$(getprop "$prop" | without_rom_names)"
 done
-removed=$({
-    getprop | rom_traces | sed -n 's/^name\t//p'
-    rom_constants
-} | sort -u)
-for prop in $removed; do resetprop -d "$prop"; done
-# A deleted entry leaves a gap that no stock device has.  Rebuilding an area
-# moves its entries, and processes keep pointers to them, so only an area without
-# other entries is rebuilt.  Tools without this option print their usage and
-# change nothing.
-for prop in $removed; do
-    getprop -Z | grep -qF "]: [$(getprop -Z "$prop")]" || resetprop -Z -c "$prop" >/dev/null 2>&1
-done
-
 # --- What the properties leave behind --------------------------------------
 
 # keep_times FILE COMMAND...: runs a command that changes FILE.
@@ -139,12 +143,21 @@ keep_times() {
     printf '%s\t%s\n' "$FILE" "$TIME" >> "$MODDIR/.edited"
 }
 
+# any_exists < names of properties.  If another tool has changed a part of a name in the
+# area itself, the property is still listed, but nothing can find or delete it.
+any_exists() {
+    local NAME
+    while IFS= read -r NAME; do ! resetprop "$NAME" >/dev/null 2>&1 || return 0; done
+    return 1
+}
+
 # clean_index DIR: the index maps names to SELinux types.
 clean_index() {
     local LABEL TYPE
     # A type has to disappear as a whole, before its name changes.
     while read -r TYPE _; do
-        getprop -Z | grep -q ":$TYPE:" || drop_property_type "$1" "$TYPE" ||
+        getprop -Z | sed -n "s/^\[\(.*\)\]: \[u:object_r:$TYPE:.*/\1/p" | any_exists ||
+            drop_property_type "$1" "$TYPE" ||
             log "the property type $TYPE stays visible"
     done < "$ROM_TYPE_LIST"
     rom_labels "$1/property_info" | while IFS= read -r LABEL; do
@@ -167,10 +180,14 @@ clean_area() {
 
 : > "$MODDIR/.edited"
 shared_labels > "$MODDIR/.shared_labels"
-if [ -s "$MODDIR/.shared_labels" ] && ! getprop | rom_traces | grep -q '^name'; then
-    getprop | awk -F '[][]' '/^\[/ { print $2 }' | tr . '\n' | sort -u >> "$MODDIR/.shared_labels"
+getprop | rom_traces | sed -n 's/^name\t//p' > "$MODDIR/.unreachable"
+if [ -s "$MODDIR/.shared_labels" ] && ! any_exists < "$MODDIR/.unreachable"; then
+    getprop | awk -F '[][]' -v list="$MODDIR/.unreachable" '
+        BEGIN { while ((getline line < list) > 0) unreachable[line] = 1 }
+        !($2 in unreachable)' > "$MODDIR/.live"
+    awk -F '[][]' '/^\[/ { print $2 }' "$MODDIR/.live" | tr . '\n' | sort -u >> "$MODDIR/.shared_labels"
     # An area holds the values, too.
-    getprop | property_words | tr -s . '\n' | sort -u > "$MODDIR/.live_labels"
+    property_words < "$MODDIR/.live" | tr -s . '\n' | sort -u > "$MODDIR/.live_labels"
     cat "$ROM_NAME_LIST" "$ROM_WORD_LIST" "$ROM_PRODUCT_LIST" 2>/dev/null | tr . '\n' |
         sort -u | grep -vxF -f "$MODDIR/.live_labels" > "$MODDIR/.rom_labels"
     # Android 15 and later keep a second set for apps that need other values.
@@ -183,4 +200,5 @@ if [ -s "$MODDIR/.shared_labels" ] && ! getprop | rom_traces | grep -q '^name'; 
         done
     done
 fi
-rm -f "$MODDIR/.shared_labels" "$MODDIR/.live_labels" "$MODDIR/.rom_labels" "$MODDIR/.labels"
+rm -f "$MODDIR/.unreachable" "$MODDIR/.live" "$MODDIR/.shared_labels" "$MODDIR/.live_labels" \
+    "$MODDIR/.rom_labels" "$MODDIR/.labels"
