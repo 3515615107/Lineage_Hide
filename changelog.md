@@ -42,7 +42,7 @@
 - The browser `org.lineageos.jelly` is no longer disabled; an update from 4.0 or earlier enables it again.
 - If no app survives its start with the module, the module switches itself off for the next start.
   It takes several apps that have really crashed; short-lived processes during a busy start do not count.
-- The filter in `system_server` also runs in the first boot after the installation if another module replaces parts of the framework.
+- The filter in `system_server` also runs in the first boot after the installation. The installer took a variable of KernelSU's own installer, `SYSTEM_ROOT`, for a folder and read no file of the ROM. ROMs without a known name were not recognized until that boot, either.
 - Properties of the ROM are removed before other tools can damage them. What such a tool has left behind no longer keeps the ROM's name in the property index.
 - What belongs to the ROM is found out on the device, by its certificate, its packages and its services, instead of by fixed lists for LineageOS on one phone. `rom_names` in `config.json` can add names.
 - Android's own code in an app still finds the ROM's classes, services, providers and resources; only the app does not. On a ROM whose framework uses them, apps could not start.
@@ -96,7 +96,7 @@
 - 安装器会搜索 ROM 文件，使其从首次开机起即被隐藏；OTA 之后在新的搜索完成前沿用上次的列表。
 - 不再禁用浏览器 `org.lineageos.jelly`；从 4.0 及更早版本更新时会重新启用。
 - 如果没有任何应用能在模块启用时存活，模块会从下次启动起自动停用。只有多个应用确实崩溃时才会触发；繁忙启动期间短暂存在的进程不计入。
-- 即使其他模块替换了 framework 的部分文件，`system_server` 中的过滤也会在安装后的首次启动时生效。
+- `system_server` 中的过滤在安装后的首次启动时即可生效。此前安装器把 KernelSU 安装脚本自身的变量 `SYSTEM_ROOT` 误当作目录，未能读取任何 ROM 文件；名称未知的 ROM 也要到该次启动时才会被识别。
 - ROM 属性会在其他工具破坏它们之前被删除；此类工具留下的残余不再使属性索引保留 ROM 名称。
 - 哪些内容属于 ROM 现在由设备自身的证书、软件包与服务得出，不再使用针对某一部手机上 LineageOS 的固定清单；可通过 `config.json` 的 `rom_names` 补充名称。
 - 应用进程中 Android 自身的代码仍能找到 ROM 的类、服务、提供者与资源，只有应用自身找不到；此前在框架依赖这些内容的 ROM 上，应用可能无法启动。

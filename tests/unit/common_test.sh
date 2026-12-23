@@ -7,6 +7,14 @@ WORK_DIR=$2
 RESOURCE_CACHE="$WORK_DIR/cache"
 STATE_DIR="$WORK_DIR/state"
 ROM_NAME_LIST="$WORK_DIR/rom_names"
+# customize.sh runs inside the installer of the root manager, which has variables of
+# its own.  They mean something else there.
+INSTALLER_NAMES='SYSTEM_ROOT|SYSTEM_AS_ROOT|SLOT|NVBASE|POSTFSDATAD|SERVICED|OUTFD|LEGACYSAR|RECOVERYMODE|ABI|ABI32'
+if grep -nE "(^|[^A-Za-z_])($INSTALLER_NAMES)([^A-Za-z0-9_]|\$)" "$ROOT_DIR"/modules/*.sh |
+    grep -vE '^[^:]*:[0-9]+: *#' >&2; then
+    echo "failed: a script uses a variable of the installer" >&2
+    exit 1
+fi
 . "$ROOT_DIR/modules/common.sh"
 printf '%s\n' adb_root adbroot crdroid lineage omnirom pixelexperience protonaosp > "$ROM_NAME_LIST"
 printf 'custom_version_prop\tcharger_config_prop\n' > "$WORK_DIR/rom_types"
@@ -36,9 +44,9 @@ expect "ROM fingerprints are rejected" "$MADE_UP" \
     "$(printf '%s\n' "x/lineage_x/x:16/A/1:user/release-keys" \
         "x/x/x:16/A/1:userdebug/release-keys" "x/x/x:16/A/1:user/test-keys" \
         "x/x/x:16/A/1/2:user/release-keys" "x" | choose_fingerprint "$MADE_UP")"
-SYSTEM_ROOT="$WORK_DIR/unheard"
-mkdir -p "$SYSTEM_ROOT/system"
-echo ro.build.flavor=unheard_x-userdebug > "$SYSTEM_ROOT/system/build.prop"
+TEST_ROOT="$WORK_DIR/unheard"
+mkdir -p "$TEST_ROOT/system"
+echo ro.build.flavor=unheard_x-userdebug > "$TEST_ROOT/system/build.prop"
 getprop() { [ "$1" != ro.product.device ] || echo x; }
 expect "a product of an unknown ROM is rejected" "$MADE_UP" \
     "$(echo x/unheard_x/x:16/A/1:user/release-keys | choose_fingerprint "$MADE_UP")"
@@ -48,7 +56,7 @@ STOCK=y/other_x/x:12/A/1:user/release-keys
 expect "nor is one that the ROM does not have" "$STOCK" "$(echo "$STOCK" | choose_fingerprint "$MADE_UP")"
 STOCK=google/tegu/tegu:16/BP4A.260205.001/14624666:user/release-keys
 unset -f getprop
-SYSTEM_ROOT=
+TEST_ROOT=
 expect "an unknown ROM's prefix is dropped" x/tegu/tegu:16/A/1:user/release-keys \
     "$(generate_fingerprint x unheard_tegu tegu 16 A 1)"
 expect "product prefix" "lineage_" "$(product_prefix lineage_tegu-userdebug tegu)"
@@ -163,11 +171,11 @@ expect "a failed write leaves no trace" "new source target" \
     "$(cat "$WORK_DIR/source") $(cd "$WORK_DIR" && echo so* ta*)"
 
 # --- names of copies
-SYSTEM_ROOT="$WORK_DIR/names"
-mkdir -p "$SYSTEM_ROOT/product/overlay" "$SYSTEM_ROOT/vendor/overlay"
+TEST_ROOT="$WORK_DIR/names"
+mkdir -p "$TEST_ROOT/product/overlay" "$TEST_ROOT/vendor/overlay"
 for FILE in product/overlay/PixelConfigOverlay2019 vendor/overlay/LineageSdkOverlay product/overlay/GmsOverlay \
     product/overlay/Dialer__lineage_x__auto_generated_rro_product; do
-    touch "$SYSTEM_ROOT/$FILE.apk"
+    touch "$TEST_ROOT/$FILE.apk"
 done
 for COUNT in 1 2 3 4 5; do
     NAME=$(new_copy_path)
@@ -178,12 +186,12 @@ for COUNT in 1 2 3 4 5; do
     esac
 done
 expect "names are unique and recorded" 5 "$(sort -u "$COPIES" | wc -l | tr -d ' ')"
-rm -r "$SYSTEM_ROOT"
+rm -r "$TEST_ROOT"
 case "$(new_copy_path)" in
     "$RESOURCE_CACHE/product@overlay@FrameworkOverlay"[0-9]*.apk@idmap) ;;
     *) expect "no overlay to imitate" "" "$(new_copy_path)" ;;
 esac
-SYSTEM_ROOT=
+TEST_ROOT=
 rm "$COPIES"
 
 # --- aliases
@@ -252,27 +260,27 @@ expect "held files of the ROM" "/product/overlay/ApertureOverlay.apk
     /system/framework/framework-res.apk /product/app/Etar2/x.apk | rom_files "$WORK_DIR/paths")"
 
 # --- ROM files
-SYSTEM_ROOT="$WORK_DIR/root"
-mkdir -p "$SYSTEM_ROOT/system/etc/permissions" "$SYSTEM_ROOT/product/app/LineageParts" "$SYSTEM_ROOT/vendor/etc"
-echo '<a name="org.lineageos.x"/>' > "$SYSTEM_ROOT/system/etc/permissions/org.lineageos.x.xml"
-echo '<a name="org.lineageos.x"/>' > "$SYSTEM_ROOT/system/etc/permissions/other.xml"
-echo '<!-- Copyright The LineageOS Project --><a/>' > "$SYSTEM_ROOT/system/etc/permissions/stock.xml"
-echo '<a/>' > "$SYSTEM_ROOT/system/etc/permissions/clean.xml"
-echo 'ro.x=lineage' > "$SYSTEM_ROOT/system/etc/build.prop"
-echo apk > "$SYSTEM_ROOT/product/app/LineageParts/LineageParts.apk"
-printf 'a\000lineage\000b' > "$SYSTEM_ROOT/vendor/etc/policy"
+TEST_ROOT="$WORK_DIR/root"
+mkdir -p "$TEST_ROOT/system/etc/permissions" "$TEST_ROOT/product/app/LineageParts" "$TEST_ROOT/vendor/etc"
+echo '<a name="org.lineageos.x"/>' > "$TEST_ROOT/system/etc/permissions/org.lineageos.x.xml"
+echo '<a name="org.lineageos.x"/>' > "$TEST_ROOT/system/etc/permissions/other.xml"
+echo '<!-- Copyright The LineageOS Project --><a/>' > "$TEST_ROOT/system/etc/permissions/stock.xml"
+echo '<a/>' > "$TEST_ROOT/system/etc/permissions/clean.xml"
+echo 'ro.x=lineage' > "$TEST_ROOT/system/etc/build.prop"
+echo apk > "$TEST_ROOT/product/app/LineageParts/LineageParts.apk"
+printf 'a\000lineage\000b' > "$TEST_ROOT/vendor/etc/policy"
 expect "files named after the ROM, topmost only" "/product/app/LineageParts
-/system/etc/permissions/org.lineageos.x.xml" "$(rom_named_paths | sed "s#^$SYSTEM_ROOT##" | sort)"
-mkdir -p "$SYSTEM_ROOT/system/bin" "$SYSTEM_ROOT/system/framework/oat/arm64"
-echo ro.lineage.version > "$SYSTEM_ROOT/system/bin/linker64"
-echo org.lineageos.platform.jar > "$SYSTEM_ROOT/system/framework/oat/arm64/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
-echo org.lineageos.platform.jar > "$SYSTEM_ROOT/system/framework/oat/arm64/org.apache.http.legacy.odex"
-mkdir -p "$SYSTEM_ROOT/system_ext/framework/oat/arm64"
-echo org.lineageos.platform.jar > "$SYSTEM_ROOT/system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex"
-echo 'LineageOS licence' | gzip > "$SYSTEM_ROOT/vendor/etc/NOTICE.xml.gz"
-echo 'other licence' | gzip > "$SYSTEM_ROOT/system/etc/NOTICE.xml.gz"
+/system/etc/permissions/org.lineageos.x.xml" "$(rom_named_paths | sed "s#^$TEST_ROOT##" | sort)"
+mkdir -p "$TEST_ROOT/system/bin" "$TEST_ROOT/system/framework/oat/arm64"
+echo ro.lineage.version > "$TEST_ROOT/system/bin/linker64"
+echo org.lineageos.platform.jar > "$TEST_ROOT/system/framework/oat/arm64/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
+echo org.lineageos.platform.jar > "$TEST_ROOT/system/framework/oat/arm64/org.apache.http.legacy.odex"
+mkdir -p "$TEST_ROOT/system_ext/framework/oat/arm64"
+echo org.lineageos.platform.jar > "$TEST_ROOT/system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex"
+echo 'LineageOS licence' | gzip > "$TEST_ROOT/vendor/etc/NOTICE.xml.gz"
+echo 'other licence' | gzip > "$TEST_ROOT/system/etc/NOTICE.xml.gz"
 echo /apex/com.android.runtime/bin/linker64 > "$WORK_DIR/in_use"
-ln -s linker64 "$SYSTEM_ROOT/system/bin/linker_asan64"
+ln -s linker64 "$TEST_ROOT/system/bin/linker_asan64"
 expect "files that mention it, without those that every app has in memory" "/system/etc/permissions/org.lineageos.x.xml
 /system/etc/permissions/other.xml
 /system/etc/permissions/stock.xml
@@ -280,7 +288,7 @@ expect "files that mention it, without those that every app has in memory" "/sys
 /system/framework/oat/arm64/org.apache.http.legacy.odex
 /system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex
 /vendor/etc/NOTICE.xml.gz
-/vendor/etc/policy" "$(rom_shared_files "$WORK_DIR/in_use" | sed "s#^$SYSTEM_ROOT##")"
+/vendor/etc/policy" "$(rom_shared_files "$WORK_DIR/in_use" | sed "s#^$TEST_ROOT##")"
 # Indented like the texts of licenses.
 seq 1 3000 | awk '{ printf "%s LineageOS %d /system/app/%d%d/x.apk\n", substr("                       ", 1, $1 * $1 % 23), $1, $1, $1 }' > "$WORK_DIR/NOTICE"
 gzip -1 < "$WORK_DIR/NOTICE" > "$WORK_DIR/plain.gz"
@@ -298,14 +306,14 @@ expect "the name in the archive stays" "4e100145" "$(strings_of() { xxd -p "$1" 
     strings_of "$WORK_DIR/named.copy" | grep -o 4e10014500 | head -c 8)"
 neutralize_gzip "$WORK_DIR/NOTICE" "$WORK_DIR/none.copy" && expect "not compressed" 1 0
 BUILD=$(build_id)
-echo one > "$SYSTEM_ROOT/system/framework/framework.jar"
+echo one > "$TEST_ROOT/system/framework/framework.jar"
 expect "a module replaces the framework" "$BUILD" "$(build_id)"
 mkdir -p "$WORK_DIR/other/system"
 echo ro.build.date.utc=1 > "$WORK_DIR/other/system/build.prop"
-[ "$(SYSTEM_ROOT="$WORK_DIR/other" build_id)" != "$BUILD" ] || expect "another build" different same
-is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/other.xml" || expect "ROM configuration" yes no
-is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/stock.xml" && expect "copyright notice only" no yes
-is_rom_only_file "$SYSTEM_ROOT/vendor/etc/policy" && expect "binary file" no yes
+[ "$(TEST_ROOT="$WORK_DIR/other" build_id)" != "$BUILD" ] || expect "another build" different same
+is_rom_only_file "$TEST_ROOT/system/etc/permissions/other.xml" || expect "ROM configuration" yes no
+is_rom_only_file "$TEST_ROOT/system/etc/permissions/stock.xml" && expect "copyright notice only" no yes
+is_rom_only_file "$TEST_ROOT/vendor/etc/policy" && expect "binary file" no yes
 ETC="$WORK_DIR/etc"
 mkdir -p "$ETC/vintf"
 is_rom_only() { if is_rom_only_file "$ETC/$1"; then echo hidden; else echo copied; fi; }
@@ -323,16 +331,16 @@ cp "$ETC/a.xml" "$ETC/vintf/lineage.xml"
 expect "interfaces" copied "$(is_rom_only vintf/lineage.xml)"
 
 label_of() { echo label; }
-printf '%s\n' "$SYSTEM_ROOT/vendor/etc/policy" "$SYSTEM_ROOT/system/etc/permissions/stock.xml" \
-    "$SYSTEM_ROOT/gone" | refresh_copies "$WORK_DIR/copies"
+printf '%s\n' "$TEST_ROOT/vendor/etc/policy" "$TEST_ROOT/system/etc/permissions/stock.xml" \
+    "$TEST_ROOT/gone" | refresh_copies "$WORK_DIR/copies"
 expect "copies" "2" "$(wc -l < "$WORK_DIR/copies" | tr -d ' ')"
-copy_of() { copy_path "$WORK_DIR/copies" "$SYSTEM_ROOT/$1"; }
+copy_of() { copy_path "$WORK_DIR/copies" "$TEST_ROOT/$1"; }
 expect "a path stays if an app needs it or something in it" "/system/app/B" \
     "$(echo /product/overlay/A/A.apk > "$WORK_DIR/needed"; echo /product/B.apk >> "$WORK_DIR/needed"
         printf '%s\n' /product/overlay/A /product/B.apk /system/app/B | without_needed "$WORK_DIR/needed")"
 echo 'liblineage_camera.so 64' > "$WORK_DIR/libraries.txt"
 names_rom_library "$WORK_DIR/libraries.txt" || expect "a list of libraries" yes no
-names_rom_library "$SYSTEM_ROOT/vendor/etc/policy" && expect "no list of libraries" no yes
+names_rom_library "$TEST_ROOT/vendor/etc/policy" && expect "no list of libraries" no yes
 echo evolution > "$ROM_WORD_LIST"
 echo 'dlopen libevolution_camera.so' > "$WORK_DIR/word_libraries.txt"
 names_rom_library "$WORK_DIR/word_libraries.txt" || expect "a library with a word" yes no
@@ -343,7 +351,7 @@ echo "$WORK_DIR/libraries.txt" | refresh_copies "$WORK_DIR/library_map"
 expect "names of libraries stay" "" "$(cat "$WORK_DIR/library_map")"
 COPY=$(copy_of vendor/etc/policy)
 expect "binary copy keeps its layout" "$(printf 'a\000android\000b' | od -c)" "$(od -c < "$COPY")"
-expect "copyright copy keeps its size" "$(wc -c < "$SYSTEM_ROOT/system/etc/permissions/stock.xml")" \
+expect "copyright copy keeps its size" "$(wc -c < "$TEST_ROOT/system/etc/permissions/stock.xml")" \
     "$(wc -c < "$(copy_of system/etc/permissions/stock.xml)")"
 remove_copies
 expect "copies are removed" "product@overlay@Stock.apk@idmap" "$(ls "$RESOURCE_CACHE")"
@@ -412,45 +420,45 @@ neutralize_otacerts "$WORK_DIR/source" "$WORK_DIR/none.zip" && expect "not an ar
 neutralize_otacerts "$WORK_DIR/neutral.zip" "$WORK_DIR/none.zip" && expect "nothing to do" 1 0
 
 # --- patched libraries
-mkdir -p "$WORK_DIR/mod/apex/media/lib64" "$SYSTEM_ROOT/apex/media/lib64"
+mkdir -p "$WORK_DIR/mod/apex/media/lib64" "$TEST_ROOT/apex/media/lib64"
 LIBRARY=/apex/media/lib64/libstagefright.so
-echo original > "$SYSTEM_ROOT$LIBRARY"
+echo original > "$TEST_ROOT$LIBRARY"
 echo patched > "$WORK_DIR/mod$LIBRARY"
 expect "without a record" "$LIBRARY" "$(drop_stale_libraries "$WORK_DIR/mod")"
 echo patched > "$WORK_DIR/mod$LIBRARY"
-add_library_sum "$WORK_DIR/mod/library_sums" "$SYSTEM_ROOT$LIBRARY"
-sed -i "s#$SYSTEM_ROOT##" "$WORK_DIR/mod/library_sums"
+add_library_sum "$WORK_DIR/mod/library_sums" "$TEST_ROOT$LIBRARY"
+sed -i "s#$TEST_ROOT##" "$WORK_DIR/mod/library_sums"
 expect "same ROM version" " patched" "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$WORK_DIR/mod$LIBRARY")"
-echo patched > "$SYSTEM_ROOT$LIBRARY"
+echo patched > "$TEST_ROOT$LIBRARY"
 expect "already mounted" " patched" "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$WORK_DIR/mod$LIBRARY")"
-rm "$SYSTEM_ROOT$LIBRARY"
+rm "$TEST_ROOT$LIBRARY"
 expect "original not available yet" " patched" "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$WORK_DIR/mod$LIBRARY")"
-echo updated > "$SYSTEM_ROOT$LIBRARY"
+echo updated > "$TEST_ROOT$LIBRARY"
 expect "after an OTA" "$LIBRARY" "$(drop_stale_libraries "$WORK_DIR/mod")"
 [ ! -f "$WORK_DIR/mod$LIBRARY" ] || expect "the outdated copy is removed" "" "$LIBRARY"
 
 # APatch mounts the copy before the script can compare the original.
-vfs_rule_del() { cat "$BELOW" > "$SYSTEM_ROOT$1"; }
-vfs_rule_add() { cat "$2" > "$SYSTEM_ROOT$1"; }
+vfs_rule_del() { cat "$BELOW" > "$TEST_ROOT$1"; }
+vfs_rule_add() { cat "$2" > "$TEST_ROOT$1"; }
 BELOW="$WORK_DIR/below"
 echo original > "$BELOW"
 echo patched > "$WORK_DIR/mod$LIBRARY"
-echo patched > "$SYSTEM_ROOT$LIBRARY"
+echo patched > "$TEST_ROOT$LIBRARY"
 echo "another build" > "$WORK_DIR/mod/build_id"
 expect "mounted, and the library is the same" " patched" \
-    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$SYSTEM_ROOT$LIBRARY")"
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$TEST_ROOT$LIBRARY")"
 expect "the build is noted" "$(build_id)" "$(cat "$WORK_DIR/mod/build_id")"
 echo updated > "$BELOW"
 echo "another build" > "$WORK_DIR/mod/build_id"
 expect "mounted over an updated library" "$LIBRARY updated" \
-    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$SYSTEM_ROOT$LIBRARY")"
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$TEST_ROOT$LIBRARY")"
 [ ! -f "$WORK_DIR/mod$LIBRARY" ] || expect "the mounted copy is removed" "" "$LIBRARY"
 # Deleting the rule and the rules of the module can both fail.
 log() { echo "$*" >> "$WORK_DIR/messages"; }
 vfs_rule_del() { :; }
-vfs_unload() { [ "$1" = mod ] && [ -n "$UNLOADS" ] && echo updated > "$SYSTEM_ROOT$LIBRARY"; }
+vfs_unload() { [ "$1" = mod ] && [ -n "$UNLOADS" ] && echo updated > "$TEST_ROOT$LIBRARY"; }
 echo patched > "$WORK_DIR/mod$LIBRARY"
-echo patched > "$SYSTEM_ROOT$LIBRARY"
+echo patched > "$TEST_ROOT$LIBRARY"
 echo "another build" > "$WORK_DIR/mod/build_id"
 expect "a rule that stays keeps its copy" " patched" \
     "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$WORK_DIR/mod$LIBRARY")"
@@ -458,7 +466,7 @@ expect "and is noted" "1" "$(grep -c "$LIBRARY" "$WORK_DIR/messages")"
 [ ! -f "$WORK_DIR/mod/build_id" ] || expect "the next boot looks again" "" build_id
 UNLOADS=1
 expect "all rules are dropped" "$LIBRARY updated" \
-    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$SYSTEM_ROOT$LIBRARY")"
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$TEST_ROOT$LIBRARY")"
 unset -f log vfs_unload
 
 # The new library gets patched; chown and chcon need root.
@@ -472,12 +480,12 @@ echo other > "$WORK_DIR/lib64/b.so"
 patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/a.so" || expect "patching" 0 1
 expect "patched copy" patched "$(cat "$WORK_DIR/new$WORK_DIR/lib64/a.so")"
 expect "it is up to date" "" "$(drop_stale_libraries "$WORK_DIR/new")"
-SYSTEM_ROOT='' keep_library "$WORK_DIR/new" "$WORK_DIR/newer" "$WORK_DIR/lib64/a.so" &&
+TEST_ROOT='' keep_library "$WORK_DIR/new" "$WORK_DIR/newer" "$WORK_DIR/lib64/a.so" &&
     expect "the original is visible" 1 0
 mkdir "$WORK_DIR/newer"
 cp "$WORK_DIR/lib64/a.so" "$WORK_DIR/a.so"
 echo patched > "$WORK_DIR/lib64/a.so"
-SYSTEM_ROOT='' keep_library "$WORK_DIR/new" "$WORK_DIR/newer" "$WORK_DIR/lib64/a.so" ||
+TEST_ROOT='' keep_library "$WORK_DIR/new" "$WORK_DIR/newer" "$WORK_DIR/lib64/a.so" ||
     expect "the patched library is still mounted" 0 1
 expect "it is kept with its checksum" "patched $(cat "$WORK_DIR/new/library_sums")" \
     "$(cat "$WORK_DIR/newer$WORK_DIR/lib64/a.so") $(cat "$WORK_DIR/newer/library_sums")"
@@ -525,8 +533,8 @@ rename_label "$WORK_DIR/index" adb_root area || expect "rename in an area" 0 1
 expect "area" "adb adb_rooz ada_root init.svc.ada_root ada+" "$(index)"
 sed -i '$d' "$ROM_NAME_LIST"
 rm -f "$ROM_WORD_LIST"
-mkdir -p "$SYSTEM_ROOT/system/etc/selinux" "$SYSTEM_ROOT/vendor/etc/selinux"
-cat > "$SYSTEM_ROOT/system/etc/selinux/plat_property_contexts" <<'EOF'
+mkdir -p "$TEST_ROOT/system/etc/selinux" "$TEST_ROOT/vendor/etc/selinux"
+cat > "$TEST_ROOT/system/etc/selinux/plat_property_contexts" <<'EOF'
 #line 1 "device/lineage/x"
 ro.lineage.version u:object_r:custom_version_prop:s0
 ro.lineage.device u:object_r:custom_version_prop:s0
@@ -535,12 +543,12 @@ ro.lineagelegal.url u:object_r:legal_url_prop:s0
 ro.url.legal u:object_r:legal_url_prop:s0 exact string
 ro.other u:object_r:other_versio_prop:s0
 EOF
-echo 'ro.vendor.x u:object_r:vendor_carrier_prop:s0' > "$SYSTEM_ROOT/vendor/etc/selinux/vendor_property_contexts"
+echo 'ro.vendor.x u:object_r:vendor_carrier_prop:s0' > "$TEST_ROOT/vendor/etc/selinux/vendor_property_contexts"
 expect "types that only the ROM uses" "$(printf 'custom_version_prop\tvendor_carrier_prop')" "$(rom_property_types)"
 expect "parts of other names" "legal modversion other ro url vendor x" "$(shared_labels | sort | tr '\n' ' ' | sed 's/ $//')"
 getprop() { [ "$1" != ro.product.device ] || echo tegu; }
 expect "the usual name of the device" tegu "$(rom_device)"
-echo 'ro.lineage.device=tegu_rom' > "$SYSTEM_ROOT/system/build.prop"
+echo 'ro.lineage.device=tegu_rom' > "$TEST_ROOT/system/build.prop"
 expect "the ROM's name of the device" tegu_rom "$(rom_device)"
 unset -f getprop
 AREAS="$WORK_DIR/areas"
@@ -623,22 +631,22 @@ EOF
 )"
 
 # --- builds
-SYSTEM_ROOT="$WORK_DIR/build"
-mkdir -p "$SYSTEM_ROOT/system" "$SYSTEM_ROOT/product/etc"
-echo ro.build.date.utc=1 > "$SYSTEM_ROOT/system/build.prop"
+TEST_ROOT="$WORK_DIR/build"
+mkdir -p "$TEST_ROOT/system" "$TEST_ROOT/product/etc"
+echo ro.build.date.utc=1 > "$TEST_ROOT/system/build.prop"
 FIRST=$(build_id)
 expect "same build" "$FIRST" "$(build_id)"
-echo ro.product.build.date.utc=2 > "$SYSTEM_ROOT/product/etc/build.prop"
+echo ro.product.build.date.utc=2 > "$TEST_ROOT/product/etc/build.prop"
 [ "$FIRST" != "$(build_id)" ] || expect "another build" different same
 
 # --- what 2.1 left in /data/system
-SYSTEM_ROOT="$WORK_DIR/android"
-mkdir -p "$SYSTEM_ROOT/data/system"
-printf '#!/system/bin/sh\n[ $(exec /system/bin/id -u) -lt 10000 ] && exec cmd\n' > "$SYSTEM_ROOT/data/system/pm"
-echo other > "$SYSTEM_ROOT/data/system/service"
-touch "$SYSTEM_ROOT/data/system/pm_" "$SYSTEM_ROOT/data/system/service_"
+TEST_ROOT="$WORK_DIR/android"
+mkdir -p "$TEST_ROOT/data/system"
+printf '#!/system/bin/sh\n[ $(exec /system/bin/id -u) -lt 10000 ] && exec cmd\n' > "$TEST_ROOT/data/system/pm"
+echo other > "$TEST_ROOT/data/system/service"
+touch "$TEST_ROOT/data/system/pm_" "$TEST_ROOT/data/system/service_"
 remove_old_wrappers
-expect "only files of 2.1 are removed" "service service_" "$(ls "$SYSTEM_ROOT/data/system" | tr '\n' ' ' | sed 's/ $//')"
-SYSTEM_ROOT=
+expect "only files of 2.1 are removed" "service service_" "$(ls "$TEST_ROOT/data/system" | tr '\n' ' ' | sed 's/ $//')"
+TEST_ROOT=
 
 echo "common.sh, services and leftovers: ok"

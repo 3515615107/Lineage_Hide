@@ -227,7 +227,7 @@ place_library() {
 # version if FILE still shows it, because the backend could not remove its rule.
 keep_library() {
     local SUM
-    [ -f "$1$3" ] && cmp -s "$1$3" "$SYSTEM_ROOT$3" || return 1
+    [ -f "$1$3" ] && cmp -s "$1$3" "$TEST_ROOT$3" || return 1
     # Of the original.
     SUM=$(awk -F '\t' -v file="$3" '$2 == file' "$1/library_sums" 2>/dev/null)
     [ -n "$SUM" ] && echo "$SUM" >> "$2/library_sums" &&
@@ -250,22 +250,22 @@ drop_stale_libraries() {
     echo "$BUILD" > "$1/build_id"
     find "$1/system" "$1/apex" -type f -name '*.so' 2>/dev/null | while IFS= read -r FILE; do
         FILE="${FILE#"$1"}"
-        [ -f "$SYSTEM_ROOT$FILE" ] || continue
+        [ -f "$TEST_ROOT$FILE" ] || continue
         MOUNTED=
-        if cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE"; then
+        if cmp -s "$1$FILE" "$TEST_ROOT$FILE"; then
             # Already mounted: APatch does so before it runs this.
             [ "$BUILD" != "$CHECKED" ] || continue
             MOUNTED=1
             vfs_rule_del "$FILE" >/dev/null 2>&1
-            ! cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE" || vfs_unload "${1##*/}" >/dev/null 2>&1
-            if cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE"; then
+            ! cmp -s "$1$FILE" "$TEST_ROOT$FILE" || vfs_unload "${1##*/}" >/dev/null 2>&1
+            if cmp -s "$1$FILE" "$TEST_ROOT$FILE"; then
                 # The library would be missing if its rule lost the copy.
                 log "$FILE cannot be compared with that of the ROM, so the patched copy stays"
                 rm -f "$1/build_id" # look again in the next boot
                 continue
             fi
         fi
-        if library_sum "$SYSTEM_ROOT$FILE" "$FILE" | grep -qsxFf - "$1/library_sums"; then
+        if library_sum "$TEST_ROOT$FILE" "$FILE" | grep -qsxFf - "$1/library_sums"; then
             [ -z "$MOUNTED" ] || vfs_rule_add "$FILE" "$1$FILE" >/dev/null 2>&1
             continue
         fi
@@ -283,7 +283,7 @@ library_sum() {
 # where any app can look for them.
 remove_old_wrappers() {
     local FILE
-    for FILE in "$SYSTEM_ROOT/data/system/pm" "$SYSTEM_ROOT/data/system/service"; do
+    for FILE in "$TEST_ROOT/data/system/pm" "$TEST_ROOT/data/system/service"; do
         if grep -qsF 'id -u) -lt 10000' "$FILE"; then rm -f "$FILE" "${FILE}_"; fi
     done
 }
@@ -385,8 +385,8 @@ CLEAN_COPIES="$STATE_DIR/clean_copies"
 # looks like the idmap of an overlay, which is also what zygote accepts.
 new_copy_path() {
     local OVERLAY NAME
-    OVERLAY=$(for NAME in "$SYSTEM_ROOT"/product/overlay/*.apk "$SYSTEM_ROOT"/vendor/overlay/*.apk; do
-        echo "${NAME#"$SYSTEM_ROOT"/}"
+    OVERLAY=$(for NAME in "$TEST_ROOT"/product/overlay/*.apk "$TEST_ROOT"/vendor/overlay/*.apk; do
+        echo "${NAME#"$TEST_ROOT"/}"
     done | grep -viE "$(rom_name_pattern)|gms|__|[*]" | sed 's/[0-9]*[.]apk$//' |
         awk -v seed="$(random_number)" 'BEGIN { srand(seed % 1000000) } rand() * NR < 1 { name = $0 } END { print name }')
     NAME="$RESOURCE_CACHE/$(echo "${OVERLAY:-product/overlay/FrameworkOverlay}" | tr / @)$(random_number).apk@idmap"
@@ -480,8 +480,9 @@ refresh_aliases() {
 
 # --- ROM traces ------------------------------------------------------------
 
-# Prefix of the system partitions; tests point it to a scratch tree.
-SYSTEM_ROOT="${SYSTEM_ROOT:-}"
+# Prefix of the system partitions; tests point it to a scratch tree.  It must not have
+# a name that the installers of root managers use, such as SYSTEM_ROOT.
+TEST_ROOT="${TEST_ROOT:-}"
 SYSTEM_GREP=/system/bin/grep
 [ -x "$SYSTEM_GREP" ] || SYSTEM_GREP="grep"
 
@@ -577,14 +578,14 @@ product_prefix() {
 
 # That of the installed ROM, by the file, because this module changes the property.
 rom_product_prefix() {
-    product_prefix "$(sed -n 's/^ro[.]build[.]flavor=//p' "$SYSTEM_ROOT/system/build.prop" 2>/dev/null)" "$(rom_device)"
+    product_prefix "$(sed -n 's/^ro[.]build[.]flavor=//p' "$TEST_ROOT/system/build.prop" 2>/dev/null)" "$(rom_device)"
 }
 
 # The device by the name that the ROM uses: ro.lineage.device, for example.
 rom_device() {
     local NAME DEVICE=
     [ ! -f "$ROM_NAME_LIST" ] || while IFS= read -r NAME; do
-        DEVICE=$(sed -n "s/^ro[.]${NAME}[.]device=//p" "$SYSTEM_ROOT/system/build.prop" 2>/dev/null)
+        DEVICE=$(sed -n "s/^ro[.]${NAME}[.]device=//p" "$TEST_ROOT/system/build.prop" 2>/dev/null)
         [ -n "$DEVICE" ] || DEVICE=$(getprop "ro.$NAME.device")
         [ -z "$DEVICE" ] || break
     done < "$ROM_NAME_LIST"
@@ -595,7 +596,7 @@ rom_device() {
 # rom_property_types: the SELinux types that the ROM has added for its properties,
 # each with another type of the same length.
 rom_property_types() {
-    cat "$SYSTEM_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
+    cat "$TEST_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
         awk -v pattern="$(rom_property_pattern)" '
             $1 ~ /^#/ || $2 !~ /^u:object_r:/ { next }
             {
@@ -616,7 +617,7 @@ rom_property_types() {
 
 # shared_labels: the parts of the names that other properties have.
 shared_labels() {
-    cat "$SYSTEM_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
+    cat "$TEST_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
         awk -v pattern="$(rom_property_pattern)" '
             $1 ~ /^#/ || $2 !~ /^u:object_r:/ || tolower($1) ~ pattern { next }
             {
@@ -665,14 +666,14 @@ write_rom_lists() {
     local FACTS LIST PRODUCT
     # shellcheck disable=SC2046 # names without spaces
     set -- "$1" $(config_list "$1" rom_names | grep -xE '[A-Za-z0-9_.-]{4,}' | tr '[:upper:]' '[:lower:]') \
-        $(cat "$SYSTEM_ROOT"/system/build.prop "$SYSTEM_ROOT"/product/etc/build.prop \
-            "$SYSTEM_ROOT"/vendor/build.prop 2>/dev/null | rom_name_guesses)
+        $(cat "$TEST_ROOT"/system/build.prop "$TEST_ROOT"/product/etc/build.prop \
+            "$TEST_ROOT"/vendor/build.prop 2>/dev/null | rom_name_guesses)
     PRODUCT=$(rom_product_prefix)
     [ -z "$PRODUCT" ] || set -- "$@" --custom
     PRODUCT=${PRODUCT%_}
     # The manufacturer's own part of the system may use the word, too.
-    [ "$PRODUCT" != aosp ] && ! grep -qs "^ro[.]${PRODUCT:-.}[._]" "$SYSTEM_ROOT/vendor/build.prop" \
-        "$SYSTEM_ROOT/odm/etc/build.prop" || PRODUCT=
+    [ "$PRODUCT" != aosp ] && ! grep -qs "^ro[.]${PRODUCT:-.}[._]" "$TEST_ROOT/vendor/build.prop" \
+        "$TEST_ROOT/odm/etc/build.prop" || PRODUCT=
     FACTS=$(rom_facts "$@")
     [ ! -s "$1/.errors" ] || log "RomPackages: $(grep -m 1 -E 'Exception|Error' "$1/.errors")"
     rm -f "$1/.errors"
@@ -725,8 +726,8 @@ write_rom_lists() {
 # Changes with every build of the ROM.  The files of the framework would not do: other
 # modules replace some of them, which shows after the start of Android, but not before.
 build_id() {
-    cat "$SYSTEM_ROOT"/system/build.prop "$SYSTEM_ROOT"/vendor/build.prop \
-        "$SYSTEM_ROOT"/system_ext/etc/build.prop "$SYSTEM_ROOT"/product/etc/build.prop 2>/dev/null | cksum
+    cat "$TEST_ROOT"/system/build.prop "$TEST_ROOT"/vendor/build.prop \
+        "$TEST_ROOT"/system_ext/etc/build.prop "$TEST_ROOT"/product/etc/build.prop 2>/dev/null | cksum
 }
 
 # foreign_mounts < mountinfo: what other modules have mounted over files of the
@@ -772,8 +773,8 @@ names_rom_library() {
 # Files and directories named after the ROM, without what lies below a match.
 rom_named_paths() {
     local DIR
-    for DIR in "$SYSTEM_ROOT/system" "$SYSTEM_ROOT/system_ext" "$SYSTEM_ROOT/vendor" \
-        "$SYSTEM_ROOT/product"* "$SYSTEM_ROOT/odm"; do
+    for DIR in "$TEST_ROOT/system" "$TEST_ROOT/system_ext" "$TEST_ROOT/vendor" \
+        "$TEST_ROOT/product"* "$TEST_ROOT/odm"; do
         [ ! -d "$DIR" ] || find "$DIR" 2>/dev/null
     done | awk -v pattern="$(rom_name_pattern)" '
         done != "" && index($0, done "/") == 1 { next }
@@ -792,11 +793,11 @@ rom_shared_files() {
     {
         for DIR in system system_ext product vendor odm; do
             for FILE in etc framework bin; do
-                FILE="$SYSTEM_ROOT/$DIR/$FILE"
+                FILE="$TEST_ROOT/$DIR/$FILE"
                 [ ! -d "$FILE" ] || "$SYSTEM_GREP" -rlaiF -f "$ROM_TEXT_LIST" "$FILE" 2>/dev/null
             done
         done
-        for FILE in "$SYSTEM_ROOT"/*/etc/*.gz; do
+        for FILE in "$TEST_ROOT"/*/etc/*.gz; do
             [ ! -f "$FILE" ] || ! gzip -dc "$FILE" 2>/dev/null | mentions_rom || echo "$FILE"
         done
     } | grep -vE '(/build\.prop|/etc/hosts)$' | awk -v list="$1" '
