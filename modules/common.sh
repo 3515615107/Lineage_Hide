@@ -174,9 +174,17 @@ remove_old_wrappers() {
 # True for a stock release fingerprint:
 # brand/product/device:release/id/incremental:user/release-keys
 is_stock_fingerprint() {
+    local PRODUCT DEVICE PREFIX
     case "$1" in
         *[[:space:]]*|*/*/*/*/*/*/*) return 1 ;;
-        ?*/?*/?*:?*/?*/?*:user/release-keys) ! echo "$1" | grep -qiE "$(rom_name_pattern)" ; return ;;
+        ?*/?*/?*:?*/?*/?*:user/release-keys)
+            # The ROM's product is called custom_tegu, for example.
+            PRODUCT=${1#*/}
+            DEVICE=${PRODUCT#*/}
+            PREFIX=$(product_prefix "${PRODUCT%%/*}-user" "${DEVICE%%:*}")
+            { [ -z "$PREFIX" ] || [ "$PREFIX" != "$(rom_product_prefix)" ]; } &&
+                ! echo "$1" | grep -qiE "$(rom_name_pattern)"
+            return ;;
     esac
     return 1
 }
@@ -200,7 +208,9 @@ choose_fingerprint() {
 
 # generate_fingerprint BRAND PRODUCT DEVICE RELEASE ID INCREMENTAL
 generate_fingerprint() {
-    echo "$1/$2/$3:$4/$5/$6:user/release-keys" | sed -E "s#/($(rom_name_pattern))_#/#g"
+    local PREFIX
+    PREFIX=$(product_prefix "$2-user" "$3")
+    echo "$1/${2#"$PREFIX"}/$3:$4/$5/$6:user/release-keys" | without_rom_names
 }
 
 escape_replacement() {
@@ -361,20 +371,100 @@ SYSTEM_GREP=/system/bin/grep
 # config.json, one per line and in lower case.
 ROM_NAME_LIST="${ROM_NAME_LIST:-${MODPATH:-${MODDIR:-/data/adb/modules/lineage_hide}}/rom_names}"
 ROM_TYPE_LIST="${ROM_NAME_LIST%/*}/rom_types"
+# Names that are also ordinary words; these count only as whole words.
+ROM_WORD_LIST="${ROM_NAME_LIST%/*}/rom_words"
+# "omni" if the product is called omni_tegu.  The names of properties may contain it.
+ROM_PRODUCT_LIST="${ROM_NAME_LIST%/*}/rom_products"
+# What to search for in the contents of files.
+ROM_TEXT_LIST="${ROM_NAME_LIST%/*}/rom_texts"
 
 # The names as an extended regular expression.  An empty one would match everything.
 rom_name_pattern() {
     if [ -s "$ROM_NAME_LIST" ]; then
-        sed 's/[.]/[.]/g' "$ROM_NAME_LIST" | tr '\n' '|' | sed 's/|$//'
+        {
+            sed 's/[.]/[.]/g' "$ROM_NAME_LIST"
+            sed 's/.*/(^|[^a-z])&([^a-z]|$)/' "$ROM_WORD_LIST" 2>/dev/null
+        } | tr '\n' '|' | sed 's/|$//'
     else
         echo "no name of a ROM is known"
     fi
 }
 
+# rom_property_pattern: the same for the names of properties.  A word or a product counts
+# only outside of the vendor's own: vendor.battery.voltage is not that of a ROM.
+rom_property_pattern() {
+    local START='^((ro|persist|sys|debug|init|svc|build|product|system|system_ext|boottime|com|org)[.])*'
+    if [ -s "$ROM_NAME_LIST" ]; then
+        {
+            sed 's/[.]/[.]/g' "$ROM_NAME_LIST"
+            sed "s/.*/$START&/" "$ROM_WORD_LIST" 2>/dev/null
+            sed "s/.*/$START&([._]|\$)/" "$ROM_PRODUCT_LIST" 2>/dev/null
+        } | tr '\n' '|' | sed 's/|$//'
+    else
+        echo "no name of a ROM is known"
+    fi
+}
+
+# rom_label_pattern: the same for one part of such a name, between two dots.
+rom_label_pattern() {
+    {
+        tr '.' '\n' < "$ROM_NAME_LIST" | sed 's/.*/^&$/' # of ro.modversion, for example
+        grep -vF . "$ROM_NAME_LIST"
+        sed 's/^/^/' "$ROM_WORD_LIST" 2>/dev/null
+        sed 's/.*/^&(_|$)/' "$ROM_PRODUCT_LIST" 2>/dev/null
+    } | tr '\n' '|' | sed 's/|$//'
+}
+
+# rom_traces < output of getprop: "name<TAB>PROPERTY" if the name of the property is
+# that of a ROM, and "value<TAB>PROPERTY" if only its value names one.
+rom_traces() {
+    awk -F '[][]' -v name="$(rom_property_pattern)" -v value="$(rom_name_pattern)" \
+        -v vendor_value="$(ROM_WORD_LIST=/dev/null rom_name_pattern)" '
+        !match($0, /: \[/) { next }
+        tolower($2) ~ name { print "name\t" $2; next }
+        tolower(substr($0, RSTART)) ~ ($2 ~ /(^|[.])vendor[.]/ ? vendor_value : value) { print "value\t" $2 }'
+}
+
+# rom_texts NAMES WORDS: in the contents of a file, an ordinary word counts only as a
+# part of another name, such as org.evolution.settings or evolution_tegu.
+rom_texts() {
+    cat "$1"
+    sed 's/.*/.&\n_&\n\/&\n&_\n&\//' "$2"
+}
+
+# without_rom_names < values
+without_rom_names() {
+    local NAME
+    set -- -e ''
+    [ ! -f "$ROM_NAME_LIST" ] ||
+        while IFS= read -r NAME; do set -- "$@" -e "s/${NAME}[_-]?//gI"; done < "$ROM_NAME_LIST"
+    [ ! -f "$ROM_WORD_LIST" ] ||
+        while IFS= read -r NAME; do
+            # With one of the separators, if there are two.
+            set -- "$@" -e "s/(^|[^a-z])${NAME}[_-]/\\1/gI" -e "s/[.]${NAME}[.]/./gI" -e "s#/${NAME}/#/#gI" \
+                -e "s/(^|[^a-z])${NAME}([^a-z]|\$)/\\1\\2/gI"
+        done < "$ROM_WORD_LIST"
+    sed -E "$@"
+}
+
+# product_prefix FLAVOR DEVICE: "lineage_" for lineage_tegu-userdebug, which is how
+# ROMs name their products.  Manufacturers have used the others here.
+product_prefix() {
+    local PREFIX="${1%-*}"
+    [ -n "$2" ] || return 0
+    case "$PREFIX" in ?*_"$2") PREFIX=${PREFIX%"$2"} ;; *) return 0 ;; esac
+    case "$PREFIX" in full_|generic_|sdk_|sys_|vnd_|*[!a-z0-9_]*) ;; *) echo "$PREFIX" ;; esac
+}
+
+# That of the installed ROM, by the file, because this module changes the property.
+rom_product_prefix() {
+    product_prefix "$(sed -n 's/^ro[.]build[.]flavor=//p' "$SYSTEM_ROOT/system/build.prop" 2>/dev/null)" "$(rom_device)"
+}
+
 # The device by the name that the ROM uses: ro.lineage.device, for example.
 rom_device() {
-    local NAME DEVICE
-    while IFS= read -r NAME; do
+    local NAME DEVICE=
+    [ ! -f "$ROM_NAME_LIST" ] || while IFS= read -r NAME; do
         DEVICE=$(sed -n "s/^ro[.]${NAME}[.]device=//p" "$SYSTEM_ROOT/system/build.prop" 2>/dev/null)
         [ -n "$DEVICE" ] || DEVICE=$(getprop "ro.$NAME.device")
         [ -z "$DEVICE" ] || break
@@ -383,25 +473,49 @@ rom_device() {
     echo "$DEVICE"
 }
 
-# rom_property_types: the SELinux types that only properties of the ROM have,
+# rom_property_types: the SELinux types that the ROM has added for its properties,
 # each with another type of the same length.
 rom_property_types() {
     cat "$SYSTEM_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
-        awk -v pattern="$(rom_name_pattern)" '
+        awk -v pattern="$(rom_property_pattern)" '
             $1 ~ /^#/ || $2 !~ /^u:object_r:/ { next }
             {
                 split($2, label, ":")
-                if (tolower($1) ~ pattern) rom[label[3]] = 1; else other[label[3]] = 1
+                if (tolower($1) ~ pattern) rom[label[3]]++; else other[label[3]]++
             }
             END {
                 for (type in rom) {
-                    if (type in other) continue
+                    # ro.modversion, for instance, may have the type as well.
+                    if (rom[type] <= other[type]) continue
                     best = ""
                     for (name in other)
-                        if (length(name) == length(type) && (best == "" || name < best)) best = name
+                        if (length(name) == length(type) && !(name in rom) && (best == "" || name < best)) best = name
                     if (best != "") print type "\t" best
                 }
             }'
+}
+
+# shared_labels: the parts of the names that other properties have.
+shared_labels() {
+    cat "$SYSTEM_ROOT"/*/etc/selinux/*_property_contexts 2>/dev/null |
+        awk -v pattern="$(rom_property_pattern)" '
+            $1 ~ /^#/ || $2 !~ /^u:object_r:/ || tolower($1) ~ pattern { next }
+            {
+                count = split($1, label, ".")
+                for (i = 1; i <= count; i++) if (label[i] != "" && !seen[label[i]]++) print label[i]
+            }'
+}
+
+# rom_constants: the ro. properties with such a type or a name of the ROM.
+rom_constants() {
+    getprop -Z | awk -F '[]:[]' -v list="$ROM_TYPE_LIST" -v pattern="$(rom_property_pattern)" '
+        BEGIN {
+            while ((getline line < list) > 0) {
+                sub(/\t.*/, "", line)
+                rom[line] = 1
+            }
+        }
+        $2 ~ /^ro[.]/ && ($7 in rom || tolower($2) ~ pattern) { print $2 }'
 }
 
 # rom_name_guesses < build.prop: "lineage_tegu-userdebug" comes from a ROM that
@@ -429,10 +543,17 @@ values() {
 # hide-files.sh.  Fails, and keeps the previous lists, if PackageManager does not
 # answer.  The list of system packages is part of config.json.
 write_rom_lists() {
-    local FACTS LIST
+    local FACTS LIST PRODUCT
     # shellcheck disable=SC2046 # names without spaces
-    set -- "$1" $(config_list "$1" rom_names) $(cat "$SYSTEM_ROOT"/system/build.prop \
-        "$SYSTEM_ROOT"/product/etc/build.prop "$SYSTEM_ROOT"/vendor/build.prop 2>/dev/null | rom_name_guesses)
+    set -- "$1" $(config_list "$1" rom_names | grep -xE '[A-Za-z0-9_.-]{4,}' | tr '[:upper:]' '[:lower:]') \
+        $(cat "$SYSTEM_ROOT"/system/build.prop "$SYSTEM_ROOT"/product/etc/build.prop \
+            "$SYSTEM_ROOT"/vendor/build.prop 2>/dev/null | rom_name_guesses)
+    PRODUCT=$(rom_product_prefix)
+    [ -z "$PRODUCT" ] || set -- "$@" --custom
+    PRODUCT=${PRODUCT%_}
+    # The manufacturer's own part of the system may use the word, too.
+    [ "$PRODUCT" != aosp ] && ! grep -qs "^ro[.]${PRODUCT:-.}[._]" "$SYSTEM_ROOT/vendor/build.prop" \
+        "$SYSTEM_ROOT/odm/etc/build.prop" || PRODUCT=
     FACTS=$(rom_facts "$@")
     [ ! -s "$1/.errors" ] || log "RomPackages: $(grep -m 1 -E 'Exception|Error' "$1/.errors")"
     rm -f "$1/.errors"
@@ -441,8 +562,14 @@ write_rom_lists() {
     HOME_APPS=$(/system/bin/cmd role get-role-holders android.app.role.HOME 2>/dev/null | tr ';' '\n' |
         grep -E '^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z0-9_]+)*$')
     echo "$FACTS" | values name > "$1/rom_names.new"
+    echo "$FACTS" | values word > "$1/rom_words.new"
+    echo "$PRODUCT" | grep . > "$1/rom_products.new"
+    rom_texts "$1/rom_names.new" "$1/rom_words.new" > "$1/rom_texts.new"
     echo "$FACTS" | values signer > "$1/rom_signers.new"
-    ROM_NAME_LIST="$1/rom_names.new" rom_property_types > "$1/rom_types.new"
+    (
+        ROM_NAME_LIST="$1/rom_names.new" ROM_WORD_LIST="$1/rom_words.new" ROM_PRODUCT_LIST="$1/rom_products.new"
+        rom_property_types
+    ) > "$1/rom_types.new"
     echo "$FACTS" | values hidden > "$1/hidden_packages.txt.new"
     echo "$FACTS" | values path > "$1/hidden_paths.txt.new"
     echo "$FACTS" | values needed > "$1/needed_files.new"
@@ -469,7 +596,7 @@ write_rom_lists() {
     update_config "$1" --rawfile list "$1/.system_packages" \
         '.system_packages = ($list | split("\n") | map(select(length > 0)))' || return 1
     rm -f "$1/.system_packages"
-    for LIST in rom_names rom_signers rom_types hidden_packages.txt hidden_paths.txt hidden_services \
+    for LIST in rom_names rom_words rom_products rom_texts rom_signers rom_types hidden_packages.txt hidden_paths.txt hidden_services \
         framework_names needed_files own_files viewers; do
         chmod 0644 "$1/$LIST.new"
         mv -f "$1/$LIST.new" "$1/$LIST"
@@ -508,16 +635,25 @@ uncover_rom_files() {
     foreign_mounts < /proc/self/mountinfo | while IFS= read -r MOUNT; do umount -l "$MOUNT"; done
 }
 
-# True when the file, or standard input, names a ROM.
+# True when the file, or standard input, names a ROM.  Searches for plain text, because
+# the system's grep is slow with patterns in large files.
 mentions_rom() {
-    "$SYSTEM_GREP" -qaiF -f "$ROM_NAME_LIST" -- "$@"
+    "$SYSTEM_GREP" -qaiF -f "$ROM_TEXT_LIST" -- "$@"
 }
 
 # True when the file tells somebody to load a library of the ROM.  Another name in
 # it would keep an app from starting.
 names_rom_library() {
+    local NAME
     case "$1" in */framework/*|*/bin/*|*.gz) return 1 ;; esac # code and texts
-    "$SYSTEM_GREP" -qaiE "lib[a-z0-9_.-]*($(rom_name_pattern))[a-z0-9_.-]*[.]so" -- "$1"
+    set -- "$1" -e "lib[a-z0-9_.-]*($(ROM_WORD_LIST=/dev/null rom_name_pattern))[a-z0-9_.-]*[.]so"
+    [ ! -f "$ROM_WORD_LIST" ] ||
+        while IFS= read -r NAME; do
+            set -- "$@" -e "lib([a-z0-9_.-]*[0-9_.-])?$NAME([0-9_.-][a-z0-9_.-]*)?[.]so"
+        done < "$ROM_WORD_LIST"
+    NAME="$1"
+    shift
+    "$SYSTEM_GREP" -qaiE "$@" -- "$NAME"
 }
 
 # Files and directories named after the ROM, without what lies below a match.
@@ -544,7 +680,7 @@ rom_shared_files() {
         for DIR in system system_ext product vendor odm; do
             for FILE in etc framework bin; do
                 FILE="$SYSTEM_ROOT/$DIR/$FILE"
-                [ ! -d "$FILE" ] || "$SYSTEM_GREP" -rlaiF -f "$ROM_NAME_LIST" "$FILE" 2>/dev/null
+                [ ! -d "$FILE" ] || "$SYSTEM_GREP" -rlaiF -f "$ROM_TEXT_LIST" "$FILE" 2>/dev/null
             done
         done
         for FILE in "$SYSTEM_ROOT"/*/etc/*.gz; do
@@ -572,19 +708,32 @@ without_needed() {
         { for (i = 1; i <= count; i++) if ($0 == needed[i] || index(needed[i], $0 "/") == 1) next; print }'
 }
 
-# True for a configuration file that a stock build would not have, as opposed
-# to one that only mentions the ROM, for instance in its copyright notice.
+# True for a configuration file that is about nothing but the ROM, so that no stock
+# build can have it.  One that only mentions the ROM, for instance in its copyright
+# notice, must not be missing.
 is_rom_only_file() {
+    local ABOUT
     case "$1" in
-        */build-manifest.xml|*.rc) return 0 ;;
-        *.xml) sed 's/The [^ ]* Project//g' "$1" | mentions_rom ;;
+        */build-manifest.xml) return 0 ;; # lists the ROM's repositories
+        */etc/vintf/*) return 1 ;;
+        *.rc) ABOUT=$(awk '$1 == "service" { print $2, $3 }' "$1") ;;
+        *.xml)
+            ABOUT=$(tr '\n<' ' \n' < "$1" | sed -n 's/.*[[:space:]]package="\([^"]*\)".*/\1/p')
+            [ -n "$ABOUT" ] || ABOUT=$(tr '\n<' ' \n' < "$1" | sed -n 's/.*[[:space:]]name="\([^"]*\)".*/\1/p') ;;
         *) return 1 ;;
     esac
+    [ -n "$ABOUT" ] && ! echo "$ABOUT" | grep -qviE "$(rom_name_pattern)"
 }
 
-# neutral_name NAME: as many letters, from "android".
+# neutral_name NAME: as many letters, from "android", in the same case.
 neutral_name() {
-    printf '%.*s' "${#1}" androidandroidandroidandroidandroid
+    local NEW
+    NEW=$(printf '%.*s' "${#1}" androidandroidandroidandroidandroid)
+    case "$1" in
+        *[[:upper:]]*[[:lower:]]*|*[[:lower:]]*[[:upper:]]*) NEW="A${NEW#?}" ;;
+        *[[:upper:]]*) NEW=$(echo "$NEW" | tr '[:lower:]' '[:upper:]') ;;
+    esac
+    echo "$NEW"
 }
 
 # neutralize FILE: prints it with a neutral name of the same length for every ROM
@@ -598,23 +747,25 @@ neutralize() {
     done < "$ROM_TYPE_LIST"
     # Only the spellings that occur in the file; it may have many megabytes.
     while IFS= read -r NAME; do
-        NEW=$(neutral_name "$NAME")
         case "$NAME" in
-            *[[:upper:]]*[[:lower:]]*|*[[:lower:]]*[[:upper:]]*) NEW="A${NEW#?}" ;;
-            *[[:upper:]]*) NEW=$(echo "$NEW" | tr '[:lower:]' '[:upper:]') ;;
+            # A word stands beside one of these; see rom_texts.
+            [._/]*) NEW="${NAME%"${NAME#?}"}$(neutral_name "${NAME#?}")" ;;
+            *[_/]) NEW="$(neutral_name "${NAME%?}")${NAME#"${NAME%?}"}" ;;
+            *) NEW=$(neutral_name "$NAME") ;;
         esac
-        set -- "$@" -e "s/$NAME/$NEW/g"
+        NAME=$(echo "$NAME" | sed 's/[.]/[.]/g')
+        set -- "$@" -e "s#$NAME#$NEW#g"
     done <<EOF
-$("$SYSTEM_GREP" -aoiF -f "$ROM_NAME_LIST" -- "$1" | sort -u)
+$(tr '\000' '\n' < "$1" | "$SYSTEM_GREP" -aoiF -f "$ROM_TEXT_LIST" | sort -u)
 EOF
     NAME="$1"
     shift
     sed "$@" "$NAME"
 }
 
-# neutralize_gzip FILE COPY: the same for a compressed file.  The copy compresses
-# at least as well as the original; an extra field in its header, which programs
-# skip, makes up for the difference.
+# neutralize_gzip FILE COPY: the same for a compressed file.  An extra field in its
+# header, which programs skip, makes up for a smaller size.  If BusyBox compresses less
+# well than the build system did, repeated spaces and empty lines have to go.
 neutralize_gzip() {
     local HEAD NAME PAD
     HEAD=$(head -c 512 "$1" | xxd -p | tr -d '\n')
@@ -626,6 +777,10 @@ neutralize_gzip() {
     esac
     gzip -dc "$1" > "$2.text" && neutralize "$2.text" | gzip -9c > "$2.gz"
     PAD=$(($(stat -c %s "$1") - $(stat -c %s "$2.gz") - ${#NAME} / 2 - 2))
+    if [ "$PAD" -lt 0 ]; then
+        neutralize "$2.text" | tr -s ' \n' | gzip -9c > "$2.gz"
+        PAD=$(($(stat -c %s "$1") - $(stat -c %s "$2.gz") - ${#NAME} / 2 - 2))
+    fi
     if [ "$(head -c 4 "$2.gz" | xxd -p)" = 1f8b0800 ] && [ "$PAD" -ge 0 ] && [ "$PAD" -le 65535 ]; then
         {
             echo "1f8b08$([ -n "$NAME" ] && echo 0c || echo 04)$(echo "$HEAD" | cut -c 9-20)$(
@@ -704,6 +859,13 @@ has_space_for() {
     [ "$FREE" -gt $(($1 / 1048576 * 2 + 256)) ]
 }
 
+# correct_checksums ORIGINAL COPY: those of the entries of a JAR.  An app could not read
+# them otherwise.
+correct_checksums() {
+    CLASSPATH="${MODPATH:-$MODDIR}/classes.dex" timeout 60 /system/bin/app_process /system/bin \
+        com.lineage_hide.module.ZipChecksums "$1" "$2" >/dev/null 2>&1
+}
+
 # refresh_copies MAP < originals
 # Keeps a neutral copy of each file and rewrites MAP ("original<TAB>copy").
 # Owner, mode, label and time match the original.
@@ -717,6 +879,9 @@ refresh_copies() {
             */otacerts.zip) neutralize_otacerts "$ORIGINAL" "$COPY.tmp" || : > "$COPY.tmp" ;;
             *.gz) neutralize_gzip "$ORIGINAL" "$COPY.tmp" || : > "$COPY.tmp" ;;
             *) neutralize "$ORIGINAL" > "$COPY.tmp" ;;
+        esac
+        case "$ORIGINAL" in
+            *.jar | *.apk) correct_checksums "$ORIGINAL" "$COPY.tmp" || : > "$COPY.tmp" ;;
         esac
         if [ "$(stat -c %s "$COPY.tmp")" != "$(stat -c %s "$ORIGINAL")" ] || mentions_rom "$COPY.tmp"; then
             rm -f "$COPY.tmp"
@@ -788,42 +953,54 @@ has_isolated_service() {
 
 # --- Property index --------------------------------------------------------
 
-# rename_in_index FILE OLD
-# Renames nodes of /dev/__properties__/property_info, which every app can read,
-# once the properties themselves are gone.  bionic searches siblings by name,
-# so a new name qualifies only if no other name sorts between it and OLD.  Tries
-# OLD with another letter: the third, or one after it.
-rename_in_index() {
+# property_words < /dev/__properties__/property_info or the area of a type: every byte
+# that cannot be part of a name or type becomes a line break.  Offsets stay the same.
+property_words() {
+    LC_ALL=C tr -c 'a-zA-Z0-9_.:@-' '\n'
+}
+
+# rom_labels FILE: the parts of the names of properties in it that name the ROM.
+rom_labels() {
+    property_words < "$1" | tr -s '\n' | grep -v '^u:object_r:' | tr . '\n' | grep -iE "$(rom_label_pattern)" | LC_ALL=C sort -u
+}
+
+# rename_label FILE OLD [area]
+# Renames a part of the names of deleted properties, in place, because every process
+# has the file mapped and every app can read it.  bionic searches the names below the
+# same parent in order, so a new name qualifies only if no other sorts between it and
+# OLD.  Tries OLD with another letter: the third, or one after it.  In an area, names
+# of different lengths sort by length.
+rename_label() {
     local NEW
-    mentions "$2" "$1" || return 0
-    NEW=$(LC_ALL=C tr -c 'a-zA-Z0-9_.:@-' '\n' < "$1" | LC_ALL=C awk -v old="$2" '
-        index($0, old) == 1 || $0 == "" { next }
-        { names[++count] = $0 "" }
+    NEW=$(property_words < "$1" | tr -s . '\n' | LC_ALL=C awk -v old="$2" -v area="$3" -v rom="$(rom_label_pattern)" '
+        $0 != "" && $0 != old && !(area && length($0) != length(old)) && !seen[$0]++ { names[++count] = $0 "" }
         END {
             for (at = 3; at <= length(old); at++)
                 for (letter = 1; letter <= 26; letter++) {
                     new = substr(old, 1, at - 1) substr("abcdefghijklmnopqrstuvwxyz", letter, 1) substr(old, at + 1)
-                    if (new == old) continue
+                    if (new == old || tolower(new) ~ rom) continue
                     low = old < new ? old : new
-                    high = (old < new ? new : old) "~"
+                    high = old < new ? new : old
                     taken = 0
                     for (i = 1; i <= count && !taken; i++) taken = names[i] >= low && names[i] <= high
                     if (!taken) { print new; exit }
                 }
         }')
-    [ -n "$NEW" ] && replace_in_index "$1" "$2" "$NEW"
+    [ -n "$NEW" ] && replace_in_index "$1" "(^|[.])$2([.]|\$)" "\\1$NEW\\2" &&
+        ! property_words < "$1" | tr -s . '\n' | grep -qxF -- "$2"
 }
 
-# replace_in_index FILE OLD NEW: writes only the bytes that differ, because every
-# process has the file mapped.
+# replace_in_index FILE PATTERN REPLACEMENT: replaces parts of its words by others of the
+# same length, and writes only the bytes that differ.
 replace_in_index() {
-    local OFFSET BYTE
-    LC_ALL=C sed "s/$2/$3/g" < "$1" | cmp -l "$1" - 2>/dev/null |
+    local OFFSET BYTE WORDS="${MODDIR:-${0%/*}}/.words"
+    property_words < "$1" > "$WORDS"
+    LC_ALL=C sed -E "s/$2/$3/g" < "$WORDS" | cmp -l "$WORDS" - 2>/dev/null |
         while read -r OFFSET _ BYTE; do
             # shellcheck disable=SC2059 # the format is an octal escape
             printf "\\$BYTE" | dd of="$1" bs=1 seek=$((OFFSET - 1)) conv=notrunc 2>/dev/null
         done
-    ! mentions "$2" "$1"
+    rm -f "$WORDS"
 }
 
 # drop_property_type DIR TYPE: makes the index name another type of the same
@@ -835,7 +1012,8 @@ drop_property_type() {
     TYPE=$(tr '\000' '\n' < "$1/property_info" | sed -n 's/^u:object_r:\([a-z_]*\):s0$/\1/p' |
         awk -v type="$2" 'length($0) == length(type) && $0 != type { print; exit }')
     [ -n "$TYPE" ] && [ -f "$1/u:object_r:$TYPE:s0" ] || return 1
-    replace_in_index "$1/property_info" "$2" "$TYPE" && rm "$1/u:object_r:$2:s0"
+    replace_in_index "$1/property_info" "^u:object_r:$2:s0\$" "u:object_r:$TYPE:s0"
+    ! mentions "u:object_r:$2:s0" "$1/property_info" && rm "$1/u:object_r:$2:s0"
 }
 
 mentions() {

@@ -17,8 +17,14 @@ build() {
     -I"$CPP_DIR" "$ROOT_DIR/tests/unit/${name}_test.cpp" "${@/#/$CPP_DIR/}" -o "$WORK_DIR/${name}_test"
 }
 
-mkdir "$WORK_DIR/shell"
-"${BUSYBOX:-busybox}" sh "$ROOT_DIR/tests/unit/common_test.sh" "$ROOT_DIR" "$WORK_DIR/shell"
+# The second run prefers the applets of BusyBox to the tools of the host, as root
+# managers do.
+for standalone in 0 1; do
+  mkdir "$WORK_DIR/shell$standalone"
+  [ "$standalone" = 0 ] || export ASH_STANDALONE=1
+  "${BUSYBOX:-busybox}" sh "$ROOT_DIR/tests/unit/common_test.sh" "$ROOT_DIR" "$WORK_DIR/shell$standalone"
+done
+unset ASH_STANDALONE
 if command -v shellcheck >/dev/null; then
   shellcheck -s dash -S warning -e SC1091,SC2034 "$ROOT_DIR"/modules/*.sh "$ROOT_DIR"/tests/unit/*.sh
 fi

@@ -21,12 +21,16 @@ framework_id > "$MODDIR/framework_id"
 visible_app_ids "$MODDIR" > "$MODDIR/visible_uids"
 
 # The ROM's own apps get these values back; see zygisk/main/cpp/property_restore.h.
-getprop | awk -v pattern="$(rom_name_pattern)" '
-    match($0, /^\[ro\.[^]]*\]: \[/) {
-        name = substr($0, 2, RLENGTH - 5)
-        if (tolower(name) ~ pattern || name == "ro.build.version.incremental")
-            print name "=" substr($0, RLENGTH + 1, length($0) - RLENGTH - 1)
-    }' > "$MODDIR/rom_properties"
+newline='
+'
+{
+    rom_constants
+    echo ro.build.version.incremental
+} | while IFS= read -r name; do
+    # A value of several lines does not fit in this list.
+    value=$(getprop "$name")
+    case "$value" in ''|*"$newline"*) ;; *) echo "$name=$value" ;; esac
+done > "$MODDIR/rom_properties"
 
 # An OTA replaces the originals, so check the copies before zygote starts.
 # boot-completed.sh hides an original only if this ran in the same boot.

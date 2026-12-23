@@ -2,7 +2,6 @@
 MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
-index_time= # set by properties.sh
 resetprop -w sys.user.0.ce_available "false"
 
 # --- Package lists ----------------------------------------------------------
@@ -38,12 +37,14 @@ set -- $(cat "$MODDIR/hidden_services")
 
 # --- Files ------------------------------------------------------------------
 
-# The change of the index also shows in its ctime, which touch cannot set.
-if [ -n "$index_time" ]; then
+# The changes that properties.sh made also show in the ctime of these files, which
+# touch cannot set.
+while IFS="$(printf '\t')" read -r file time; do
     # shellcheck disable=SC2086 # seconds and nanoseconds
-    ksu_susfs add_sus_kstat_statically "$INDEX" default default default default \
-        $index_time $index_time $index_time default default >/dev/null
-fi
+    ksu_susfs add_sus_kstat_statically "$file" default default default default \
+        $time $time $time default default >/dev/null 2>&1
+done < "$MODDIR/.edited"
+rm -f "$MODDIR/.edited"
 
 sh "$MODDIR/hide-files.sh"
 

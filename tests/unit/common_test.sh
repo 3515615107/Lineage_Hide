@@ -10,6 +10,7 @@ ROM_NAME_LIST="$WORK_DIR/rom_names"
 . "$ROOT_DIR/modules/common.sh"
 printf '%s\n' adb_root adbroot crdroid lineage omnirom pixelexperience protonaosp > "$ROM_NAME_LIST"
 printf 'custom_version_prop\tcharger_config_prop\n' > "$WORK_DIR/rom_types"
+cp "$ROM_NAME_LIST" "$ROM_TEXT_LIST"
 # BusyBox's own grep stops at the first NUL byte, unlike Android's.
 [ -x "$SYSTEM_GREP" ] || SYSTEM_GREP=/usr/bin/grep
 
@@ -35,6 +36,49 @@ expect "ROM fingerprints are rejected" "$MADE_UP" \
     "$(printf '%s\n' "x/lineage_x/x:16/A/1:user/release-keys" \
         "x/x/x:16/A/1:userdebug/release-keys" "x/x/x:16/A/1:user/test-keys" \
         "x/x/x:16/A/1/2:user/release-keys" "x" | choose_fingerprint "$MADE_UP")"
+SYSTEM_ROOT="$WORK_DIR/unheard"
+mkdir -p "$SYSTEM_ROOT/system"
+echo ro.build.flavor=unheard_x-userdebug > "$SYSTEM_ROOT/system/build.prop"
+getprop() { [ "$1" != ro.product.device ] || echo x; }
+expect "a product of an unknown ROM is rejected" "$MADE_UP" \
+    "$(echo x/unheard_x/x:16/A/1:user/release-keys | choose_fingerprint "$MADE_UP")"
+STOCK=redmi/vnd_x/x:12/A/1:user/release-keys
+expect "a manufacturer's prefix is none of a ROM" "$STOCK" "$(echo "$STOCK" | choose_fingerprint "$MADE_UP")"
+STOCK=y/other_x/x:12/A/1:user/release-keys
+expect "nor is one that the ROM does not have" "$STOCK" "$(echo "$STOCK" | choose_fingerprint "$MADE_UP")"
+STOCK=google/tegu/tegu:16/BP4A.260205.001/14624666:user/release-keys
+unset -f getprop
+SYSTEM_ROOT=
+expect "an unknown ROM's prefix is dropped" x/tegu/tegu:16/A/1:user/release-keys \
+    "$(generate_fingerprint x unheard_tegu tegu 16 A 1)"
+expect "product prefix" "lineage_" "$(product_prefix lineage_tegu-userdebug tegu)"
+expect "no prefix in a stock flavor" "" "$(product_prefix tegu-user tegu)"
+expect "no prefix for another device" "" "$(product_prefix lineage_tegu-userdebug akita)"
+expect "no prefix of a manufacturer" "" "$(product_prefix full_tank-user tank)"
+
+# --- names that are also ordinary words
+echo evolution > "$ROM_WORD_LIST"
+expect "words match as a whole" "org.evolution.a
+evolution_tegu" "$(printf '%s\n' org.evolution.a revolution evolutionary evolution_tegu | grep -E "$(rom_name_pattern)")"
+expect "words are removed as a whole" "tegu-user revolution user/tegu org.settings /system/a server" \
+    "$(echo evolution_tegu-user revolution user/evolution_tegu org.evolution.settings /system/evolution/a \
+        evolution-server | without_rom_names)"
+echo omni > "$ROM_PRODUCT_LIST"
+expect "names of properties" "ro.evolution.version ro.evolutionlegal.url persist.sys.evolution_x ro.omni.device ro.lineage.x" \
+    "$(printf '%s\n' ro.evolution.version ro.evolutionlegal.url persist.sys.evolution_x vendor.battery.evolution \
+        ro.vendor.evolution ro.omni.device ro.omnivision.x ro.revolution ro.lineage.x |
+        grep -E "$(rom_property_pattern)" | tr '\n' ' ' | sed 's/ $//')"
+expect "properties that name the ROM" "name ro.omni.version
+value ro.build.a
+value vendor.b" "$(rom_traces <<'EOF' | tr '\t' ' '
+[ro.omni.version]: [16]
+[ro.build.a]: [evolution_tegu]
+[vendor.battery.mode]: [evolution]
+[vendor.b]: [org.lineageos.x]
+[ro.build.b]: [revolution]
+EOF
+)"
+rm -f "$ROM_WORD_LIST" "$ROM_PRODUCT_LIST"
 
 # --- build.prop
 ACTUAL=$(normalize_build_prop 'A&B 1/2' tegu "$STOCK" 2026-02-05 <<'EOF'
@@ -212,7 +256,8 @@ expect "files that mention it, without those that every app has in memory" "/sys
 /system_ext/framework/oat/arm64/apex@com.android.compos@javalib@service-compos.jar@classes.odex
 /vendor/etc/NOTICE.xml.gz
 /vendor/etc/policy" "$(rom_shared_files "$WORK_DIR/in_use" | sed "s#^$SYSTEM_ROOT##")"
-seq 1 3000 | sed 's/.*/LineageOS & \/system\/app\/&&\/x.apk/' > "$WORK_DIR/NOTICE"
+# Indented like the texts of licenses.
+seq 1 3000 | awk '{ printf "%s LineageOS %d /system/app/%d%d/x.apk\n", substr("                       ", 1, $1 * $1 % 23), $1, $1, $1 }' > "$WORK_DIR/NOTICE"
 gzip -1 < "$WORK_DIR/NOTICE" > "$WORK_DIR/plain.gz"
 { # with a name, and with a hexadecimal 00 that spans two bytes in front of its end
     printf '\037\213\010\010\000\000\000\000\002\377N\020\001E\000'
@@ -221,7 +266,8 @@ gzip -1 < "$WORK_DIR/NOTICE" > "$WORK_DIR/plain.gz"
 for WORD in plain named; do
     neutralize_gzip "$WORK_DIR/$WORD.gz" "$WORK_DIR/$WORD.copy" || expect "$WORD: compressed copy" 0 1
     expect "$WORD: size" "$(stat -c %s "$WORK_DIR/$WORD.gz")" "$(stat -c %s "$WORK_DIR/$WORD.copy")"
-    expect "$WORD: contents" "$(sed 's/LineageOS/AndroidOS/' "$WORK_DIR/NOTICE" | cksum)" "$(gzip -dc "$WORK_DIR/$WORD.copy" | cksum)"
+    expect "$WORD: contents" "$(sed 's/LineageOS/AndroidOS/' "$WORK_DIR/NOTICE" | tr -s ' \n' | cksum)" \
+        "$(gzip -dc "$WORK_DIR/$WORD.copy" | tr -s ' \n' | cksum)"
 done
 expect "the name in the archive stays" "4e100145" "$(strings_of() { xxd -p "$1" | tr -d '\n'; }
     strings_of "$WORK_DIR/named.copy" | grep -o 4e10014500 | head -c 8)"
@@ -232,6 +278,21 @@ echo one > "$SYSTEM_ROOT/system/framework/framework.jar"
 is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/other.xml" || expect "ROM configuration" yes no
 is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/stock.xml" && expect "copyright notice only" no yes
 is_rom_only_file "$SYSTEM_ROOT/vendor/etc/policy" && expect "binary file" no yes
+ETC="$WORK_DIR/etc"
+mkdir -p "$ETC/vintf"
+is_rom_only() { if is_rom_only_file "$ETC/$1"; then echo hidden; else echo copied; fi; }
+printf '<!-- The LineageOS Project -->\n<permissions>\n<privapp-permissions\n package="org.lineageos.a">\n<permission name="android.permission.X"/>\n' > "$ETC/a.xml"
+expect "permissions of the ROM's app" hidden "$(is_rom_only a.xml)"
+echo '<privapp-permissions package="com.android.b">' >> "$ETC/a.xml"
+expect "permissions of other apps, too" copied "$(is_rom_only a.xml)"
+printf '# The LineageOS Project\nservice vendor.x /vendor/bin/x\n' > "$ETC/a.rc"
+expect "a stock service" copied "$(is_rom_only a.rc)"
+printf 'service vendor.lineage.x /vendor/bin/x\n' > "$ETC/b.rc"
+expect "a service of the ROM" hidden "$(is_rom_only b.rc)"
+printf 'on boot\n    mkdir /data/lineage\n' > "$ETC/c.rc"
+expect "no service at all" copied "$(is_rom_only c.rc)"
+cp "$ETC/a.xml" "$ETC/vintf/lineage.xml"
+expect "interfaces" copied "$(is_rom_only vintf/lineage.xml)"
 
 label_of() { echo label; }
 printf '%s\n' "$SYSTEM_ROOT/vendor/etc/policy" "$SYSTEM_ROOT/system/etc/permissions/stock.xml" \
@@ -244,6 +305,12 @@ expect "a path stays if an app needs it or something in it" "/system/app/B" \
 echo 'liblineage_camera.so 64' > "$WORK_DIR/libraries.txt"
 names_rom_library "$WORK_DIR/libraries.txt" || expect "a list of libraries" yes no
 names_rom_library "$SYSTEM_ROOT/vendor/etc/policy" && expect "no list of libraries" no yes
+echo evolution > "$ROM_WORD_LIST"
+echo 'dlopen libevolution_camera.so' > "$WORK_DIR/word_libraries.txt"
+names_rom_library "$WORK_DIR/word_libraries.txt" || expect "a library with a word" yes no
+echo 'librevolution.so libx.so' > "$WORK_DIR/word_libraries.txt"
+names_rom_library "$WORK_DIR/word_libraries.txt" && expect "a library with a part of a word" no yes
+rm -f "$ROM_WORD_LIST"
 echo "$WORK_DIR/libraries.txt" | refresh_copies "$WORK_DIR/library_map"
 expect "names of libraries stay" "" "$(cat "$WORK_DIR/library_map")"
 COPY=$(copy_of vendor/etc/policy)
@@ -261,6 +328,19 @@ done
 
 printf 'lineage Lineage LINEAGE crDroid' > "$WORK_DIR/word"
 expect "each spelling keeps its style" "android Android ANDROID Android" "$(neutralize "$WORK_DIR/word")"
+printf 'a\000Lineage\000b' > "$WORK_DIR/word"
+expect "a name behind a zero" "a Android b" "$(neutralize "$WORK_DIR/word" | tr '\000' ' ')"
+
+# An ordinary word is replaced only where it is a part of another name.
+echo evolution > "$ROM_WORD_LIST"
+rom_texts "$ROM_NAME_LIST" "$ROM_WORD_LIST" > "$ROM_TEXT_LIST"
+printf 'org.evolution.x evolution_tegu /evolution/ the evolution. revolution' > "$WORK_DIR/word"
+expect "words in the contents" "org.androidan.x androidan_tegu /androidan/ the evolution. revolution" \
+    "$(neutralize "$WORK_DIR/word")"
+mentions_rom "$WORK_DIR/word" || expect "the word is found" 0 1
+neutralize "$WORK_DIR/word" | mentions_rom && expect "the word is gone" 1 0
+rm "$ROM_WORD_LIST"
+cp "$ROM_NAME_LIST" "$ROM_TEXT_LIST"
 
 # --- OTA certificate; the archive holds a certificate with a made-up key
 base64 -d > "$WORK_DIR/otacerts.zip" <<'EOF'
@@ -293,7 +373,7 @@ case "$CERTIFICATE" in *LineageOS*) expect "certificate subject" AndroidOS Linea
 # public_key ZIP: the modulus in the certificate.
 public_key() {
     tr -d '\000' < "$1" | sed -n '/^[A-Za-z0-9+\/=]\{4,64\}$/p' | base64 -d | xxd -p | tr -d '\n' |
-        sed -n 's/.*0282010100\(.\{512\}\).*/\1/p'
+        sed -n 's/.*0282010100//p' | cut -c 1-512
 }
 expect "size of the key" 512 "$(public_key "$WORK_DIR/otacerts.zip" | tr -d '\n' | wc -c)"
 expect "key that updates are checked with" "$(public_key "$WORK_DIR/otacerts.zip")" "$(public_key "$WORK_DIR/neutral.zip")"
@@ -351,25 +431,43 @@ printf 'com.a\ncom.system\n' > "$WORK_DIR/system_packages.txt"
 expect "every user" "10001-19999 1010001-1019999" "$(ordinary_uids "$WORK_DIR/system_packages.txt" | tr '\n' ' ' | sed 's/ $//')"
 
 # --- property index
-printf 'lib_gui\000lineage\000lineagelegal\000llk\000' > "$WORK_DIR/index"
-rename_in_index "$WORK_DIR/index" lineage || expect "rename" 0 1
-expect "nodes are renamed in place" "lib_gui libeage libeagelegal llk" "$(tr '\000' ' ' < "$WORK_DIR/index" | sed 's/ $//')"
-rename_in_index "$WORK_DIR/index" lineage || expect "nothing left to rename" 0 1
+echo ro.modversion >> "$ROM_NAME_LIST"
+echo evolution > "$ROM_WORD_LIST"
+index() { tr '\000\n\377' ' +#' < "$WORK_DIR/index" | sed 's/ $//'; }
+# The four bytes before a name may be those of the number -1.
+printf 'u:object_r:lineage_prop:s0\000lib_gui\000\377\377\377\377lineage\000lineagelegal\000llk\000evolution\000evolutionlegal\000modversion\000revolution\000' > "$WORK_DIR/index"
+expect "parts that name the ROM" "evolution evolutionlegal lineage lineagelegal modversion" \
+    "$(rom_labels "$WORK_DIR/index" | tr '\n' ' ' | sed 's/ $//')"
+for LABEL in $(rom_labels "$WORK_DIR/index"); do
+    rename_label "$WORK_DIR/index" "$LABEL" || expect "rename $LABEL" 0 1
+done
+expect "names are changed in place" \
+    "u:object_r:lineage_prop:s0 lib_gui ####libeage libeagelegal llk evalution evalutionlegal moaversion revolution" "$(index)"
+expect "nothing is left" "" "$(rom_labels "$WORK_DIR/index")"
 printf 'lib_gui\000limit\000lineage\000llk\000' > "$WORK_DIR/index"
-rename_in_index "$WORK_DIR/index" lineage || expect "second choice" 0 1
-expect "a name that breaks the order is skipped" "lib_gui limit lioeage llk" "$(tr '\000' ' ' < "$WORK_DIR/index" | sed 's/ $//')"
+rename_label "$WORK_DIR/index" lineage || expect "second choice" 0 1
+expect "a name that breaks the order is skipped" "lib_gui limit lioeage llk" "$(index)"
 printf 'ab\000' > "$WORK_DIR/index"
-rename_in_index "$WORK_DIR/index" ab && expect "no name fits" 1 0
+rename_label "$WORK_DIR/index" ab && expect "no name fits" 1 0
+# In an area, only names of the same length are neighbours.
+printf 'adb\000adb_rooz\000adb_root\000init.svc.adb_root\000ada\n\000' > "$WORK_DIR/index"
+rename_label "$WORK_DIR/index" adb_root area || expect "rename in an area" 0 1
+expect "area" "adb adb_rooz ada_root init.svc.ada_root ada+" "$(index)"
+sed -i '$d' "$ROM_NAME_LIST"
+rm -f "$ROM_WORD_LIST"
 mkdir -p "$SYSTEM_ROOT/system/etc/selinux" "$SYSTEM_ROOT/vendor/etc/selinux"
 cat > "$SYSTEM_ROOT/system/etc/selinux/plat_property_contexts" <<'EOF'
 #line 1 "device/lineage/x"
 ro.lineage.version u:object_r:custom_version_prop:s0
+ro.lineage.device u:object_r:custom_version_prop:s0
+ro.modversion u:object_r:custom_version_prop:s0
 ro.lineagelegal.url u:object_r:legal_url_prop:s0
 ro.url.legal u:object_r:legal_url_prop:s0 exact string
 ro.other u:object_r:other_versio_prop:s0
 EOF
 echo 'ro.vendor.x u:object_r:vendor_carrier_prop:s0' > "$SYSTEM_ROOT/vendor/etc/selinux/vendor_property_contexts"
 expect "types that only the ROM uses" "$(printf 'custom_version_prop\tvendor_carrier_prop')" "$(rom_property_types)"
+expect "parts of other names" "legal modversion other ro url vendor x" "$(shared_labels | sort | tr '\n' ' ' | sed 's/ $//')"
 getprop() { [ "$1" != ro.product.device ] || echo tegu; }
 expect "the usual name of the device" tegu "$(rom_device)"
 echo 'ro.lineage.device=tegu_rom' > "$SYSTEM_ROOT/system/build.prop"

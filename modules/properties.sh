@@ -1,6 +1,6 @@
 # shellcheck shell=dash
 # Gives the system properties the values of a stock build.  Part of
-# boot-completed.sh.  Sets index_time if the property index has changed.
+# boot-completed.sh.  Notes in .edited the files whose times it had to restore.
 
 PROPS=$(getprop)
 has_prop() {
@@ -58,6 +58,7 @@ done
 
 model=$(getprop ro.product.model)
 device=$(rom_device)
+prefix=$(product_prefix "$(getprop ro.build.flavor)" "$device")
 release=$(getprop ro.build.version.release)
 id=$(getprop ro.build.id)
 incremental=$(getprop ro.build.version.incremental)
@@ -85,8 +86,9 @@ if [ "${build%%/*}" = "$release" ]; then
     build=${build%%:*}
     stock_id=${build%%/*}
     stock_incremental=${build#*/}
+    # Without a release key, the ID to display ends in the kind of the key.
     props_matching '^ro[.](.*[.])?build[.](display[.])?id$' | while read -r prop; do
-        [ "$(getprop "$prop")" != "$id" ] || set_prop "$prop" "$stock_id"
+        case "$(getprop "$prop")" in "$id"|"$id "*-keys) set_prop "$prop" "$stock_id" ;; esac
     done
     props_matching '^ro[.](.*[.])?build[.]version[.]incremental$' | while read -r prop; do
         [ "$(getprop "$prop")" != "$incremental" ] || set_prop "$prop" "$stock_incremental"
@@ -98,14 +100,21 @@ fix_prop ro.product.product.device "$device"
 fix_prop ro.vendor.build.security_patch "$(getprop ro.build.version.security_patch)"
 fix_prop ro.config.ringtone "unknown"
 
-# Values can hold any character, so they must not become part of a command.
-rom=$(rom_name_pattern)
-getprop | awk -F '[][]' -v pattern="$rom" '
-    tolower($2) !~ pattern && match($0, /: \[/) && tolower(substr($0, RSTART)) ~ pattern { print $2 }
+# The name of the product that was built, such as lineage_tegu.
+[ -z "$prefix" ] || getprop | awk -F '[][]' -v product="$prefix$device" '
+    match($0, /: \[/) && index(substr($0, RSTART), product) { print $2 }
 ' | while IFS= read -r prop; do
-    set_prop "$prop" "$(getprop "$prop" | sed -E "s/($rom)_?//gI")"
+    set_prop "$prop" "$(getprop "$prop" | sed "s/$prefix$device/$device/g")"
 done
-removed=$(props_matching "$rom")
+
+# Values can hold any character, so they must not become part of a command.
+getprop | rom_traces | sed -n 's/^value\t//p' | while IFS= read -r prop; do
+    set_prop "$prop" "$(getprop "$prop" | without_rom_names)"
+done
+removed=$({
+    getprop | rom_traces | sed -n 's/^name\t//p'
+    rom_constants
+} | sort -u)
 for prop in $removed; do resetprop -d "$prop"; done
 # A deleted entry leaves a gap that no stock device has.  Rebuilding an area
 # moves its entries, and processes keep pointers to them, so only an area without
@@ -115,20 +124,63 @@ for prop in $removed; do
     getprop -Z | grep -qF "]: [$(getprop -Z "$prop")]" || resetprop -Z -c "$prop" >/dev/null 2>&1
 done
 
-# What is left is the index that maps names to SELinux types.
-PROPERTIES=/dev/__properties__
-INDEX="$PROPERTIES/property_info"
-if [ -z "$(props_matching "$rom")" ] && [ -f "$INDEX" ]; then
+# --- What the properties leave behind --------------------------------------
+
+# keep_times FILE COMMAND...: runs a command that changes FILE.
+keep_times() {
+    local FILE="$1" TIME
+    shift
     # Seconds and nanoseconds; busybox handles seconds only.
-    index_time=$(/system/bin/stat -c '%Y %y' "$INDEX" | sed -E 's/^([0-9]+) .*[.]([0-9]+) .*/\1 \2/')
-    /system/bin/touch -r "$INDEX" "$MODDIR/.index_time"
-    while IFS= read -r name; do
-        rename_in_index "$INDEX" "$name" || log "the property index still names the ROM"
-    done < "$ROM_NAME_LIST"
-    while read -r type _; do
-        getprop -Z | grep -q ":$type:" || drop_property_type "$PROPERTIES" "$type" ||
-            log "the property type of the ROM stays visible"
+    TIME=$(/system/bin/stat -c '%Y %y' "$FILE" | sed -E 's/^([0-9]+) .*[.]0*([0-9]+) .*/\1 \2/')
+    /system/bin/touch -r "$FILE" "$MODDIR/.time"
+    "$@"
+    /system/bin/touch -r "$MODDIR/.time" "$FILE"
+    rm -f "$MODDIR/.time"
+    printf '%s\t%s\n' "$FILE" "$TIME" >> "$MODDIR/.edited"
+}
+
+# clean_index DIR: the index maps names to SELinux types.
+clean_index() {
+    local LABEL TYPE
+    # A type has to disappear as a whole, before its name changes.
+    while read -r TYPE _; do
+        getprop -Z | grep -q ":$TYPE:" || drop_property_type "$1" "$TYPE" ||
+            log "the property type $TYPE stays visible"
     done < "$ROM_TYPE_LIST"
-    /system/bin/touch -r "$MODDIR/.index_time" "$INDEX"
-    rm -f "$MODDIR/.index_time"
+    rom_labels "$1/property_info" | while IFS= read -r LABEL; do
+        if grep -qxF -- "$LABEL" "$MODDIR/.shared_labels"; then
+            ! grep -qsxF -- "$LABEL" "$ROM_WORD_LIST" ||
+                log "the property index still names $LABEL, because other properties do so, too"
+        elif ! rename_label "$1/property_info" "$LABEL"; then
+            log "the property index still names $LABEL"
+        fi
+    done
+}
+
+# clean_area FILE < parts of the names of deleted properties
+clean_area() {
+    local LABEL
+    while IFS= read -r LABEL; do
+        rename_label "$1" "$LABEL" area || log "$1 still names $LABEL"
+    done
+}
+
+: > "$MODDIR/.edited"
+shared_labels > "$MODDIR/.shared_labels"
+if [ -s "$MODDIR/.shared_labels" ] && ! getprop | rom_traces | grep -q '^name'; then
+    getprop | awk -F '[][]' '/^\[/ { print $2 }' | tr . '\n' | sort -u >> "$MODDIR/.shared_labels"
+    # An area holds the values, too.
+    getprop | property_words | tr -s . '\n' | sort -u > "$MODDIR/.live_labels"
+    cat "$ROM_NAME_LIST" "$ROM_WORD_LIST" "$ROM_PRODUCT_LIST" 2>/dev/null | tr . '\n' |
+        sort -u | grep -vxF -f "$MODDIR/.live_labels" > "$MODDIR/.rom_labels"
+    # Android 15 and later keep a second set for apps that need other values.
+    for directory in /dev/__properties__ /dev/__properties__/appcompat_override; do
+        [ -f "$directory/property_info" ] || continue
+        keep_times "$directory/property_info" clean_index "$directory"
+        "$SYSTEM_GREP" -laiF -f "$MODDIR/.rom_labels" "$directory"/u:* 2>/dev/null | while IFS= read -r file; do
+            rom_labels "$file" | grep -vxF -f "$MODDIR/.live_labels" > "$MODDIR/.labels"
+            [ ! -s "$MODDIR/.labels" ] || keep_times "$file" clean_area "$file" < "$MODDIR/.labels"
+        done
+    done
 fi
+rm -f "$MODDIR/.shared_labels" "$MODDIR/.live_labels" "$MODDIR/.rom_labels" "$MODDIR/.labels"
