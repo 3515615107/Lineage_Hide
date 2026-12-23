@@ -111,6 +111,12 @@ void sync_build_fields(JNIEnv *env, const std::string &hardware) {
         build.write("IS_USER", type == "user");
         build.write("IS_USERDEBUG", type == "userdebug");
     }
+    const std::string debuggable = read_property("ro.debuggable");
+    if (!debuggable.empty()) build.write("IS_DEBUGGABLE", debuggable == "1");
+    // Like Build.getVendorDeviceIdProperty().
+    std::string product = read_property("ro.product.name_for_attestation");
+    if (product.empty()) product = read_property("ro.product.vendor.name");
+    build.write("PRODUCT_FOR_ATTESTATION", product);
     build.write("HARDWARE", hardware);
     StaticFields version(env, "android/os/Build$VERSION");
     for (const BuildField &field : kVersionFields) version.write(field.name, read_property(field.property));

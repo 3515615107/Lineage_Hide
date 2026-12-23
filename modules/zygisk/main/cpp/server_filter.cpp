@@ -225,6 +225,7 @@ bool load_wrapper(JNIEnv *env, std::string &dex) {
         const JNINativeMethod intent_natives[] = {
             {"isHiddenTarget", "(Ljava/lang/String;)Z", reinterpret_cast<void *>(matches<hide_package_query>)},
             {"isHiddenAction", "(Ljava/lang/String;)Z", reinterpret_cast<void *>(matches<hide_action>)},
+            {"isHiddenAuthority", "(Ljava/lang/String;)Z", reinterpret_cast<void *>(matches<hide_unused_authority>)},
         };
         jclass wrapper = load_class(env, loader, load, kWrapperClass, wrapper_natives, std::size(wrapper_natives));
         jclass intents = wrapper ? load_class(env, loader, load, kIntentClass, intent_natives, std::size(intent_natives))

@@ -326,7 +326,7 @@ void filter_list_field(JNIEnv *env, jobject object, jfieldID field) {
 }
 
 bool keep_library(JNIEnv *env, jobject library) {
-    if (hide_package(get_string(env, library, g.library_name)) ||
+    if (hide_library(get_string(env, library, g.library_name)) ||
         hide_package(get_string(env, library, g.library_package)) ||
         !keep_field(env, library, g.library_declaring, keep_versioned)) {
         return false;
@@ -517,6 +517,8 @@ void filter_string_array(JNIEnv *env, jobject reply, Reply kind) {
             kept.push_back(value);
         } else if (kind == Reply::kStringPositions) {
             kept.push_back(nullptr);
+        } else if (kind == Reply::kNativeStringPositions) {
+            kept.push_back(env->NewStringUTF(""));
         }
     }
     const auto size = static_cast<jsize>(kept.size());
@@ -853,6 +855,7 @@ void filter(JNIEnv *env, jobject reply, Reply kind, Resolver resolver, void *coo
         case Reply::kStringArray:
         case Reply::kStringArrayOrNull:
         case Reply::kStringPositions:
+        case Reply::kNativeStringPositions:
         case Reply::kComponentStrings: filter_string_array(env, reply, kind); break;
         case Reply::kInputMethodList: filter_typed_list(env, reply, g.input_method); break;
         case Reply::kChangedPackages: filter_object(env, reply, g.changed_packages); break;

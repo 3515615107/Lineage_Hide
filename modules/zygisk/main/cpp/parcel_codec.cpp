@@ -139,7 +139,8 @@ std::optional<Bytes> filter_features_with_tail(const Bytes &reply, NamePredicate
 
 } // namespace
 
-std::optional<Bytes> filter_service_list(const Bytes &reply, NamePredicate hide) {
+namespace {
+std::optional<Bytes> filter_strings(const Bytes &reply, NamePredicate hide, bool with_values) {
     Reader reader(reply);
     if (!read_success(reader)) return std::nullopt;
     const std::size_t count_position = reader.position();
@@ -147,14 +148,25 @@ std::optional<Bytes> filter_service_list(const Bytes &reply, NamePredicate hide)
     if (!reader.read_int(&count) || !plausible_count(count, reply)) return std::nullopt;
 
     Rewriter rewriter(reply, count_position);
-    std::string name;
+    std::string name, value;
     for (std::int32_t index = 0; index < count; ++index) {
         const std::size_t begin = reader.position();
-        if (!reader.read_string16(&name)) return std::nullopt;
+        if (!reader.read_string16(&name) || (with_values && !reader.read_string16(&value))) {
+            return std::nullopt;
+        }
         if (hide(name)) rewriter.drop(begin, reader.position());
     }
     if (!reader.at_end()) return std::nullopt;
     return rewriter.finish(count);
+}
+} // namespace
+
+std::optional<Bytes> filter_string_list(const Bytes &reply, NamePredicate hide) {
+    return filter_strings(reply, hide, false);
+}
+
+std::optional<Bytes> filter_string_map(const Bytes &reply, NamePredicate hide) {
+    return filter_strings(reply, hide, true);
 }
 
 std::optional<Bytes> filter_service_debug_info(const Bytes &reply, NamePredicate hide) {
@@ -225,7 +237,9 @@ bool has_placeholder(std::string_view parcel) {
 bool restore_placeholders(std::string_view before, std::string_view after, std::string &reply) {
     if (before.size() != after.size()) return false;
     std::vector<std::string> names; // in UTF-16
-    for (std::size_t at = 0; at < after.size(); at += kIntSize) {
+    for (std::size_t at = 0; at < after.size(); ++at) {
+        if (after[at] != '_') continue;
+        // The name may be only a part of its string, as in a URI.
         for (std::size_t unit : {kUnit, std::size_t{1}}) {
             const std::size_t length = underscores(after, at, unit);
             const std::string_view name = before.substr(at, length * unit);
@@ -236,7 +250,7 @@ bool restore_placeholders(std::string_view before, std::string_view after, std::
                 for (char c : name) (wide += c) += '\0';
             }
             names.push_back(std::move(wide));
-            at += length * unit / kIntSize * kIntSize; // the rest is not another name
+            at += length * unit - 1;
             break;
         }
     }

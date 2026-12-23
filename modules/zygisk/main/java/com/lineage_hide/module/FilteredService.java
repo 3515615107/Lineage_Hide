@@ -118,6 +118,7 @@ final class FilteredService extends Binder {
         int uid = getCallingUid();
         if (!isOrdinaryApp(uid)) return service.transact(code, data, reply, flags);
         Parcel request = null;
+        Parcel plain = null;
         try {
             // The output does not need a reply, so this includes one-way calls.
             if (code == SHELL_COMMAND) return shellCommand(data, reply, flags);
@@ -127,13 +128,17 @@ final class FilteredService extends Binder {
             if (intents != null) request = intents.withoutHiddenTargets(code, data);
             if (request == null) return filter(uid, code, data, reply, flags, answersPackageQueries);
             boolean result = filter(uid, code, request, reply, flags, answersPackageQueries);
-            if (reply != null && (flags & FLAG_ONEWAY) == 0) restoreNames(data, request, reply);
+            if (reply != null && (flags & FLAG_ONEWAY) == 0) {
+                plain = intents.withPlainAddresses(code, data);
+                restoreNames(plain != null ? plain : data, request, reply);
+            }
             return result;
         } catch (RemoteException | RuntimeException e) {
             removeWrapper(e);
             throw e;
         } finally {
             if (request != null) request.recycle();
+            if (plain != null) plain.recycle();
         }
     }
 

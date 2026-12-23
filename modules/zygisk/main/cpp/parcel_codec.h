@@ -22,8 +22,12 @@ namespace parcel_codec {
 using NamePredicate = bool (*)(std::string_view);
 using Bytes = std::vector<std::uint8_t>;
 
-// IServiceManager.listServices():  int exception, int count, String16[count].
-std::optional<Bytes> filter_service_list(const Bytes &reply, NamePredicate hide);
+// String[], as from IServiceManager.listServices():  int exception, int count,
+// String16[count].
+std::optional<Bytes> filter_string_list(const Bytes &reply, NamePredicate hide);
+
+// Map<String, String>:  int exception, int count, then String16 key, String16 value.
+std::optional<Bytes> filter_string_map(const Bytes &reply, NamePredicate hide);
 
 // IServiceManager.getServiceDebugInfo():  int exception, int count, then for
 // every element int present, int size, String16 name, int pid.

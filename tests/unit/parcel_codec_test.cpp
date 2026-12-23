@@ -44,6 +44,13 @@ Bytes service_list(const std::vector<std::string> &names) {
     return out;
 }
 
+// The count is that of the pairs.
+Bytes string_map(const std::vector<std::string> &pairs) {
+    Bytes out = service_list(pairs);
+    out[4] = static_cast<std::uint8_t>(pairs.size() / 2);
+    return out;
+}
+
 Bytes debug_info(const std::vector<std::string> &names) {
     Bytes out;
     put_int(out, 0);
@@ -79,10 +86,16 @@ Bytes feature_list(const std::vector<const char *> &names, int trailing_ints = 3
 }
 
 void test_filters() {
-    const auto services = parcel_codec::filter_service_list(
+    const auto services = parcel_codec::filter_string_list(
         service_list({"lineagehardware", "activity", "vendor.lineage.IX/default", "window", ""}),
         hide);
     CHECK(services && *services == service_list({"activity", "window", ""}));
+
+    // The pairs of a map have the layout of a list.
+    const auto map = parcel_codec::filter_string_map(
+        string_map({"org.lineageos.platform", "/system/a.jar", "android.test.base", "/system/b.jar"}), hide);
+    CHECK(map && *map == string_map({"android.test.base", "/system/b.jar"}));
+    CHECK(!parcel_codec::filter_string_map(service_list({"lineage"}), hide));
 
     const auto debug =
         parcel_codec::filter_service_debug_info(debug_info({"a", "lineagetrust", "bcd"}), hide);
@@ -98,22 +111,22 @@ void test_filters() {
     CHECK(grown && *grown == feature_list({"android.hardware.nfc"}, 4));
 
     // Everything hidden leaves an empty, well-formed list.
-    const auto empty = parcel_codec::filter_service_list(service_list({"lineagehealth"}), hide);
+    const auto empty = parcel_codec::filter_string_list(service_list({"lineagehealth"}), hide);
     CHECK(empty && *empty == service_list({}));
 }
 
 void test_untouched() {
-    CHECK(!parcel_codec::filter_service_list(service_list({"activity", "window"}), hide));
-    CHECK(!parcel_codec::filter_service_list(service_list({}), hide));
-    CHECK(!parcel_codec::filter_service_list({}, hide));
+    CHECK(!parcel_codec::filter_string_list(service_list({"activity", "window"}), hide));
+    CHECK(!parcel_codec::filter_string_list(service_list({}), hide));
+    CHECK(!parcel_codec::filter_string_list({}, hide));
 
     Bytes exception = service_list({"lineagehardware"});
     exception[0] = 0xff; // remote exception instead of a result
-    CHECK(!parcel_codec::filter_service_list(exception, hide));
+    CHECK(!parcel_codec::filter_string_list(exception, hide));
 
     Bytes trailing = service_list({"lineagehardware"});
     put_int(trailing, 7); // unknown extra data
-    CHECK(!parcel_codec::filter_service_list(trailing, hide));
+    CHECK(!parcel_codec::filter_string_list(trailing, hide));
 
     // A partially inlined slice continues through a Binder and must be kept.
     Bytes partial = feature_list({"org.lineageos.trust", "android.hardware.wifi"});
@@ -127,10 +140,11 @@ void test_untouched() {
 void test_malformed() {
     const struct {
         Bytes input;
-        decltype(&parcel_codec::filter_service_list) filter;
+        decltype(&parcel_codec::filter_string_list) filter;
     } cases[] = {
         {service_list({"lineagehardware", "activity", "profile"}),
-         parcel_codec::filter_service_list},
+         parcel_codec::filter_string_list},
+        {string_map({"lineagehardware", "a", "b", "c"}), parcel_codec::filter_string_map},
         {debug_info({"lineagehardware", "activity"}), parcel_codec::filter_service_debug_info},
         {feature_list({"org.lineageos.trust", "android.hardware.wifi", nullptr}),
          parcel_codec::filter_feature_list},
@@ -146,7 +160,8 @@ void test_malformed() {
             for (int flips = 0; flips < 3; ++flips) {
                 mutated[random() % mutated.size()] = static_cast<std::uint8_t>(random());
             }
-            (void) parcel_codec::filter_service_list(mutated, hide);
+            (void) parcel_codec::filter_string_list(mutated, hide);
+            (void) parcel_codec::filter_string_map(mutated, hide);
             (void) parcel_codec::filter_service_debug_info(mutated, hide);
             (void) parcel_codec::filter_feature_list(mutated, hide);
         }
@@ -167,6 +182,11 @@ void test_placeholders() {
         CHECK(parcel_codec::has_placeholder(reply));
         CHECK(parcel_codec::restore_placeholders(before, after, reply));
         CHECK(reply == parcel({"x", "Unknown package: " + name + "/" + name + ".", "____", mask + "_"}, 2));
+        const std::string uri = parcel({"x", "content://10@" + name + "/a__b"}, unit);
+        const std::string hidden_uri = parcel({"x", "content://10@" + mask + "/a__b"}, unit);
+        reply = parcel({"Failed to find provider " + mask + " for user 10"}, 2);
+        CHECK(parcel_codec::restore_placeholders(uri, hidden_uri, reply));
+        CHECK(reply == parcel({"Failed to find provider " + name + " for user 10"}, 2));
         CHECK(!parcel_codec::restore_placeholders(before, before, reply));
         CHECK(!parcel_codec::restore_placeholders(before, after + "____", reply));
     }

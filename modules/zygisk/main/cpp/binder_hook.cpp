@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -62,6 +63,8 @@ constexpr const char *kILauncherApps = "android.content.pm.ILauncherApps";
 constexpr const char *kIAppWidgetService = "com.android.internal.appwidget.IAppWidgetService";
 constexpr const char *kIInputMethodManager = "com.android.internal.view.IInputMethodManager";
 constexpr const char *kIAccessibilityManager = "android.view.accessibility.IAccessibilityManager";
+constexpr const char *kIContentService = "android.content.IContentService";
+constexpr const char *kIPermissionController = "android.os.IPermissionController";
 
 using package_filter::Reply;
 
@@ -92,6 +95,8 @@ struct Rule {
     ReplyFilter filter;
     jint code;
     Reply objects = Reply::kNone;
+    // For the authority in a content URI, when a request may have one.
+    NamePredicate hide_uri = nullptr;
 };
 
 constexpr Rule object_rule(const char *descriptor, const char *transaction, Reply objects) {
@@ -104,14 +109,18 @@ std::array g_rules = {
     Rule{kIServiceManager, "getService2", Action::kRewriteName, hide_service, true, nullptr, 0},
     Rule{kIServiceManager, "checkService2", Action::kRewriteName, hide_service, true, nullptr, 0},
     Rule{kIServiceManager, "listServices", Action::kFilterReply, hide_service, false,
-         parcel_codec::filter_service_list, 0},
+         parcel_codec::filter_string_list, 0},
     Rule{kIServiceManager, "getServiceDebugInfo", Action::kFilterReply, hide_service, false,
          parcel_codec::filter_service_debug_info, 0},
     Rule{kIPackageManager, "hasSystemFeature", Action::kRewriteName, hide_feature, false, nullptr,
          0},
     Rule{kIPackageManager, "getSystemAvailableFeatures", Action::kFilterReply, hide_feature, false,
          parcel_codec::filter_feature_list, 0},
-    Rule{kIPackageManager, "resolveContentProvider", Action::kRewriteName, hide_authority, false,
+    Rule{kIPackageManager, "getSystemSharedLibraryNames", Action::kFilterReply, hide_library, false,
+         parcel_codec::filter_string_list, 0},
+    Rule{kIPackageManager, "getSystemSharedLibraryNamesAndPaths", Action::kFilterReply, hide_library,
+         false, parcel_codec::filter_string_map, 0},
+    Rule{kIPackageManagerNative, "hasSystemFeature", Action::kRewriteName, hide_feature, false,
          nullptr, 0},
     Rule{kIPermissionManager, "getPermissionInfo", Action::kRewriteName, hide_rom_permission, false,
          nullptr, 0},
@@ -121,6 +130,14 @@ std::array g_rules = {
          hide_action, false, nullptr, 0},
     Rule{kIActivityManager, "getContentProvider", Action::kProviderLookup, hide_rom_authority, false,
          nullptr, 0},
+    // An observer of a provider that does not exist gets an exception.
+    Rule{kIContentService, "registerContentObserver", Action::kProviderLookup, hide_rom_authority,
+         false, nullptr, 0, Reply::kNone, hide_rom_authority},
+    // ContentResolver asks this only after the provider itself was out of reach.
+    Rule{kIActivityManager, "getMimeTypeFilterAsync", Action::kScanRequest, hide_rom_authority, false,
+         nullptr, 0, Reply::kNone, hide_rom_authority},
+    Rule{kIActivityManager, "checkContentUriPermissionFull", Action::kScanRequest, hide_authority,
+         false, nullptr, 0, Reply::kNone, hide_authority},
     object_rule(kIPackageManager, "getPackageInfo", Reply::kPackageInfo),
     object_rule(kIPackageManager, "getPackageInfoVersioned", Reply::kPackageInfo),
     object_rule(kIPackageManager, "getApplicationInfo", Reply::kApplicationInfo),
@@ -128,6 +145,7 @@ std::array g_rules = {
     object_rule(kIPackageManager, "getReceiverInfo", Reply::kActivityInfo),
     object_rule(kIPackageManager, "getServiceInfo", Reply::kServiceInfo),
     object_rule(kIPackageManager, "getProviderInfo", Reply::kProviderInfo),
+    object_rule(kIPackageManager, "resolveContentProvider", Reply::kProviderInfo),
     object_rule(kIPackageManager, "resolveIntent", Reply::kResolveActivity),
     object_rule(kIPackageManager, "resolveService", Reply::kResolveInfo),
     object_rule(kIPackageManager, "findPersistentPreferredActivity", Reply::kResolveInfo),
@@ -175,7 +193,8 @@ std::array g_rules = {
     object_rule(kIPackageManagerNative, "getPackageInfoWithSigningInfo", Reply::kNativePackage),
     object_rule(kIPackageManagerNative, "getPackageInfoWithSigningInfoForUid",
                 Reply::kNativePackages),
-    object_rule(kIPackageManagerNative, "getNamesForUids", Reply::kStringPositions),
+    object_rule(kIPackageManagerNative, "getNamesForUids", Reply::kNativeStringPositions),
+    object_rule(kIPermissionController, "getPackagesForUid", Reply::kStringArrayOrNull),
     object_rule(kITextServicesManager, "getCurrentSpellChecker", Reply::kSpellChecker),
     object_rule(kITextServicesManager, "getEnabledSpellCheckers", Reply::kSpellCheckers),
     object_rule(kIInputMethodManager, "getInputMethodListLegacy", Reply::kInputMethodList),
@@ -192,7 +211,8 @@ std::array g_rules = {
     Rule{kIActivityManager, "bindServiceInstance", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
     Rule{kIActivityManager, "startService", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
     Rule{kIActivityManager, "peekService", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
-    Rule{kIActivityManager, "grantUriPermission", Action::kScanRequest, hide_package_query, false, nullptr, 0},
+    Rule{kIActivityManager, "grantUriPermission", Action::kScanRequest, hide_package_query, false, nullptr, 0,
+         Reply::kNone, hide_authority},
     Rule{kIActivityTaskManager, "getPackageScreenCompatMode", Action::kRewriteName, hide_package, false, nullptr, 0},
     Rule{kIActivityTaskManager, "startActivity", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
     Rule{kIActivityTaskManager, "startActivities", Action::kRewriteIntent, hide_package_query, false, nullptr, 0},
@@ -217,6 +237,8 @@ struct ParcelMethods {
     jmethodID write_int = nullptr;
     jmethodID write_long = nullptr;
     jmethodID set_data_size = nullptr;
+    jmethodID has_binders = nullptr;
+    jmethodID has_file_descriptors = nullptr;
 };
 
 ParcelMethods g_parcel_methods;
@@ -362,6 +384,12 @@ bool init_parcel_methods(JNIEnv *env) {
     methods.write_long = find_method("writeLong", "(J)V");
     methods.set_data_size = find_method("setDataSize", "(I)V");
     clear_jni_exception(env);
+    methods.has_binders = find_method("hasBinders", "(II)Z");
+    methods.has_file_descriptors = find_method("hasFileDescriptors", "(II)Z");
+    if (env->ExceptionCheck()) {
+        clear_jni_exception(env);
+        methods.has_binders = methods.has_file_descriptors = nullptr;
+    }
 
     g_parcel_methods = methods;
     g_parcel_methods_ready.store(true, std::memory_order_release);
@@ -369,10 +397,13 @@ bool init_parcel_methods(JNIEnv *env) {
     return true;
 }
 
+// A content URI can be long.
+constexpr jsize kMaxTextLength = 1 << 16;
+
 std::string jstring_ascii(JNIEnv *env, jstring value) {
     if (!env || !value) return {};
     const jsize length = env->GetStringLength(value);
-    if (env->ExceptionCheck() || length <= 0 || length > 512) return {};
+    if (env->ExceptionCheck() || length <= 0 || length > kMaxTextLength) return {};
     const jchar *chars = env->GetStringChars(value, nullptr);
     if (!chars) return {};
     try {
@@ -390,12 +421,19 @@ std::string jstring_ascii(JNIEnv *env, jstring value) {
     }
 }
 
-jstring replacement_for(JNIEnv *env, jstring value) {
+// Underscores for the characters from begin to end, or for all of them.
+jstring replacement_for(JNIEnv *env, jstring value, std::size_t begin = 0,
+                        std::size_t end = std::string_view::npos) {
     if (!env || !value) return nullptr;
     const jsize length = env->GetStringLength(value);
-    if (env->ExceptionCheck() || length <= 0 || length > 512) return nullptr;
+    if (env->ExceptionCheck() || length <= 0 || length > kMaxTextLength) return nullptr;
     try {
-        std::u16string replacement(static_cast<size_t>(length), u'_');
+        std::u16string replacement(static_cast<size_t>(length), u'\0');
+        env->GetStringRegion(value, 0, length, reinterpret_cast<jchar *>(replacement.data()));
+        if (env->ExceptionCheck()) return nullptr;
+        end = std::min(end, replacement.size());
+        std::fill(replacement.begin() + static_cast<std::ptrdiff_t>(begin),
+                  replacement.begin() + static_cast<std::ptrdiff_t>(end), u'_');
         return env->NewString(reinterpret_cast<const jchar *>(replacement.data()), length);
     } catch (...) {
         return nullptr;
@@ -608,8 +646,43 @@ constexpr jint kMaxScanBytes = 1024;
 constexpr jint kMinScannedNameLength = 10;
 constexpr jint kMaxScannedNameLength = 80;
 
+// What to replace in a request.
+struct HiddenNames {
+    NamePredicate hide;
+    NamePredicate hide_uri = nullptr; // see Rule
+
+    // The part of text to replace, as offsets; empty if there is none.
+    std::pair<std::size_t, std::size_t> find(std::string_view text) const {
+        constexpr std::string_view kContent = "content://";
+        if (!hide_uri || !text.starts_with(kContent)) return {0, hide(text) ? text.size() : 0};
+        const std::size_t end = std::min(text.find_first_of("/?#", kContent.size()), text.size());
+        // "10@authority" is that of another user.
+        const std::size_t at = text.substr(0, end).rfind('@');
+        const std::size_t begin = at == std::string_view::npos ? kContent.size() : at + 1;
+        // "lineage%73ettings" is another spelling.
+        const std::string name = without_escapes(text.substr(begin, end - begin));
+        const bool hidden = hide_uri(std::string_view(name).substr(name.rfind('@') + 1));
+        return {begin, hidden ? end : begin};
+    }
+    static std::string without_escapes(std::string_view text) {
+        std::string out;
+        for (std::size_t at = 0; at < text.size(); ++at) {
+            unsigned value = 0;
+            if (text[at] == '%' && at + 2 < text.size() &&
+                std::from_chars(text.data() + at + 1, text.data() + at + 3, value, 16).ptr == text.data() + at + 3) {
+                out += static_cast<char>(value);
+                at += 2;
+            } else {
+                out += text[at];
+            }
+        }
+        return out;
+    }
+    jint max_length() const { return hide_uri ? kMaxTextLength : kMaxScannedNameLength; }
+};
+
 bool scrub_name_at(JNIEnv *env, jobject parcel, jint position, jmethodID read, jmethodID write,
-                   NamePredicate hide) {
+                   const HiddenNames &names) {
     env->CallVoidMethod(parcel, g_parcel_methods.set_data_position, position);
     if (env->ExceptionCheck()) {
         clear_jni_exception(env);
@@ -622,8 +695,8 @@ bool scrub_name_at(JNIEnv *env, jobject parcel, jint position, jmethodID read, j
         return false;
     }
     if (!value) return false;
-    const std::string name = jstring_ascii(env, value);
-    jstring replacement = !name.empty() && hide(name) ? replacement_for(env, value) : nullptr;
+    const auto [begin, end] = names.find(jstring_ascii(env, value));
+    jstring replacement = begin < end ? replacement_for(env, value, begin, end) : nullptr;
     env->DeleteLocalRef(value);
     if (!replacement || env->ExceptionCheck()) {
         if (replacement) env->DeleteLocalRef(replacement);
@@ -660,6 +733,55 @@ bool read_bytes(JNIEnv *env, jobject parcel, std::string &bytes) {
     return readable;
 }
 
+// Copies the raw bytes from begin to end, which must not contain an object.
+bool read_segment(JNIEnv *env, jobject parcel, jint begin, jint end, std::string &bytes) {
+    if (begin == end) return true;
+    std::string segment;
+    jobject copy = env->CallStaticObjectMethod(g_parcel_methods.cls, g_parcel_methods.obtain);
+    if (copy && !env->ExceptionCheck()) {
+        env->CallVoidMethod(copy, g_parcel_methods.append_from, parcel, begin, end - begin);
+    }
+    const bool complete = copy && !env->ExceptionCheck() && read_bytes(env, copy, segment) &&
+                          segment.size() == static_cast<std::size_t>(end - begin);
+    clear_jni_exception(env);
+    if (copy) recycle_request(env, copy);
+    bytes += segment;
+    return complete;
+}
+
+// Reads a request around its Binder objects.  Reading into one makes Parcel write
+// a line to the log, and an app can read its own lines.
+bool read_around_objects(JNIEnv *env, jobject parcel, jint size, std::string &bytes) {
+    constexpr jint kObjectSize = 24; // flat_binder_object
+    // Each search looks at all objects, so a request with very many would take minutes.
+    int objects_left = 64;
+    const ParcelMethods &m = g_parcel_methods;
+    if (!m.has_binders || !m.obtain || !m.append_from || !m.recycle) return false;
+    for (jint begin = 0; begin < size;) {
+        const auto contains_object = [&](jint end) {
+            return env->CallBooleanMethod(parcel, m.has_binders, begin, end - begin) ||
+                   (!env->ExceptionCheck() &&
+                    env->CallBooleanMethod(parcel, m.has_file_descriptors, begin, end - begin));
+        };
+        if (!contains_object(size)) {
+            return !env->ExceptionCheck() && read_segment(env, parcel, begin, size, bytes);
+        }
+        // The first object ends at the shortest range that contains one.
+        jint without = begin, with = size;
+        while (with - without > 4 && !env->ExceptionCheck()) {
+            const jint middle = without + (with - without) / 8 * 4;
+            (contains_object(middle) ? with : without) = middle;
+        }
+        if (objects_left-- == 0 || env->ExceptionCheck() || with - begin < kObjectSize ||
+            !read_segment(env, parcel, begin, with - kObjectSize, bytes)) {
+            return false;
+        }
+        bytes.append(kObjectSize, '\0');
+        begin = with;
+    }
+    return true;
+}
+
 // Reads up to limit bytes of a request.  Binder objects in it, which marshall()
 // refuses, read as zeros.
 bool read_request(JNIEnv *env, jobject parcel, std::string &bytes, jint limit = MAX_PARCEL_SIZE) {
@@ -667,6 +789,13 @@ bool read_request(JNIEnv *env, jobject parcel, std::string &bytes, jint limit = 
         if (bytes.size() > static_cast<std::size_t>(limit)) bytes.resize(static_cast<std::size_t>(limit));
         return true;
     }
+    bytes.clear();
+    const jint readable = std::min(MAX_PARCEL_SIZE, env->CallIntMethod(parcel, g_parcel_methods.data_size));
+    if (!env->ExceptionCheck() && readable % 4 == 0 && read_around_objects(env, parcel, readable, bytes)) {
+        if (bytes.size() > static_cast<std::size_t>(limit)) bytes.resize(static_cast<std::size_t>(limit));
+        return true;
+    }
+    clear_jni_exception(env);
     const jint original_position = env->CallIntMethod(parcel, g_parcel_methods.data_position);
     const jint size = std::min(limit, env->CallIntMethod(parcel, g_parcel_methods.data_size));
     env->CallVoidMethod(parcel, g_parcel_methods.set_data_position, 0);
@@ -682,21 +811,28 @@ bool read_request(JNIEnv *env, jobject parcel, std::string &bytes, jint limit = 
     return complete;
 }
 
-// Whether a name to replace starts at position, in UTF-8 or UTF-16.
-bool names_hidden_at(std::string_view bytes, std::size_t position, std::size_t length,
-                     NamePredicate hide) {
+enum class Encoding { kNone, kUtf8, kUtf16 };
+
+// Whether a name to replace starts at position, and in which encoding.  Reading it in
+// the other one makes Parcel report an error to the log.
+Encoding hidden_name_at(std::string_view bytes, std::size_t position, std::size_t length,
+                        const HiddenNames &names) {
+    const auto is_hidden = [&](std::string_view text) {
+        const auto [begin, end] = names.find(text);
+        return begin < end;
+    };
     position += sizeof(jint);
-    if (position + length <= bytes.size() && hide(bytes.substr(position, length))) return true;
-    if (position + length * 2 > bytes.size()) return false;
+    if (position + length <= bytes.size() && is_hidden(bytes.substr(position, length))) return Encoding::kUtf8;
+    if (position + length * 2 > bytes.size()) return Encoding::kNone;
     std::string name;
     for (std::size_t i = 0; i < length; ++i) {
-        if (bytes[position + i * 2 + 1] != 0) return false;
+        if (bytes[position + i * 2 + 1] != 0) return Encoding::kNone;
         name.push_back(bytes[position + i * 2]);
     }
-    return hide(name);
+    return is_hidden(name) ? Encoding::kUtf16 : Encoding::kNone;
 }
 
-jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide,
+jobject filtered_scanned_request(JNIEnv *env, jobject parcel, const HiddenNames &names,
                                  jint scan_limit = kMaxScanBytes) {
     if (!g_parcel_methods.obtain || !g_parcel_methods.append_from || !g_parcel_methods.recycle ||
         env->ExceptionCheck()) return nullptr;
@@ -716,25 +852,20 @@ jobject filtered_scanned_request(JNIEnv *env, jobject parcel, NamePredicate hide
     int hits = 0;
     std::string bytes;
     // The last name may start right before the limit.
-    const jint readable = scan_limit + 4 + 2 * kMaxScannedNameLength;
+    const jint readable = scan_limit + 4 + 2 * names.max_length();
     if (!copy || env->ExceptionCheck() || !read_request(env, copy, bytes, readable)) bytes.clear();
     const jint limit = std::min(scan_limit, static_cast<jint>(bytes.size()));
     for (jint position = 0; !env->ExceptionCheck() && position <= limit - 4; position += 4) {
         jint length = 0;
         std::memcpy(&length, bytes.data() + position, sizeof(length));
-        if (length < kMinScannedNameLength || length > kMaxScannedNameLength ||
-            !names_hidden_at(bytes, static_cast<std::size_t>(position),
-                             static_cast<std::size_t>(length), hide)) {
-            continue;
-        }
-        if (g_parcel_methods.read_string8 &&
-            scrub_name_at(env, copy, position, g_parcel_methods.read_string8,
-                          g_parcel_methods.write_string8, hide)) {
-            ++hits;
-            continue;
-        }
-        if (scrub_name_at(env, copy, position, g_parcel_methods.read_string,
-                          g_parcel_methods.write_string, hide)) {
+        if (length < kMinScannedNameLength || length > names.max_length()) continue;
+        const Encoding encoding = hidden_name_at(bytes, static_cast<std::size_t>(position),
+                                                 static_cast<std::size_t>(length), names);
+        const bool wide = encoding == Encoding::kUtf16;
+        const ParcelMethods &m = g_parcel_methods;
+        if (encoding != Encoding::kNone && (wide || m.read_string8) &&
+            scrub_name_at(env, copy, position, wide ? m.read_string : m.read_string8,
+                          wide ? m.write_string : m.write_string8, names)) {
             ++hits;
         }
     }
@@ -833,7 +964,7 @@ void restore_names(JNIEnv *env, jobject original, jobject rewritten, jobject rep
 jobject filtered_package_query(JNIEnv *env, jobject parcel) {
     // Few requests name a hidden package, and scanning them is slow.
     return g_parcel_methods.marshall && request_mentions_hidden_package(env, parcel, true)
-               ? filtered_scanned_request(env, parcel, hide_package_query, MAX_PARCEL_SIZE)
+               ? filtered_scanned_request(env, parcel, {hide_package_query}, MAX_PARCEL_SIZE)
                : nullptr;
 }
 
@@ -906,7 +1037,7 @@ constexpr std::array kPackageInterfaces = {
     kIDomainVerificationManager, kILocaleManager,
     // These reject a package that does not belong to the caller, but in another
     // way than one that does not exist.
-    "android.os.IPermissionController", "android.app.usage.IStorageStatsManager",
+    kIPermissionController, "android.app.usage.IStorageStatsManager",
     "android.app.admin.IDevicePolicyManager", "android.app.IWallpaperManager",
     "android.media.session.ISessionManager", "android.hardware.fingerprint.IFingerprintService",
     "android.app.sdksandbox.ISdkSandboxManager", "android.app.job.IJobScheduler",
@@ -918,6 +1049,13 @@ bool is_package_interface(JNIEnv *env, jobject data) {
         if (interface_name_position(env, data, descriptor) >= 0) return true;
     }
     return false;
+}
+
+// Whether a one-way call with this code may ask about a content URI.
+bool may_have_uri(jint code) {
+    return std::any_of(g_rules.begin(), g_rules.end(), [&](const Rule &rule) {
+        return rule.code == code && rule.hide_uri;
+    });
 }
 
 const Rule *find_rule(JNIEnv *env, jint code, jobject data_obj, jint *name_position) {
@@ -953,8 +1091,9 @@ jboolean transact_rewritten(JNIEnv *env, jobject target, jint code, jobject orig
 jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, jobject data_obj,
                            jobject reply_obj, jint flags, const bool *package_queries) {
     const bool one_way = (flags & TF_ONE_WAY) != 0;
-    // The framework's own one-way calls name nothing that is hidden.
-    if (!env || env->ExceptionCheck() || !data_obj || (one_way && !package_queries)) {
+    // Few of the framework's one-way calls can name anything that is hidden.
+    if (!env || env->ExceptionCheck() || !data_obj ||
+        (one_way && !package_queries && !may_have_uri(code))) {
         return g_transact(env, target, code, data_obj, reply_obj, flags);
     }
 
@@ -969,10 +1108,10 @@ jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, job
                                             rule->app_caller_only);
         } else if (rule && (rule->action == Action::kScanRequest ||
                             (rule->action == Action::kRewriteIntent && !package_queries))) {
-            request = filtered_scanned_request(env, data_obj, rule->hide);
+            request = filtered_scanned_request(env, data_obj, {rule->hide, rule->hide_uri});
         } else if (rule && rule->action == Action::kProviderLookup) {
-            request = filtered_scanned_request(env, data_obj,
-                                               package_queries ? hide_unused_authority : hide_authority);
+            const NamePredicate hide = package_queries ? hide_unused_authority : hide_authority;
+            request = filtered_scanned_request(env, data_obj, {hide, rule->hide_uri ? hide : nullptr});
             // The classes of the ROM rely on its settings provider.
             if (request && !package_queries && called_by_rom_class(env)) {
                 recycle_request(env, std::exchange(request, nullptr));
@@ -996,7 +1135,7 @@ jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, job
         // Files that a ROM app shares arrive through its provider, and then
         // access has been granted.  Without a grant "denied" would reveal the
         // provider, so ask again for a name that does not exist.
-        jobject retry = filtered_scanned_request(env, data_obj, rule->hide);
+        jobject retry = filtered_scanned_request(env, data_obj, {rule->hide, rule->hide_uri});
         return retry ? transact_rewritten(env, target, code, data_obj, retry, reply_obj, flags) : result;
     }
     if (rule && rule->action == Action::kFilterObjects && result != JNI_FALSE && reply_obj &&
@@ -1088,7 +1227,8 @@ Transact hook_binder_proxy(JNIEnv *env, zygisk::Api *api, Transact hook) {
 
 bool install_jni_hook(JNIEnv *env, zygisk::Api *api, bool system_filter_active) {
     g_filter_system_services = !system_filter_active;
-    g_transact = hook_binder_proxy(env, api, hook_transact_native);
+    // A Zygisk that also runs modules in the children of an App Zygote gets here twice.
+    if (Transact original = hook_binder_proxy(env, api, hook_transact_native)) g_transact = original;
     return g_transact != nullptr;
 }
 

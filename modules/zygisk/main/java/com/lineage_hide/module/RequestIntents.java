@@ -1,7 +1,9 @@
 package com.lineage_hide.module;
 
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.Parcel;
@@ -10,6 +12,7 @@ import android.util.SparseArray;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Collection;
 
 /**
  * Finds the intent in the calls of an AIDL interface, whatever the method and the version of
@@ -19,6 +22,13 @@ import java.util.Arrays;
  * them, after a few binders, strings and numbers.
  */
 final class RequestIntents {
+    /**
+     * With these an app returns an intent that it got from the system, which compares it. The
+     * result of an activity belongs to its caller, and may be anything.
+     */
+    private static final Collection<String> RETURNING = Arrays.asList(
+            "publishService", "unbindFinished", "serviceDoneExecuting", "finishActivity");
+
     private static final class Call {
         /** The types of the arguments before the intent. */
         final Class<?>[] before;
@@ -39,8 +49,7 @@ final class RequestIntents {
         Class<?> stub = Class.forName(descriptor + "$Stub");
         for (Method method : Class.forName(descriptor).getDeclaredMethods()) {
             int position = intentPosition(method.getParameterTypes());
-            // The result of an activity belongs to its caller, and may be anything.
-            if (position < 0 || method.getName().equals("finishActivity")) continue;
+            if (position < 0 || RETURNING.contains(method.getName())) continue;
             Field code = stub.getDeclaredField("TRANSACTION_" + method.getName());
             code.setAccessible(true);
             calls.put(code.getInt(null), new Call(method, position));
@@ -61,6 +70,18 @@ final class RequestIntents {
 
     /** Returns the request to send instead, or null if it may stay as it is. */
     Parcel withoutHiddenTargets(int code, Parcel data) {
+        return rewrite(code, data, false);
+    }
+
+    /**
+     * The original request without the escapes in the addresses that are hidden, or null if there
+     * are none. That is how the messages of Android show them.
+     */
+    Parcel withPlainAddresses(int code, Parcel data) {
+        return rewrite(code, data, true);
+    }
+
+    private Parcel rewrite(int code, Parcel data, boolean plain) {
         Call call = calls.get(code);
         if (call == null) return null;
         data.setDataPosition(0);
@@ -83,7 +104,8 @@ final class RequestIntents {
             boolean changed = false;
             for (int i = 0; intents != null && i < intents.length; i++) {
                 for (Intent intent = intents[i]; intent != null; intent = intent.getSelector()) {
-                    changed |= hideTarget(intent);
+                    changed |= replaceUris(intent, plain);
+                    if (!plain) changed |= hideTarget(intent);
                 }
             }
             if (!changed) return null;
@@ -131,6 +153,54 @@ final class RequestIntents {
         return changed;
     }
 
+    /**
+     * An intent that grants access to a provider of the ROM fails with an exception; one for a
+     * provider that does not exist is sent.
+     */
+    private static boolean replaceUris(Intent intent, boolean plain) {
+        Uri data = replacementOf(intent.getData(), plain);
+        boolean changed = data != intent.getData();
+        if (changed) intent.setDataAndType(data, intent.getType());
+        ClipData clip = intent.getClipData();
+        boolean replaceClip = false;
+        for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            replaceClip |= replacementOf(item.getUri(), plain) != item.getUri();
+            if (item.getIntent() != null) changed |= replaceUris(item.getIntent(), plain);
+        }
+        if (!replaceClip) return changed;
+        ClipData copy = null;
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            item = new ClipData.Item(item.getText(), item.getHtmlText(), item.getIntent(),
+                    replacementOf(item.getUri(), plain));
+            if (copy == null) {
+                copy = new ClipData(clip.getDescription(), item);
+            } else {
+                copy.addItem(item);
+            }
+        }
+        intent.setClipData(copy);
+        return true;
+    }
+
+    /**
+     * Another address if this one belongs to a provider of the ROM. It may spell the name with
+     * escapes, "lineage%73ettings", and "10@NAME" is that of another user.
+     */
+    private static Uri replacementOf(Uri uri, boolean plain) {
+        if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null) return uri;
+        String authority = uri.getAuthority();
+        int start = authority.lastIndexOf('@') + 1;
+        String name = authority.substring(start);
+        if (!isHiddenAuthority(name)) return uri;
+        String user = Uri.encode(authority.substring(0, start),
+                uri.getEncodedAuthority().indexOf('@') < 0 ? null : "@");
+        if (!plain) return uri.buildUpon().encodedAuthority(user + blank(name)).build();
+        return uri.getEncodedAuthority().equals(user + name) ? uri
+                : uri.buildUpon().encodedAuthority(user + name).build();
+    }
+
     private static String blank(String name) {
         char[] characters = new char[name.length()];
         Arrays.fill(characters, '_');
@@ -141,4 +211,6 @@ final class RequestIntents {
     private static native boolean isHiddenTarget(String name);
 
     private static native boolean isHiddenAction(String action);
+
+    private static native boolean isHiddenAuthority(String authority);
 }

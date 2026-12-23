@@ -28,6 +28,7 @@ enum class Reply {
     kStringArrayOrNull,  // null when nothing is left
     kComponentStrings,   // String[] of "package/class"
     kStringPositions,  // String[] whose positions matter
+    kNativeStringPositions,  // likewise, for native callers, which expect no null
     kStringList,
     kHomeActivities,       // ComponentName, out List<ResolveInfo>
     kPreferredActivities,  // int, out List<IntentFilter>, out List<ComponentName>
