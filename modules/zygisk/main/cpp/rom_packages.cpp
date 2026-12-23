@@ -6,6 +6,7 @@
 
 namespace {
 std::vector<std::string> g_names;
+std::vector<std::string> g_words;
 std::vector<std::string> g_packages;
 std::vector<std::string> g_paths;
 std::vector<std::string> g_services;
@@ -20,6 +21,16 @@ std::size_t find_name(std::string_view text, std::string_view name) {
     const auto at = std::search(text.begin(), text.end(), name.begin(), name.end(),
                                 [](char a, char b) { return lower(a) == b; });
     return at == text.end() ? std::string_view::npos : static_cast<std::size_t>(at - text.begin());
+}
+
+bool is_letter(char c) { return lower(c) >= 'a' && lower(c) <= 'z'; }
+
+bool contains_word(std::string_view text, std::string_view word) {
+    for (std::size_t at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
+        const std::size_t end = at + word.size();
+        if ((at == 0 || !is_letter(text[at - 1])) && (end == text.size() || !is_letter(text[end]))) return true;
+    }
+    return false;
 }
 
 // The part of a package name up to the first label with a name of the ROM.
@@ -104,8 +115,9 @@ bool is_named_after_package(std::string_view name) {
 }
 } // namespace
 
-void load_rom_names(int list_fd) {
+void load_rom_names(int list_fd, int word_list_fd) {
     g_names = read_list(list_fd);
+    g_words = read_list(word_list_fd);
     find_namespaces();
 }
 
@@ -128,6 +140,8 @@ void load_framework_names(int list_fd) { g_framework_names = read_list(list_fd);
 bool contains_rom_name(std::string_view text) {
     return std::any_of(g_names.begin(), g_names.end(), [&](const std::string &name) {
         return find_name(text, name) != std::string_view::npos;
+    }) || std::any_of(g_words.begin(), g_words.end(), [&](const std::string &word) {
+        return contains_word(text, word);
     });
 }
 
@@ -150,6 +164,8 @@ bool hide_service(std::string_view service) {
 }
 
 bool hide_feature(std::string_view feature) { return in_rom_namespace(feature); }
+
+bool hide_library(std::string_view library) { return hide_package(library) || in_rom_namespace(library); }
 
 bool hide_authority(std::string_view authority) {
     return authority.find('.') == std::string_view::npos && contains_rom_name(authority);

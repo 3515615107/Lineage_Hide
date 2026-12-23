@@ -71,6 +71,22 @@ int main(int argc, char **argv) {
     CHECK(contains_rom_name("x LineageOS y"));
     CHECK(contains_rom_name("ADBRootService"));
     CHECK(!contains_rom_name("linea.ge"));
+    // An ordinary word counts between separators and in lower case only.
+    const std::string words = std::string(argv[1]) + "/words.txt";
+    file = std::fopen(words.c_str(), "w");
+    CHECK(file);
+    std::fputs("evolution\n", file);
+    std::fclose(file);
+    load_rom_names(open(path.c_str(), O_RDONLY), open(words.c_str(), O_RDONLY));
+    CHECK(contains_rom_name("org.evolution.settings"));
+    CHECK(contains_rom_name("evolution"));
+    CHECK(contains_rom_name("evolution_tegu"));
+    CHECK(!contains_rom_name("com.example.revolution"));
+    CHECK(!contains_rom_name("evolutionary"));
+    CHECK(!contains_rom_name("android.view.Evolution"));
+    CHECK(contains_rom_name("LineageOS"));
+    load_rom_names(open(path.c_str(), O_RDONLY));
+    CHECK(!contains_rom_name("org.evolution.settings"));
     file = std::fopen(path.c_str(), "w");
     CHECK(file);
     std::fputs("# comment\n\norg.lineageos.etar\ncom.stevesoltys.seedvault\r\nlineageos.platform\n"

@@ -7,13 +7,18 @@
     "adbroot",
     "aospa",
     "calyxos",
+    "chaldeaprjkt",
     "crdroid",
     "googlecamera.fishfood",
+    "libremobileos",
     "lineage",
+    "lmo_freeform",
     "mtg.gms",
     "omnirom",
+    "pihooks",
     "pixelexperience",
     "protonaosp",
+    "ro.modversion",
     "seedvault"
   ],
   "susfs_find_roots": [

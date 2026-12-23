@@ -12,8 +12,9 @@
 // Skips comments and empty lines.
 std::vector<std::string> read_list(int list_fd);
 
-// Names of the ROM in lower case, such as "lineage" (rom_names).
-void load_rom_names(int list_fd);
+// Names of the ROM in lower case, such as "lineage" (rom_names), and those that are
+// also ordinary words, such as "evolution" (rom_words).
+void load_rom_names(int list_fd, int word_list_fd = -1);
 const std::vector<std::string> &rom_names();
 // The ROM's packages (hidden_packages.txt).  A third-party app is never on this
 // list: "lineage" alone also matches popular games.
@@ -29,7 +30,8 @@ void load_hidden_services(int list_fd);
 // What the framework that runs in every app mentions of the ROM (framework_names).
 void load_framework_names(int list_fd);
 
-// Whether text contains one of the names, in any case.
+// Whether text contains one of the names, in any case, or one of the words between
+// dots or other separators, in lower case: "org.evolution.x", but not "Evolution".
 bool contains_rom_name(std::string_view text);
 // Whether a dotted name starts like the ROM's packages: "org.lineageos.x" does if
 // there is a package org.lineageos.y, but com.example.lineage never does.  A
@@ -39,6 +41,8 @@ bool in_rom_namespace(std::string_view name);
 bool hide_package(std::string_view package);
 bool hide_service(std::string_view service);
 bool hide_feature(std::string_view feature);
+// Shared libraries, such as org.lineageos.platform.
+bool hide_library(std::string_view library);
 // The ROM's settings provider.  Other providers of the ROM are those of its
 // apps; hiding them would break sharing a file from those apps.
 bool hide_authority(std::string_view authority);

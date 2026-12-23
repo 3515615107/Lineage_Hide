@@ -11,6 +11,7 @@ constexpr std::uint8_t kBitString = 0x03;
 constexpr std::uint8_t kOid = 0x06;
 constexpr std::uint8_t kUtf8String = 0x0c;
 constexpr std::uint8_t kPrintableString = 0x13;
+constexpr std::uint8_t kT61String = 0x14;
 constexpr std::uint8_t kIa5String = 0x16;
 constexpr std::uint8_t kConstructed = 0x20;
 constexpr int kMaxDepth = 12;
@@ -70,6 +71,28 @@ void write_tlv(Bytes &out, std::uint8_t tag, const Bytes &content) {
     out.insert(out.end(), content.begin(), content.end());
 }
 
+// Whether an organization (2.5.4.10) in the certificate is one of the signers.  Parts
+// of other names do not count, because the certificates of users' apps come here, too.
+bool names_signer(const Bytes &in, std::size_t begin, std::size_t end, int depth, const Signers &signers) {
+    constexpr std::array<std::uint8_t, 3> kOrganization = {0x55, 0x04, 0x0a};
+    bool organization = false;
+    while (depth <= kMaxDepth && begin < end) {
+        Tlv item{};
+        if (!read_tlv(in, begin, end, item)) return false;
+        const auto content = in.begin() + static_cast<std::ptrdiff_t>(item.content);
+        const auto content_end = content + static_cast<std::ptrdiff_t>(item.length);
+        if (item.tag & kConstructed) {
+            if (names_signer(in, item.content, item.content + item.length, depth + 1, signers)) return true;
+        } else if (item.tag == kOid) {
+            organization = std::equal(content, content_end, kOrganization.begin(), kOrganization.end());
+        } else if (organization && std::find(signers.begin(), signers.end(),
+                                             std::string(content, content_end)) != signers.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Keeps the first bytes and the last one: sign, magnitude and oddness of an
 // integer survive, and so does the unused-bits prefix of a bit string.
 void perturb(Bytes &value) {
@@ -102,7 +125,7 @@ public:
                 attribute = content.size() == 3 && content[0] == 0x55 && content[1] == 0x04
                                 ? content[2]
                                 : 0;
-            } else if (item.tag == kUtf8String || item.tag == kPrintableString ||
+            } else if (item.tag == kUtf8String || item.tag == kPrintableString || item.tag == kT61String ||
                        item.tag == kIa5String) {
                 replace_name(attribute, content);
             } else if (item.tag == kInteger && content.size() >= kMinIdentifyingInteger) {
@@ -159,7 +182,7 @@ private:
 
 std::optional<Bytes> scrub_certificate(const Bytes &certificate, const Signers &signers,
                                        const std::string &manufacturer) {
-    if (!contains_signer(certificate, signers)) return std::nullopt;
+    if (!names_signer(certificate, 0, certificate.size(), 0, signers)) return std::nullopt;
     Bytes out;
     out.reserve(certificate.size() + 32);
     if (!Rewriter(certificate, signers, manufacturer).rewrite(0, certificate.size(), 0, out)) {

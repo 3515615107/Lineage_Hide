@@ -94,6 +94,9 @@ int main() {
     CHECK(well_formed(certificate, 0, certificate.size()));
     CHECK(!cert_scrub::scrub_certificate(certificate, {}, "Google"));
     CHECK(!cert_scrub::scrub_certificate(certificate, {"crDroid"}, "Google"));
+    // A user's app of "LineageOS Fans" is not the ROM's, nor is one from Seattle.
+    CHECK(!cert_scrub::scrub_certificate(certificate, {"Lineage"}, "Google"));
+    CHECK(!cert_scrub::scrub_certificate(certificate, {"Seattle"}, "Google"));
 
     const auto scrubbed = scrub_certificate(certificate, "Google");
     CHECK(scrubbed);
@@ -117,6 +120,15 @@ int main() {
     // A name that needs longer length fields.
     const auto longer = scrub_certificate(certificate, std::string(300, 'x'));
     CHECK(longer && well_formed(*longer, 0, longer->size()));
+
+    // Old tools write names as T61 strings.
+    Bytes old = certificate;
+    for (std::size_t i = 0; i + 2 < old.size(); ++i) {
+        if (old[i] == 0x0c && old[i + 1] == 9 && old[i + 2] == 'L') old[i] = 0x14;
+    }
+    CHECK(old != certificate);
+    const auto from_old = scrub_certificate(old, "Google");
+    CHECK(from_old && !contains(*from_old, "LineageOS") && contains(*from_old, "Google Inc."));
 
     // Certificates of other vendors stay untouched, and so does a scrubbed one.
     CHECK(!scrub_certificate(*scrubbed, "Google"));
