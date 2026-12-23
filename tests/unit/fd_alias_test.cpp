@@ -60,7 +60,8 @@ int main(int argc, char **argv) {
     const int other = open_ro("/other.apk");
     CHECK(lseek(fd, 4, SEEK_SET) == 4);
 
-    CHECK(alias_inherited_fds(open_ro("/map")) == 2);
+    const AliasResult result = alias_inherited_fds(open_ro("/map"));
+    CHECK(result.replaced == 2 && result.failed == 3);
 
     // Same number, flags, offset and content; only the name differs.
     char byte = 0;
@@ -74,6 +75,6 @@ int main(int argc, char **argv) {
     CHECK(link_of(gone) == dir + "/lineage-gone.apk");
     CHECK(link_of(other) == dir + "/other.apk");
 
-    CHECK(alias_inherited_fds(-1) == 0);
+    CHECK(alias_inherited_fds(-1).replaced == 0);
     std::puts("fd_alias: ok");
 }

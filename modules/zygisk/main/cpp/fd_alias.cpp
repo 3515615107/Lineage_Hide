@@ -82,13 +82,13 @@ bool redirect(int fd, const std::string &copy_path) {
 }
 } // namespace
 
-int alias_inherited_fds(int map_fd) {
-    if (map_fd < 0) return 0;
+AliasResult alias_inherited_fds(int map_fd) {
+    AliasResult result;
+    if (map_fd < 0) return result;
     const AliasMap map = parse_map(read_all(map_fd));
     close(map_fd);
-    if (map.empty()) return 0;
+    if (map.empty()) return result;
 
-    int redirected = 0;
     char target[PATH_MAX];
     for (const int fd : open_descriptors()) {
         const std::string link = "/proc/self/fd/" + std::to_string(fd);
@@ -97,9 +97,9 @@ int alias_inherited_fds(int map_fd) {
         const std::string_view path(target, static_cast<std::size_t>(length));
         for (const auto &[original, copy] : map) {
             if (path != original) continue;
-            if (redirect(fd, copy)) ++redirected;
+            ++(redirect(fd, copy) ? result.replaced : result.failed);
             break;
         }
     }
-    return redirected;
+    return result;
 }

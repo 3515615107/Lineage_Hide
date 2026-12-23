@@ -44,15 +44,18 @@ SANITIZERS=undefined build code_mapping code_mapping.cpp &
 pids+=($!)
 build rom_packages rom_packages.cpp environment.cpp &
 pids+=($!)
+build zygisk_record zygisk_record.cpp &
+pids+=($!)
 build fd_alias fd_alias.cpp
 for pid in "${pids[@]}"; do wait "$pid"; done
 "$WORK_DIR/parcel_codec_test"
 "$WORK_DIR/config_test"
 "$WORK_DIR/cert_scrub_test"
-mkdir "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages" "$WORK_DIR/start_guard" "$WORK_DIR/code_mapping"
+mkdir "$WORK_DIR/zygisk_record" "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages" "$WORK_DIR/start_guard" "$WORK_DIR/code_mapping"
 "$WORK_DIR/code_mapping_test" "$WORK_DIR/code_mapping"
 "$WORK_DIR/start_guard_test" "$WORK_DIR/start_guard"
 "$WORK_DIR/shell_filter_test" "$WORK_DIR/rom_packages"
 "$WORK_DIR/fd_alias_test" "$WORK_DIR/fd_alias"
+"$WORK_DIR/zygisk_record_test" "$WORK_DIR/zygisk_record"
 "$WORK_DIR/rom_packages_test" "$WORK_DIR/rom_packages"
 echo "All host tests passed."

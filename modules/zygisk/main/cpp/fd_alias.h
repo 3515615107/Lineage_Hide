@@ -15,6 +15,9 @@
 //
 // Points every inherited descriptor of a listed original at its copy, keeping
 // the descriptor number, flags and offset.  Must run before specialization so
-// zygote's descriptor table records the copy.  Returns how many descriptors
-// were redirected.  Takes ownership of map_fd.
-int alias_inherited_fds(int map_fd);
+// zygote's descriptor table records the copy.  Takes ownership of map_fd.
+struct AliasResult {
+    int replaced = 0;
+    int failed = 0; // still points at a listed original
+};
+AliasResult alias_inherited_fds(int map_fd);

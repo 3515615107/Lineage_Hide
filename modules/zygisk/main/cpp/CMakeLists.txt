@@ -21,6 +21,7 @@ add_library(lineage_hide SHARED
     server_filter.cpp
     shell_filter.cpp
     start_guard.cpp
+    zygisk_record.cpp
     log.cpp
 )
 
