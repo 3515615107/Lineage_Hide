@@ -111,6 +111,20 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、custom ROM hiding、Android 16 / 17.
   (`susfs_visible_packages` in `config.json`).  If something else replaces the
   filter in the first five minutes after the boot, the module sets its own again,
   because the ROM's own apps would lose access to their files;
+- **Sensitive Props Mod (`sensitive_props`) clashes with this module.**  Tested with
+  v6.6.0-hexpatch, whose `service.sh` "deletes" the properties of known ROMs after the
+  unlock and then once an hour, by changing a part of their name in memory.  All
+  properties below that part go with it: in a test, deleting `ro.boottime.adb_root` and
+  `init.svc_debug_pid.adb_root` that way left about 300 others that nothing can look up,
+  though they are still listed, which is a trace in itself.
+  - This module removes the ROM's properties first, so that nothing is left to delete,
+    and copes with what the other one has left behind.  It cannot repair the damaged
+    properties; the next restart does.
+  - Better avoid the overlap.  Newer sources have a switch for that cleaner,
+    `propscleaner_cron=false` in `/data/adb/modules/sensitive_props/config.prop`.  The
+    version number is the same; if the file has no such line, disable the module in the
+    root manager.
+  - Expect the same from other tools that "hexpatch" or "stealth delete" properties;
 - If the module mount or `/system/bin/service` / `/system/bin/pm` path is still
   exposed after installing the module, install the MetaModule:
   <https://kernelsu.org/guide/metamodule.html>;

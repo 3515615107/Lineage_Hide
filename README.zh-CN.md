@@ -95,6 +95,17 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
   其他模块需要放行的软件包请在 WebUI 中添加（`config.json` 的
   `susfs_visible_packages`）。
   如果过滤器在开机后五分钟内被替换，本模块会重新设置，否则 ROM 自带应用将无法访问自己的文件；
+- **Sensitive Props Mod（`sensitive_props`）与本模块冲突**。测试版本为 v6.6.0-hexpatch，
+  其 `service.sh` 在解锁后以及此后每小时，通过改写内存中属性名的一部分来“删除”已知 ROM 的属性，
+  该部分之下的所有属性会一并失效：测试中以此方式删除 `ro.boottime.adb_root` 与
+  `init.svc_debug_pid.adb_root` 后，另有约 300 个属性无法再按名称查询，却仍出现在列表中，
+  这本身就是痕迹。
+  - 本模块会先行删除 ROM 属性，使其无可删除，并能处理其留下的残余；但无法修复已损坏的属性，
+    重启后即可恢复；
+  - 建议避免功能重叠：较新的源码为该清理功能提供了开关，即
+    `/data/adb/modules/sensitive_props/config.prop` 中的 `propscleaner_cron=false`。
+    两者版本号相同；如果文件中没有这一行，请在 root 管理器中停用该模块；
+  - 其他以 “hexpatch” 或 “stealth delete” 方式删除属性的工具可能有同样的影响；
 - 安装模块后如果模块挂载或 `/system/bin/service` / `/system/bin/pm` 路径仍暴露，
   需要安装元模块（MetaModule）：
   <https://kernelsu.org/guide/metamodule.html>；
