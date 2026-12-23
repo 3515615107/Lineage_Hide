@@ -4,7 +4,7 @@ MODDIR=${0%/*}
 
 set_note "$MODDIR" # the module is on again
 
-# Runs before the metamodule mounts anything, so these are the ROM's own files.
+# In KernelSU, this runs before the metamodule mounts anything.
 # After an OTA, boot-completed.sh patches the new ones.
 drop_stale_libraries "$MODDIR" >> "$MODDIR/stale_libraries"
 
@@ -47,7 +47,7 @@ rm -f "$MODDIR/system_filter_checked"
 # this boot it may map its code from the file instead; see
 # zygisk/main/cpp/code_mapping.h.
 rm -f "$MODDIR/hidden_library"
-if [ ! -e /sys/module/susfs_guard_lkm ] &&
+if [ ! -e /sys/module/susfs_guard_lkm ] && susfs_has SUS_MAP && susfs_reports_errors &&
     ksu_susfs add_sus_map "$MODDIR/zygisk/arm64-v8a.so" >/dev/null 2>&1 &&
     ksu_susfs add_sus_map "$MODDIR/zygisk/armeabi-v7a.so" >/dev/null 2>&1; then
     cp "$MODDIR/boot_id" "$MODDIR/hidden_library"

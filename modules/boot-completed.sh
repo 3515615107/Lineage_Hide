@@ -48,13 +48,22 @@ rm -f "$MODDIR/.edited"
 
 sh "$MODDIR/hide-files.sh"
 
+# system_server starts long before this, and the module notes it there.
+grep -qs "^$boot " "$MODDIR/zygisk_in_use" || {
+    set_note "$MODDIR" "Zygisk is not active, so apps are not filtered / Zygisk 未启用，应用未被过滤"
+    log "Zygisk has not loaded the module in this boot; apps are not filtered"
+}
+
 # An OTA or an update of the media module has replaced them.
 [ ! -s "$MODDIR/stale_libraries" ] || sort -u "$MODDIR/stale_libraries" | while IFS= read -r line; do
-    if patch_library "$MODDIR" "$MODDIR/local/bin/rename_symbol" "$line" >/dev/null 2>&1; then
+    if ! patch_library "$MODDIR" "$MODDIR/local/bin/rename_symbol" "$line" >/dev/null 2>&1; then
+        log "$line has changed, and the new version cannot be patched; it stays as it is"
+    elif [ -f "$MODDIR$line" ]; then
         log "$line has changed; the new version is patched from the next restart on"
     else
-        log "$line has changed, and the new version cannot be patched; it stays as it is"
+        # Nothing to patch, unless the old copy is still mounted; the next boot tells.
+        echo "$line"
     fi
-done
-rm -f "$MODDIR/stale_libraries"
+done > "$MODDIR/.stale"
+mv -f "$MODDIR/.stale" "$MODDIR/stale_libraries" 2>/dev/null
 exit 0

@@ -2467,17 +2467,31 @@ kv kcfg.lineage "$(option CONFIG_KSU_SUSFS_LINEAGE_HIDE)"
 kv kcfg.selinux "$(option CONFIG_KSU_SELINUX_HIDE_EXPAND)"
 if [ -f "$M/zygisk/arm64-v8a.so" ]; then kv zygisk.arm64 "$(stat -c %s "$M/zygisk/arm64-v8a.so" 2>/dev/null)"; else kv zygisk.arm64 0; fi
 if [ -f "$M/zygisk/armeabi-v7a.so" ]; then kv zygisk.armv7 "$(stat -c %s "$M/zygisk/armeabi-v7a.so" 2>/dev/null)"; else kv zygisk.armv7 0; fi
-kv zygisk.next_version "$(sed -n 's/^version=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
-kv zygisk.next_desc "$(sed -n 's/^description=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
-kv zygisk.name "$(sed -n 's/^name=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -n 1)"
-if [ -f /data/adb/zygisksu/modules_info ]; then kv zygisk.loaded_entries "$(grep -c '^lineage_hide ' /data/adb/zygisksu/modules_info 2>/dev/null)"; else kv zygisk.loaded_entries na; fi
-if [ -f /data/adb/modules/tricky_store/classes.dex ]; then kv tee.dex 1; else kv tee.dex 0; fi
-if [ -f /data/adb/modules/tricky_store/classes.dex.orig ]; then kv tee.orig 1; else kv tee.orig 0; fi
-if [ -f /data/adb/modules/tricky_store/classes.dex ] && [ -f /data/adb/modules/tricky_store/classes.dex.orig ] && ! cmp -s /data/adb/modules/tricky_store/classes.dex /data/adb/modules/tricky_store/classes.dex.orig; then kv tee.diff 1; else kv tee.diff 0; fi
-if [ -f /data/adb/ksu/bin/ksu_susfs ]; then kv susfs.binary 1; else kv susfs.binary 0; fi
+# "BOOT PROGRAM SIZE TIME", written when Zygisk has loaded the module.
+kv zygisk.active 0
+if [ -s "$M/zygisk_in_use" ]; then
+  read -r zboot zprogram _ < "$M/zygisk_in_use"
+  if [ "$zboot" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+    kv zygisk.active 1
+    zid=$(echo "$zprogram" | sed -n 's#^/data/adb/modules/\([^/]*\)/.*#\1#p')
+    if [ -n "$zid" ]; then
+      zprop="/data/adb/modules/$zid/module.prop"
+      kv zygisk.name "$(sed -n 's/^name=//p' "$zprop" 2>/dev/null | head -n 1)"
+      kv zygisk.version "$(sed -n 's/^version=//p' "$zprop" 2>/dev/null | head -n 1)"
+    fi
+  fi
+fi
+tdex=/data/adb/modules/tricky_store/classes.dex
+tbackup=/data/adb/lineage_hide/backup$tdex
+if [ -f "$tdex" ]; then kv tee.dex 1; else kv tee.dex 0; fi
+if [ -f "$tdex" ] && [ "$(sha256sum < "$tdex")" = "$(cat "$tbackup.patched" 2>/dev/null)" ]; then kv tee.patched 1; else kv tee.patched 0; fi
 if [ -e /sys/module/susfs_guard_lkm ]; then kv susfs.lkm 1; else kv susfs.lkm 0; fi
 backend=
-if [ -f "$M/common.sh" ]; then . "$M/common.sh"; backend=$(vfs_backend); fi
+if [ -f "$M/common.sh" ]; then
+  . "$M/common.sh"
+  backend=$(vfs_backend)
+  if susfs_is_available; then kv susfs.available 1; else kv susfs.available 0; fi
+fi
 kv vfs.backend "$backend"
 [ "$backend" != nomount ] || kv vfs.nomount_version "$("$NOMOUNT" version 2>/dev/null | head -n 1)"
 if [ -s "$M/rom_names" ]; then
@@ -2501,11 +2515,11 @@ printf '<<<TOML_BEGIN>>>\n'
 cat /data/adb/hybrid-mount/config.toml 2>/dev/null
 printf '\n<<<TOML_END>>>\n'
 printf '<<<SUSFS_BEGIN>>>\n'
-/data/adb/ksu/bin/ksu_susfs show version 2>/dev/null
+ksu_susfs show version 2>/dev/null
 printf '\n---\n'
-/data/adb/ksu/bin/ksu_susfs show variant 2>/dev/null
+ksu_susfs show variant 2>/dev/null
 printf '\n---\n'
-/data/adb/ksu/bin/ksu_susfs show enabled_features 2>/dev/null
+ksu_susfs show enabled_features 2>/dev/null
 printf '\n<<<SUSFS_END>>>\n'
 printf '<<<BP_BEGIN>>>\n'
 find /product /system /system_ext /vendor /odm -type f -name build.prop 2>/dev/null | while IFS= read -r f; do
@@ -2722,24 +2736,15 @@ printf '<<<SF_END>>>\n'
     }
     statusRows.push({ title: vfsTitle, status: vfsStatus, detail: vfsDetail });
 
-    const nextVersion = kv['zygisk.next_version'] || '';
     const libArm64 = Number(kv['zygisk.arm64'] || 0) > 0;
     const libArm = Number(kv['zygisk.armv7'] || 0) > 0;
-    // Only Zygisk Next keeps a record of the modules it has loaded.
-    const zgRecords = kv['zygisk.loaded_entries'] !== 'na';
-    const zgLoaded = zgRecords ? Number(kv['zygisk.loaded_entries'] || 0) : 0;
-    const zygiskName = kv['zygisk.name'] || 'Zygisk';
-    const zygiskStatus = !nextVersion ? 'fail'
-      : ((libArm64 && libArm && (!zgRecords || zgLoaded > 0)) ? 'pass' : 'warn');
-    const zygiskDetail = nextVersion
-      ? (zygiskName + ' ' + nextVersion + ' · ' +
-        (!zgRecords
-          ? T('不提供模块加载记录', 'keeps no module load records')
-          : zgLoaded > 0
-            ? T('lineage_hide 已加载', 'lineage_hide loaded')
-            : T('未检测到模块加载记录', 'No module load record found')) +
-        ' · arm64 ' + (libArm64 ? '✓' : '✗') + ' / armv7 ' + (libArm ? '✓' : '✗'))
-      : T('未检测到 Zygisk 实现', 'No Zygisk implementation found');
+    const zygiskActive = kv['zygisk.active'] === '1';
+    const zygiskName = ((kv['zygisk.name'] || 'Zygisk') + ' ' + (kv['zygisk.version'] || '')).trim();
+    const zygiskStatus = !zygiskActive ? 'fail' : (libArm64 && libArm ? 'pass' : 'warn');
+    const zygiskDetail = (zygiskActive
+      ? zygiskName + ' · ' + T('本次启动已加载模块', 'has loaded the module in this boot')
+      : T('本次启动未加载模块，应用未被过滤', 'The module was not loaded in this boot; apps are not filtered')) +
+      ' · arm64 ' + (libArm64 ? '✓' : '✗') + ' / armv7 ' + (libArm ? '✓' : '✗');
     statusRows.push({
       title: T('Zygisk 实现', 'Zygisk implementation'),
       status: zygiskStatus,
@@ -2754,11 +2759,7 @@ printf '<<<SF_END>>>\n'
           status: libArm ? 'pass' : 'fail',
           text: T('armeabi-v7a 模块库：', 'armeabi-v7a module library: ') +
             (libArm ? T(kv['zygisk.armv7'] + ' 字节', kv['zygisk.armv7'] + ' bytes') : T('缺失', 'missing'))
-        },
-        ...(zgRecords ? [{
-          status: zgLoaded > 0 ? 'pass' : 'warn',
-          text: T('加载记录：', 'Load records: ') + zgLoaded + T(' 条', ' entries')
-        }] : [])
+        }
       ]
     });
 
@@ -2786,33 +2787,22 @@ printf '<<<SF_END>>>\n'
     ));
 
     const teeDex = Number(kv['tee.dex'] || 0) > 0;
-    const teeOrig = Number(kv['tee.orig'] || 0) > 0;
-    const teeDiff = kv['tee.diff'] === '1';
     let teeStatus = 'skip';
     let teeDetail = T(
       '未安装 Tricky Store，安装器跳过 TEE OSVersion 修补',
       'Tricky Store is not installed; installer skipped the TEE OSVersion patch'
     );
-    if (teeDex) {
-      if (teeOrig && teeDiff) {
-        teeStatus = 'pass';
-        teeDetail = T(
-          'TEESimulator classes.dex 已修补，并保留 classes.dex.orig 备份',
-          'TEESimulator classes.dex patched; classes.dex.orig backup preserved'
-        );
-      } else if (!teeOrig) {
-        teeStatus = 'warn';
-        teeDetail = T(
-          '检测到 Tricky Store，但缺少 classes.dex.orig 备份',
-          'Tricky Store detected, but classes.dex.orig backup is missing'
-        );
-      } else {
-        teeStatus = 'warn';
-        teeDetail = T(
-          'classes.dex 与原始备份一致，可能尚未修补',
-          'classes.dex matches the original backup; it may not be patched'
-        );
-      }
+    if (teeDex && kv['tee.patched'] === '1') {
+      teeStatus = 'pass';
+      teeDetail = T(
+        'Tricky Store 的 classes.dex 已修补；卸载模块时会恢复原文件',
+        'classes.dex of Tricky Store is patched; uninstalling the module restores the original'
+      );
+    } else if (teeDex) {
+      teeDetail = T(
+        'Tricky Store 的 classes.dex 未修补：此版本不需要或不支持。更新 Tricky Store 后请重新安装本模块',
+        'classes.dex of Tricky Store is not patched: this version does not need it, or is not supported. Install this module again after an update of Tricky Store'
+      );
     }
     statusRows.push({ title: 'TEE patch', status: teeStatus, detail: teeDetail });
 
@@ -2903,11 +2893,11 @@ printf '<<<SF_END>>>\n'
     const susfsVersion = susfsBlocks[0] || '';
     const susfsVariant = susfsBlocks[1] || '';
     const susfsFeatures = (susfsBlocks[2] || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    const susfsAvailable = kv['susfs.binary'] === '1' || kv['susfs.lkm'] === '1';
+    const susfsAvailable = kv['susfs.available'] === '1';
     const hasSusPath = susfsFeatures.includes('CONFIG_KSU_SUSFS_SUS_PATH');
     const hasSusMap = susfsFeatures.includes('CONFIG_KSU_SUSFS_SUS_MAP');
     let susfsStatus = 'fail';
-    let susfsDetail = T('未找到 ksu_susfs 或 SUSFS LKM 标记', 'ksu_susfs or SUSFS LKM marker not found');
+    let susfsDetail = T('SUSFS 无响应：内核未集成，或未在 root 管理器中启用', 'SUSFS does not answer: it is not in the kernel, or switched off in the root manager');
     if (susfsAvailable) {
       susfsStatus = hasSusPath && hasSusMap ? 'pass' : 'warn';
       susfsDetail = T(
@@ -3038,17 +3028,16 @@ prop ro.boot.vbmeta.avb_version 1.4 any
 prop ro.boot.vbmeta.hash_alg sha256 any
 prop ro.boot.vbmeta.size 4096 any
 printf 'bootmode\t%s\n' "$(getprop ro.bootmode)"
-names=$([ ! -f "$M/common.sh" ] || (. "$M/common.sh"; rom_name_pattern))
-[ -n "$names" ] || names=lineage
-lcount=$(getprop | grep -ciE "$names" 2>/dev/null)
-[ -n "$lcount" ] || lcount=0
-lprev=$(getprop | grep -iE "$names" 2>/dev/null | head -n 5 | tr '\n' ';' | tr '\t' ' ')
+[ ! -f "$M/common.sh" ] || . "$M/common.sh"
+traces=$(getprop | rom_traces 2>/dev/null | cut -f2)
+lcount=$(echo "$traces" | grep -c .)
+lprev=$(echo "$traces" | head -n 5 | tr '\n' ';')
 printf 'lineage_props\t%s\t%s\n' "$lcount" "$lprev"
-if [ -f /data/adb/ksu/bin/ksu_susfs ]; then kv susfs_binary 1; else kv susfs_binary 0; fi
+if susfs_is_available 2>/dev/null; then kv susfs_available 1; else kv susfs_available 0; fi
 if [ -e /sys/module/susfs_guard_lkm ]; then kv susfs_lkm 1; else kv susfs_lkm 0; fi
-kv susfs_version "$(/data/adb/ksu/bin/ksu_susfs show version 2>/dev/null)"
-kv susfs_variant "$(/data/adb/ksu/bin/ksu_susfs show variant 2>/dev/null)"
-features=$(/data/adb/ksu/bin/ksu_susfs show enabled_features 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+kv susfs_version "$(ksu_susfs show version 2>/dev/null)"
+kv susfs_variant "$(ksu_susfs show variant 2>/dev/null)"
+features=$(ksu_susfs show enabled_features 2>/dev/null | tr '\n' ',' | sed 's/,$//')
 kv susfs_features "$features"
 scan=0
 if [ -x "$JQ" ] && [ -f "$C" ]; then
@@ -3175,9 +3164,9 @@ if [ -f /data/adb/zygisksu/modules_info ]; then kv zygisk_loaded "$(grep -c '^li
     const features = String(kv.susfs_features || '').split(',').map((s) => s.trim()).filter(Boolean);
     const hasSusPath = features.includes('CONFIG_KSU_SUSFS_SUS_PATH');
     const hasSusMap = features.includes('CONFIG_KSU_SUSFS_SUS_MAP');
-    const susfsAvailable = kv.susfs_binary === '1' || kv.susfs_lkm === '1';
+    const susfsAvailable = kv.susfs_available === '1';
     let susfsStatus = 'fail';
-    let susfsDetail = T('未找到 ksu_susfs 或 SUSFS LKM 标记', 'ksu_susfs or SUSFS LKM marker not found');
+    let susfsDetail = T('SUSFS 无响应：内核未集成，或未在 root 管理器中启用', 'SUSFS does not answer: it is not in the kernel, or switched off in the root manager');
     if (susfsAvailable) {
       susfsStatus = hasSusPath && hasSusMap ? 'pass' : 'warn';
       susfsDetail = T(

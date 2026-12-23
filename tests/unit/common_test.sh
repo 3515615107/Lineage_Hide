@@ -125,6 +125,31 @@ update_config "$CONFIG_DIR" 'error("x")' 2>/dev/null
 expect "a failure is reported" 1 $?
 expect "a failure changes nothing" "com.d config.json" "$(config_list "$CONFIG_DIR" system_packages) $(ls "$CONFIG_DIR")"
 
+# The user has added "mine" and removed "b"; "gone" is no default any more, and "new" is.
+echo '{"system_packages": ["old"], "exclude_packages": ["com.b"], "build_hardware": "x",
+    "rom_names": ["a", "gone", "mine"], "susfs_hide_paths": ["/data/storage_area", "/x/libstagefright.so", "/y"]}' > "$WORK_DIR/old.json"
+echo '{"rom_names": ["a", "b", "gone"], "susfs_hide_paths": ["/data/storage_area", "/y"]}' > "$WORK_DIR/defaults.json"
+NEW_CONFIG='{"system_packages": [], "exclude_packages": [], "build_hardware": "", "rom_names": ["a", "b", "new"], "susfs_hide_paths": ["/y", "/z"]}'
+mkdir "$WORK_DIR/new_config"
+echo "$NEW_CONFIG" > "$WORK_DIR/new_config/config.json"
+merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$WORK_DIR/defaults.json" || expect "merge" 0 1
+expect "lists after an update" "a mine new" "$(config_list "$WORK_DIR/new_config" rom_names | tr '\n' ' ' | sed 's/ $//')"
+expect "files after an update" "/y /z" "$(config_list "$WORK_DIR/new_config" susfs_hide_paths | tr '\n' ' ' | sed 's/ $//')"
+expect "settings after an update" "com.b" "$(config_list "$WORK_DIR/new_config" system_packages exclude_packages)"
+echo "$NEW_CONFIG" > "$WORK_DIR/new_config/config.json"
+# An update from 4.0, which had no rom_names, by a user who wants sqlite3 to stay.
+cp "$ROOT_DIR/modules/config.json" "$WORK_DIR/new_config/config.json"
+"$JQ" '.susfs_hide_paths = (.susfs_hide_paths - ["/system/bin/sqlite3"] + ["/data/mine"])' \
+    "$ROOT_DIR/modules/defaults_4.0.json" > "$WORK_DIR/old.json"
+merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$ROOT_DIR/modules/defaults_4.0.json" || expect "merge" 0 1
+expect "an update from 4.0" "/data/adbroot /data/lineageos_updates /data/mine /data/ssh /system/addon.d" \
+    "$(config_list "$WORK_DIR/new_config" susfs_hide_paths | tr '\n' ' ' | sed 's/ $//')"
+expect "new lists after an update from 4.0" "$(config_list "$ROOT_DIR/modules" rom_names)" \
+    "$(config_list "$WORK_DIR/new_config" rom_names)"
+echo 'not JSON' > "$WORK_DIR/old.json"
+merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$WORK_DIR/defaults.json" 2>/dev/null &&
+    expect "a damaged configuration" 1 0
+
 # --- file replacement
 echo old > "$WORK_DIR/target"
 chmod 0600 "$WORK_DIR/target"
@@ -401,6 +426,38 @@ echo updated > "$SYSTEM_ROOT$LIBRARY"
 expect "after an OTA" "$LIBRARY" "$(drop_stale_libraries "$WORK_DIR/mod")"
 [ ! -f "$WORK_DIR/mod$LIBRARY" ] || expect "the outdated copy is removed" "" "$LIBRARY"
 
+# APatch mounts the copy before the script can compare the original.
+vfs_rule_del() { cat "$BELOW" > "$SYSTEM_ROOT$1"; }
+vfs_rule_add() { cat "$2" > "$SYSTEM_ROOT$1"; }
+BELOW="$WORK_DIR/below"
+echo original > "$BELOW"
+echo patched > "$WORK_DIR/mod$LIBRARY"
+echo patched > "$SYSTEM_ROOT$LIBRARY"
+echo "another build" > "$WORK_DIR/mod/build_id"
+expect "mounted, and the library is the same" " patched" \
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$SYSTEM_ROOT$LIBRARY")"
+expect "the build is noted" "$(build_id)" "$(cat "$WORK_DIR/mod/build_id")"
+echo updated > "$BELOW"
+echo "another build" > "$WORK_DIR/mod/build_id"
+expect "mounted over an updated library" "$LIBRARY updated" \
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$SYSTEM_ROOT$LIBRARY")"
+[ ! -f "$WORK_DIR/mod$LIBRARY" ] || expect "the mounted copy is removed" "" "$LIBRARY"
+# Deleting the rule and the rules of the module can both fail.
+log() { echo "$*" >> "$WORK_DIR/messages"; }
+vfs_rule_del() { :; }
+vfs_unload() { [ "$1" = mod ] && [ -n "$UNLOADS" ] && echo updated > "$SYSTEM_ROOT$LIBRARY"; }
+echo patched > "$WORK_DIR/mod$LIBRARY"
+echo patched > "$SYSTEM_ROOT$LIBRARY"
+echo "another build" > "$WORK_DIR/mod/build_id"
+expect "a rule that stays keeps its copy" " patched" \
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$WORK_DIR/mod$LIBRARY")"
+expect "and is noted" "1" "$(grep -c "$LIBRARY" "$WORK_DIR/messages")"
+[ ! -f "$WORK_DIR/mod/build_id" ] || expect "the next boot looks again" "" build_id
+UNLOADS=1
+expect "all rules are dropped" "$LIBRARY updated" \
+    "$(drop_stale_libraries "$WORK_DIR/mod") $(cat "$SYSTEM_ROOT$LIBRARY")"
+unset -f log vfs_unload
+
 # The new library gets patched; chown and chcon need root.
 chown() { :; }
 chcon() { [ "$1" = u:object_r:system_lib_file:s0 ]; }
@@ -412,11 +469,21 @@ echo other > "$WORK_DIR/lib64/b.so"
 patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/a.so" || expect "patching" 0 1
 expect "patched copy" patched "$(cat "$WORK_DIR/new$WORK_DIR/lib64/a.so")"
 expect "it is up to date" "" "$(drop_stale_libraries "$WORK_DIR/new")"
+SYSTEM_ROOT='' keep_library "$WORK_DIR/new" "$WORK_DIR/newer" "$WORK_DIR/lib64/a.so" &&
+    expect "the original is visible" 1 0
+mkdir "$WORK_DIR/newer"
+cp "$WORK_DIR/lib64/a.so" "$WORK_DIR/a.so"
+echo patched > "$WORK_DIR/lib64/a.so"
+SYSTEM_ROOT='' keep_library "$WORK_DIR/new" "$WORK_DIR/newer" "$WORK_DIR/lib64/a.so" ||
+    expect "the patched library is still mounted" 0 1
+expect "it is kept with its checksum" "patched $(cat "$WORK_DIR/new/library_sums")" \
+    "$(cat "$WORK_DIR/newer$WORK_DIR/lib64/a.so") $(cat "$WORK_DIR/newer/library_sums")"
+cp "$WORK_DIR/a.so" "$WORK_DIR/lib64/a.so"
 patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/b.so" || expect "nothing to patch" 0 1
 export FAIL="$WORK_DIR/lib64/a.so"
 patch_library "$WORK_DIR/new" "$WORK_DIR/patch" "$WORK_DIR/lib64/a.so" && expect "failure" 1 0
 unset FAIL
-expect "no copy is left" "$WORK_DIR/new/library_sums" "$(find "$WORK_DIR/new" -type f)"
+expect "no copy is left" "" "$(find "$WORK_DIR/new" -name '*.so')"
 unset -f chown chcon
 
 # --- UIDs

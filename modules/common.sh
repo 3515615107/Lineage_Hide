@@ -72,6 +72,80 @@ update_config() {
     fi
 }
 
+# merge_config DIR OLD DEFAULTS: gives the new DIR/config.json the settings of OLD, that
+# of the installed version.  A list keeps what the user has added and removed since
+# DEFAULTS, which that version came with, and follows the new defaults otherwise.
+merge_config() {
+    # 4.0 listed libstagefright.so, which must stay visible.
+    update_config "$1" --slurpfile old "$2" --slurpfile was "$3" '
+        def list: if type == "array" then . else [] end;
+        . as $new | ($new + $old[0]) | .system_packages = $new.system_packages |
+        reduce ($new | keys[] | select(startswith("susfs_") or . == "rom_names")) as $key (.;
+            ($new[$key] | list) as $now | ($was[0][$key] | list) as $before |
+            .[$key] = ((.[$key] | list) - ($before - $now) + ($now - $before) | unique)) |
+        .susfs_hide_paths |= map(select(endswith("/libstagefright.so") | not))'
+}
+
+# --- SUSFS -----------------------------------------------------------------
+
+SUSFS_TOOL="${SUSFS_TOOL:-/data/adb/ksu/bin/ksu_susfs}"
+[ -x "$SUSFS_TOOL" ] || [ ! -x /data/adb/ap/bin/ksu_susfs ] || SUSFS_TOOL=/data/adb/ap/bin/ksu_susfs
+KSUD="${KSUD:-/data/adb/ksud}"
+
+# ksu_susfs COMMAND ARGUMENTS...: the tool of SUSFS, which some root managers have
+# in their own program instead, as "ksud susfs add-sus-path PATH".
+ksu_susfs() {
+    local COMMAND="$1"
+    if [ -x "$SUSFS_TOOL" ]; then
+        "$SUSFS_TOOL" "$@"
+        return
+    fi
+    [ $# = 0 ] || shift
+    if [ "$COMMAND" = show ]; then
+        COMMAND="${1#enabled_}"
+        shift
+    fi
+    "$KSUD" susfs "$(echo "$COMMAND" | tr _ -)" "$@"
+}
+
+# The version of the kernel's part, such as 2.4.0; nothing if it does not answer.
+susfs_version() {
+    ksu_susfs show version 2>/dev/null | sed -n 's/^v\{0,1\}\([0-9][0-9]*[.][0-9.]*\).*/\1/p' | head -n 1
+}
+
+# susfs_is_from MAJOR MINOR: true for this version and later ones.
+susfs_is_from() {
+    susfs_version | awk -F . -v major="$1" -v minor="$2" '
+        { new = $1 + 0 > major || $1 + 0 == major && $2 + 0 >= minor }
+        END { exit !new }'
+}
+
+# Tools of early versions print their help and report success for everything they
+# do not know, or have other arguments for.
+susfs_reports_errors() {
+    ! ksu_susfs no_such_command >/dev/null 2>&1
+}
+
+# susfs_knows COMMAND: true if the help of the tool names it.
+susfs_knows() {
+    if [ -x "$SUSFS_TOOL" ]; then
+        "$SUSFS_TOOL" 2>&1
+    else
+        "$KSUD" susfs --help 2>&1 | tr - _
+    fi | grep -qF -- "$1"
+}
+
+# susfs_has NAME: true if the kernel was built with this part, such as SUS_MAP.
+susfs_has() {
+    ksu_susfs show enabled_features 2>/dev/null | grep -q "$1"
+}
+
+# susfs_is_available: the tool answers for the kernel, or a loadable version of
+# SUSFS offers its files in /proc.
+susfs_is_available() {
+    [ -n "$(susfs_version)" ] || [ -w /proc/susfs_path ]
+}
+
 HYBRID_MOUNT=/data/adb/metamodule/hybrid-mount
 NOMOUNT=/data/adb/metamodule/bin/nm
 
@@ -82,7 +156,7 @@ NOMOUNT=/data/adb/metamodule/bin/nm
 vfs_backend() {
     if [ -x "$HYBRID_MOUNT" ]; then
         echo hybrid
-    elif [ -x "$NOMOUNT" ] && "$NOMOUNT" version >/dev/null 2>&1; then
+    elif [ -x "$NOMOUNT" ] && "$NOMOUNT" rule list >/dev/null 2>&1; then # not in its first versions
         echo nomount
     fi
 }
@@ -127,11 +201,26 @@ patch_library() {
         rm -f "$STAGED"
         return 0
     }
+    add_library_sum "$1/library_sums" "$3" && place_library "$1" "$STAGED" "$3"
+}
+
+# place_library MODDIR STAGED FILE
+place_library() {
     # With the default label the codec and face unlock services cannot load it.
     # The media server then waits for them, and the shared storage for it.
-    mkdir -p "$1${3%/*}" && chown 0:0 "$STAGED" && chmod 0644 "$STAGED" &&
-        chcon u:object_r:system_lib_file:s0 "$STAGED" &&
-        add_library_sum "$1/library_sums" "$3" && mv -f "$STAGED" "$1$3"
+    mkdir -p "$1${3%/*}" && chown 0:0 "$2" && chmod 0644 "$2" &&
+        chcon u:object_r:system_lib_file:s0 "$2" && mv -f "$2" "$1$3"
+}
+
+# keep_library OLD_MODDIR MODDIR FILE: takes the patched copy over from an installed
+# version if FILE still shows it, because the backend could not remove its rule.
+keep_library() {
+    local SUM
+    [ -f "$1$3" ] && cmp -s "$1$3" "$SYSTEM_ROOT$3" || return 1
+    # Of the original.
+    SUM=$(awk -F '\t' -v file="$3" '$2 == file' "$1/library_sums" 2>/dev/null)
+    [ -n "$SUM" ] && echo "$SUM" >> "$2/library_sums" &&
+        cp "$1$3" "$2/.staged" && place_library "$2" "$2/.staged" "$3"
 }
 
 # add_library_sum LIST FILE: notes which version of FILE has been patched.
@@ -144,12 +233,31 @@ add_library_sum() {
 # everything it is linked against, and an outdated copy could keep Android from
 # booting.  Prints what has been removed.
 drop_stale_libraries() {
-    local FILE
+    local FILE MOUNTED BUILD CHECKED
+    CHECKED=$(cat "$1/build_id" 2>/dev/null)
+    BUILD=$(build_id)
+    echo "$BUILD" > "$1/build_id"
     find "$1/system" "$1/apex" -type f -name '*.so' 2>/dev/null | while IFS= read -r FILE; do
         FILE="${FILE#"$1"}"
         [ -f "$SYSTEM_ROOT$FILE" ] || continue
-        cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE" && continue # already mounted
-        library_sum "$SYSTEM_ROOT$FILE" "$FILE" | grep -qsxFf - "$1/library_sums" && continue
+        MOUNTED=
+        if cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE"; then
+            # Already mounted: APatch does so before it runs this.
+            [ "$BUILD" != "$CHECKED" ] || continue
+            MOUNTED=1
+            vfs_rule_del "$FILE" >/dev/null 2>&1
+            ! cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE" || vfs_unload "${1##*/}" >/dev/null 2>&1
+            if cmp -s "$1$FILE" "$SYSTEM_ROOT$FILE"; then
+                # The library would be missing if its rule lost the copy.
+                log "$FILE cannot be compared with that of the ROM, so the patched copy stays"
+                rm -f "$1/build_id" # look again in the next boot
+                continue
+            fi
+        fi
+        if library_sum "$SYSTEM_ROOT$FILE" "$FILE" | grep -qsxFf - "$1/library_sums"; then
+            [ -z "$MOUNTED" ] || vfs_rule_add "$FILE" "$1$FILE" >/dev/null 2>&1
+            continue
+        fi
         rm -f "$1$FILE"
         echo "$FILE"
     done

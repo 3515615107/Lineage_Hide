@@ -105,7 +105,7 @@ chmod 0755 \
 for path in \
     module.prop customize.sh common.sh post-fs-data.sh post-mount.sh \
     boot-completed.sh properties.sh uninstall.sh \
-    config.json webroot/index.html \
+    config.json defaults_4.0.json webroot/index.html \
     local/README.md local/README.zh-CN.md
 do
     [ -f "$STAGE/$path" ] || die "missing packaged file: $path"
@@ -174,7 +174,7 @@ unzip -Z1 "$ZIP_PATH" > "$ENTRY_LIST"
 for required in \
     module.prop module.prop.sha256 customize.sh.sha256 LICENSE \
     README.md README.zh-CN.md local/README.md local/README.zh-CN.md \
-    config.json webroot/index.html changelog.md customize.sh \
+    config.json defaults_4.0.json webroot/index.html changelog.md customize.sh \
     common.sh post-fs-data.sh post-mount.sh boot-completed.sh properties.sh \
     uninstall.sh classes.dex classes.dex.sha256 \
     local/bin/curl_arm local/bin/jq_arm local/bin/yq_arm \

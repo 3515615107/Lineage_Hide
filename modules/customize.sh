@@ -98,8 +98,14 @@ esac
 extract_verified common.sh "$MODPATH"
 . "$MODPATH/common.sh"
 
-if [ ! -f /data/adb/ksu/bin/ksu_susfs ] && [ ! -e /sys/module/susfs_guard_lkm ]; then
-    abort_msg "! SUSFS is not integrated." "! 未集成 SUSFS。"
+if [ "$KSU" != true ] && [ "$APATCH" != true ]; then
+    abort_msg "! This module needs KernelSU or APatch, or one of their forks." "! 此模块需要 KernelSU、APatch 或其分支。"
+fi
+if ! susfs_is_available; then
+    [ -x "$SUSFS_TOOL" ] || [ -e /sys/module/susfs_guard_lkm ] ||
+        abort_msg "! SUSFS is not integrated." "! 未集成 SUSFS。"
+    print_msg "W SUSFS does not answer, so the ROM's files stay visible. Does the kernel include it, and is it switched on in the root manager?" \
+        "W SUSFS 无响应，ROM 文件将保持可见。请确认内核已集成 SUSFS，且已在 root 管理器中启用。"
 fi
 
 mkdir -p "$MODPATH/local/bin"
@@ -111,13 +117,16 @@ set_perm "$JQ" 0 0 0700
 VFS_BACKEND=$(vfs_backend)
 if [ "$VFS_BACKEND" = nomount ]; then
     print_msg "* Using NoMount for path redirection." "* 使用 NoMount 进行路径重定向。"
-elif ! "$HYBRID_MOUNT" vfs-doctor 2>&1 | "$JQ" -e '
+elif [ -z "$VFS_BACKEND" ] || ! "$HYBRID_MOUNT" vfs-doctor 2>&1 | "$JQ" -e '
     .responds == true and
     .probe_error == null and
     .list_error == null
 ' >/dev/null; then
-    open_url https://github.com/Hybrid-Mount/meta-hybrid_mount
-    abort_msg "! VFS is unavailable; install Hybrid Mount or NoMount first." "! VFS 不可用，请先安装 Hybrid Mount 或 NoMount。"
+    VFS_BACKEND=
+    print_msg "W Neither Hybrid Mount (6.2.1 or newer) nor NoMount works; libstagefright keeps a symbol of the ROM." \
+        "W Hybrid Mount（6.2.1 或更新版本）与 NoMount 均不可用；libstagefright 将保留 ROM 符号。"
+    print_msg "W If you have just installed one of them, reboot and install this module again." \
+        "W 如刚刚安装其中之一，请先重启，再重新安装此模块。"
 fi
 
 extract_verified module.prop "$MODPATH"
@@ -208,19 +217,25 @@ elif ! has_kernel_option CONFIG_KSU_SELINUX_HIDE_EXPAND; then
 fi
 
 print_msg "* Unmounting old module mount points." "* 卸载旧模块挂载点。"
+old_module=/data/adb/modules/$MODID
 vfs_unload "$MODID"
-old_apex="/data/adb/modules/$MODID/apex"
-if [ -d "$old_apex" ]; then
-    find "$old_apex" -type f | while IFS= read -r path; do
-        vfs_rule_del "${path#"${old_apex%/apex}"}"
-    done
-fi
+# Not every version of the backends can do that, and none knows of the APEX.
+find "$old_module/system" "$old_module/apex" -type f 2>/dev/null | while IFS= read -r path; do
+    vfs_rule_del "${path#"$old_module"}" >/dev/null 2>&1
+done
 
 print_msg "* Extracting module files." "* 释放模块目录。"
 old_config=$TMPDIR/old_config.json
 rm -f "$old_config"
-if [ -f "/data/adb/modules/$MODID/config.json" ]; then
-    cp -a "/data/adb/modules/$MODID/config.json" "$old_config" 2>/dev/null || rm -f "$old_config"
+old_defaults=$TMPDIR/old_defaults.json
+rm -f "$old_defaults"
+if [ -f "$old_module/config.json" ]; then
+    cp -a "$old_module/config.json" "$old_config" 2>/dev/null || rm -f "$old_config"
+    # 4.0, the first version with a configuration, did not keep this file.
+    cat "$old_module/config_defaults.json" > "$old_defaults" 2>/dev/null || {
+        extract_verified defaults_4.0.json "$TMPDIR"
+        mv "$TMPDIR/defaults_4.0.json" "$old_defaults"
+    }
 fi
 for entry in \
     zygisk/arm64-v8a.so \
@@ -239,28 +254,14 @@ for entry in \
 do
     extract_verified "$entry" "$MODPATH"
 done
+cp "$MODPATH/config.json" "$MODPATH/config_defaults.json"
 if [ -f "$old_config" ]; then
-    # 4.0 listed libstagefright.so, which must stay visible, and by default these
-    # files.  Stock builds have most of them, too, so a missing one stands out;
-    # boot-completed.sh treats each as it needs.
-    update_config "$MODPATH" --slurpfile old "$old_config" '
-        . as $new | ($new + $old[0]) | .system_packages = $new.system_packages |
-        .susfs_hide_paths |= map(select(endswith("/libstagefright.so") | not)) - [
-            "/data/storage_area",
-            "/vendor/etc/selinux/vendor_file_contexts",
-            "/vendor/etc/selinux/vendor_hwservice_contexts",
-            "/vendor/etc/selinux/vendor_sepolicy.cil",
-            "/system_ext/etc/selinux/system_ext_sepolicy.cil",
-            "/system_ext/etc/init/init.lineage-system_ext.rc",
-            "/system_ext/etc/permissions/AudioFX.xml",
-            "/system_ext/etc/permissions/Updater.xml"
-        ] |
-        # This was not part of the configuration before it had names.
-        if $old[0] | has("rom_names") then . else .susfs_find_patterns += ["*backuptool*"] end
-    ' || true
+    merge_config "$MODPATH" "$old_config" "$old_defaults" ||
+        print_msg "W The configuration of the installed version is not valid; using the defaults." "W 已安装版本的配置无效，使用默认配置。"
 fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$JQ" 0 0 0755
+set_perm "$MODPATH/hide-files.sh" 0 0 0755 # inotifyd runs it
 
 print_msg "* Listing system packages and the ROM's own." "* 正在生成系统应用与 ROM 应用列表。"
 write_rom_lists "$MODPATH" || abort_msg "! PackageManager does not answer." "! PackageManager 无响应。"
@@ -270,14 +271,15 @@ print_msg "* To let an app see them, exclude it in the WebUI and reboot." "* 如
 print_msg "* Preparing copies of the resource files zygote keeps open." "* 为 zygote 持有的资源文件准备副本。"
 zygote_held_files | rom_files "$MODPATH/hidden_paths.txt" | refresh_aliases "$MODPATH/fd_aliases"
 
-print_msg "* Patching libstagefright." "* stagefright 脱敏。"
+[ -z "$VFS_BACKEND" ] || print_msg "* Patching libstagefright." "* stagefright 脱敏。"
 # Stays in the module for boot-completed.sh, which patches the library of an OTA.
 extract_verified "local/bin/rename_symbol_${ARCH_SUFFIX}" "$MODPATH"
 rename_symbol=$MODPATH/local/bin/rename_symbol
 mv "${rename_symbol}_${ARCH_SUFFIX}" "$rename_symbol"
 set_perm "$rename_symbol" 0 0 0755
 for so in "/apex/com.android.media/lib"*"/libstagefright.so" "/system/lib"*"/libstagefright.so"; do
-    [ -f "$so" ] || continue
+    [ -f "$so" ] && [ -n "$VFS_BACKEND" ] || continue
+    ! keep_library "$old_module" "$MODPATH" "$so" || continue
     if patch_library "$MODPATH" "$rename_symbol" "$so" 2>&1; then
         [ -f "$MODPATH$so" ] || print_msg "* Nothing to scrub: $so" "* 无需处理：$so"
         continue
@@ -374,10 +376,12 @@ if [ -f "$TEE_DEX" ]; then
 fi
 
 # Versions up to 4.0 disabled the ROM's browser.  Apps cannot see it any more.
-old_module=/data/adb/modules/$MODID
 if [ -f "$old_module/module.prop" ] && [ ! -f "$old_module/hide-files.sh" ]; then
     pm enable org.lineageos.jelly >/dev/null 2>&1
 fi
 
 print_msg "* Searching for the ROM's files." "* 正在搜索 ROM 文件。"
 sh "$MODPATH/hide-files.sh" --search
+
+# The copies of libraries belong to this build; see drop_stale_libraries.
+build_id > "$MODPATH/build_id"

@@ -144,6 +144,7 @@ jobs:
             local/README.md \
             local/README.zh-CN.md \
             config.json \
+            defaults_4.0.json \
             webroot/index.html \
             changelog.md \
             customize.sh \
