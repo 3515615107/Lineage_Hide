@@ -47,6 +47,17 @@
 - Files that another app cannot start without are never hidden, and files that name libraries of the ROM are not changed.
 - Compiled system code, licence notices, `services.jar` and `pbtombstone` exist on stock builds, too. Apps now read a neutral copy instead of finding them missing.
 - The apps only rely on the filter in `system_server` after a check that an installed app really gets filtered answers.
+- Fixed the ROM's own apps losing access to their files with a SUSFS tool that does not know the UID filter but reports success, and after a root manager had replaced the filter.
+- Files that zygote holds open are hidden only if the module runs in App Zygotes. Not every Zygisk loads modules there, and apps with isolated services, such as browsers, could crash.
+- System apps with the ROM's signature are recognized without a list of names, also on ROMs that call themselves "evolution" or "rising", for example. On a manufacturer's own system nothing is hidden by its signature.
+- Android 17 returns the list of installed packages in another format; it is filtered, too.
+- Also hidden: the second index of the properties (`appcompat_override`), which still named the ROM; the names that deleted properties left behind; the ROM's features, packages and shared libraries in more calls; and whether `lineagesettings` exists, which observing it, or asking for its type or a permission, gave away.
+- `Class.getFields()`, `Build.IS_DEBUGGABLE` and `Build.PRODUCT_FOR_ATTESTATION` are covered.
+- The name of the ROM's product, such as `custom_tegu`, is removed from the fingerprint and other properties, whatever the ROM is called.
+- Configuration files are hidden only if they are about nothing but the ROM, and JAR copies have the right checksums.
+- The module works with `ksud susfs`, on APatch, and without a VFS backend, then with less to hide. The module manager says so if Zygisk is not active.
+- An update brings new defaults to the lists in `config.json` and keeps your own changes.
+- The WebUI shows what was recognized as the ROM, and whether Zygisk has really loaded the module.
 
 ### 中文
 
@@ -88,6 +99,17 @@
 - 其他应用启动所必需的文件不会被隐藏；列出 ROM 库文件名的文件不会被改写。
 - 系统编译代码、许可声明、`services.jar` 与 `pbtombstone` 在原厂系统中同样存在；应用现在读到中性副本，而不是发现文件缺失。
 - 只有确认某个已安装应用确实得到过滤后的回复之后，应用才会依赖 `system_server` 中的过滤。
+- 修复 SUSFS 工具不支持 UID 过滤器却返回成功，以及 root 管理器替换过滤器之后，ROM 自带应用无法访问自身文件的问题。
+- 只有当模块能在 App Zygote 中运行时，才隐藏 zygote 持有的文件。并非每个 Zygisk 都会在其中加载模块，否则浏览器等使用隔离服务的应用可能崩溃。
+- 无需名称列表即可识别带有 ROM 签名的系统应用，也适用于名称为 “evolution”、“rising” 等的 ROM。在厂商原版系统上，不会因签名而隐藏任何内容。
+- Android 17 以另一种格式返回已安装软件包列表，现在同样会被过滤。
+- 新增隐藏：仍含 ROM 名称的第二个属性索引（`appcompat_override`）；已删除属性留下的名称；更多调用中的 ROM feature、软件包与共享库；以及 `lineagesettings` 是否存在（此前可通过监听、查询类型或权限得知）。
+- 覆盖 `Class.getFields()`、`Build.IS_DEBUGGABLE` 与 `Build.PRODUCT_FOR_ATTESTATION`。
+- 无论 ROM 名称如何，都会从指纹及其他属性中移除 ROM 的产品名前缀，例如 `custom_tegu`。
+- 配置文件只有在内容全部属于 ROM 时才会被隐藏；JAR 副本的校验和正确。
+- 支持 `ksud susfs` 与 APatch；没有 VFS 后端时也可运行，但隐藏的内容较少。Zygisk 未启用时，模块管理器中会给出提示。
+- 更新时会为 `config.json` 中的列表加入新的默认值，并保留您的修改。
+- WebUI 显示识别到的 ROM，以及 Zygisk 是否真正加载了模块。
 
 ## 4.0
 

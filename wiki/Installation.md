@@ -6,7 +6,7 @@
 - **SUSFS**: SUSFS is required and the kernel must enable `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` and `CONFIG_KSU_SELINUX_HIDE_EXPAND=y` (when missing, the installer offers volume-key shortcuts to the patch pages, see [SUSFS and Kernel](SUSFS-and-Kernel)). / 完整隐藏需要内核侧 SUSFS，安装器缺少 SUSFS 时会中止；内核配置需包含 `CONFIG_KSU_SUSFS_LINEAGE_HIDE=y` 与 `CONFIG_KSU_SELINUX_HIDE_EXPAND=y`（缺失时安装器会提示按音量上打开对应补丁页面，音量下跳过，见 [SUSFS and Kernel](SUSFS-and-Kernel)）。
 - **MetaModule / Hybrid Mount, or NoMount / 或 NoMount**: install MetaModule (`meta-hybrid_mount`) and ensure `hybrid-mount vfs-doctor` passes; the installer sets the module rule to `default_mode = "vfs"`. NoMount needs no configuration. / 安装 MetaModule（`meta-hybrid_mount`），且 `hybrid-mount vfs-doctor` 检查通过，安装器会把模块挂载规则设置为 `default_mode = "vfs"`；或安装 NoMount，无需配置。
 - **Zygisk Next**: required on KernelSU/BakaSU; configure the settings below. / KernelSU/BakaSU 环境需要安装 Zygisk Next，并按下方设置配置。
-- **Architecture / 架构**: `arm64-v8a` and `armeabi-v7a`; the installer selects the `_arm` / `_arm64` helpers and C++ `rename_symbol` / `patch_osversion` / `command_filter` by `$ARCH`. / 安装器按 `$ARCH` 选择 `_arm` / `_arm64` 辅助工具与 C++ 构建的 `rename_symbol` / `patch_osversion` / `command_filter`。
+- **Architecture / 架构**: `arm64-v8a` and `armeabi-v7a`; the installer selects the `_arm` / `_arm64` helpers and C++ `rename_symbol` / `patch_osversion` by `$ARCH`. / 安装器按 `$ARCH` 选择 `_arm` / `_arm64` 辅助工具与 C++ 构建的 `rename_symbol` / `patch_osversion`。
 - **Android / ROM**: Android 15 (API 35) or newer; LineageOS 23.2+; tested on OnePlus 8T with LineageOS 24 (Android 17). / Android 15（API 35）及以上；LineageOS 23.2+；已在 OnePlus 8T、LineageOS 24（Android 17）测试。
 
 ## Steps / 安装步骤

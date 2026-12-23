@@ -36,8 +36,8 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 ## 安装
 
 1. 使用 **BakaSU**，启用 **SUSFS**，并安装可在内核中重定向路径的元模块：
-   Hybrid Mount（`meta-hybrid_mount`）或 NoMount；安装器会先校验两者，
-   根据系统属性判断语言并只显示对应语言的提示，同时动态写入中文或英文的
+   Hybrid Mount（`meta-hybrid_mount`）或 NoMount；两者都没有时，
+   `libstagefright.so` 会保留一个 ROM 符号；安装器根据系统属性判断语言并只显示对应语言的提示，同时动态写入中文或英文的
    `module.prop` `description`；
 2. 在 BakaSU 模块管理器中刷入 `Lineage_Hide.zip` 并重启。模块要求
    **Android 15（API 35）及以上**；安装器还会检查内核配置项
@@ -54,10 +54,12 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 ## 兼容性
 
 - **需搭配 BakaSU + SUSFS + Hybrid Mount（VFS）或 NoMount**：
-  - 既没有 `/data/adb/ksu/bin/ksu_susfs` 也没有 SUSFS LKM 标记时安装器会中止；
-  - Hybrid Mount 必须通过 `hybrid-mount vfs-doctor` 检查；安装器会用
+  - 支持 KernelSU、APatch 及其分支，不支持 Magisk。完全没有 SUSFS 时安装器会中止；
+    SUSFS 无响应时给出警告（部分 root 管理器提供开关）。没有 `ksu_susfs` 时使用
+    `ksud susfs`；
+  - Hybrid Mount 需为 6.2.1 或更新版本，且必须通过 `hybrid-mount vfs-doctor` 检查；安装器会用
     `default_mode = "vfs"` 写入 `/data/adb/hybrid-mount/config.toml`。
-    NoMount 无需配置；
+    NoMount 无需配置。两者均不可用时，安装器给出警告并跳过依赖它们的部分；
   - 集成内核时建议选择 BakaSU 的 **`main`** 分支，以获得最大兼容性支持；
 - 同时支持 **`arm64-v8a`**（64 位 ARM）与 **`armeabi-v7a`**（32 位 ARM）。
   安装器按 `$ARCH` 选择对应资源：`arm` 使用 `local/bin/curl_arm`、`local/bin/jq_arm`、
@@ -84,7 +86,7 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
     随后改写新的库，下次启动生效；
   - 如果存在 `/data/adb/modules/tricky_store/classes.dex`，安装器会用内置
     C++ `patch_osversion` 工具把 TEESimulator-RS 的 Tag 705 `osVersion` 回退值
-    改为 `<Android 大版本>0000`，并保留 `classes.dex.orig` 备份；
+    改为 `<Android 大版本>0000`，原文件保存在 `/data/adb/lineage_hide/backup`；
   - 把系统应用清单写入模块目录下的 `config.json`；4.0 及更早版本会禁用浏览器
     `org.lineageos.jelly`，更新时会重新启用；
   - 搜索 ROM 文件，使其从首次开机起即被隐藏；
@@ -92,21 +94,22 @@ BakaSU、KernelSU、SUSFS、Zygisk Next、Android 16 / 17。
 - **SUSFS 的 UID 过滤器只有一份，由所有模块共用**，本模块每次开机都会覆盖它。
   其他模块需要放行的软件包请在 WebUI 中添加（`config.json` 的
   `susfs_visible_packages`）。
-  如果其他模块随后又设置了过滤器，ROM 自带应用将无法访问自己的文件；
+  如果过滤器在开机后五分钟内被替换，本模块会重新设置，否则 ROM 自带应用将无法访问自己的文件；
 - 安装模块后如果模块挂载或 `/system/bin/service` / `/system/bin/pm` 路径仍暴露，
   需要安装元模块（MetaModule）：
   <https://kernelsu.org/guide/metamodule.html>；
 - 一加欧版机型请安装官方“软件商店”，否则部分应用的特征检查会命中：
   <https://www.oppomobile.com/m/store.html>；
 - **部分软件无法打开**：请改用这个 Zygisk Next 版本
-  <https://t.me/c/2022002916/124739>
+  <https://t.me/c/2022002916/124739>（仅频道成员可见）
   （新版 Zygisk 注入实现在 360 加壳应用上存在自旋问题），并按
   「Zygisk Next 重要配置」设置管理器；
 
 ## 恢复
 
 如果没有任何应用能在模块启用时存活（此时也没有键盘可用于解锁），模块会从下次启动起自动停用，
-并在模块管理器中说明。无论重启设备多少次，都不会因此停用模块。
+并在模块管理器中说明。无论重启设备多少次，都不会因此停用模块。如果 Zygisk 没有加载模块，
+模块管理器中同样会给出提示。
 
 安装后如果设备无法启动或应用异常：
 
@@ -175,9 +178,11 @@ root 相关异常，这些截图作为测试记录保留，并不表示所有检
   - 隐藏模块自身的 `zygisk/arm64-v8a.so`、`zygisk/armeabi-v7a.so` 与 Zygisk 库；
     部分 Zygisk 实现会把库复制到匿名内存，此时库会改为从已隐藏的文件映射自身代码，
     不留下没有对应文件的可执行内存；
-  - SUSFS 以内核模块（LKM）方式提供（`/sys/module/susfs_guard_lkm`）时，
-    `add_sus_path*` 与 `add_sus_map` 改为写入 `/proc/susfs_path` 与
-    `/proc/susfs_map`；
+  - 如果没有工具响应，但内核模块（LKM）提供 `/proc/susfs_path` 与 `/proc/susfs_map`，
+    则写入这两个文件；
+- SUSFS 版本支持的功能通过实际测试确定，而非假定：早期工具对不认识的命令同样返回成功，因此只有当
+  文件确实对普通应用隐藏、而对 ROM 自带应用可见时，UID 过滤器才算有效。从 2.4.0 起使用 SUSFS
+  重定向文件（更早的版本会重定向所有进程，或存在可能使内核崩溃的错误），否则使用 NoMount；
 - 从 zygote 继承的 fd 的 readlink 目标（`/proc/<pid>/fd/*`）由 Zygisk 部分替换，
   见下文「继承的描述符」。`scripts/kernel_patch/add_sus_lineage_hide.sh` 内核补丁
   额外覆盖 `maps` 以及模块未运行的进程；SUSFS 单独不会改写它们。
@@ -203,15 +208,15 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 | --- | --- |
 | ServiceManager 服务 | `BinderProxy.transactNative` JNI hook；枚举/调试回复替换为过滤后的副本；应用发起的直接 lookup 在私有请求副本中等长改写。涵盖名称或接口带有 ROM 名称的服务，例如 `profile` |
 | 资源包 | 应用通过 AssetManager 按名称/ID 查询 ROM 的资源包（例如 `lineageos.platform`）时，按不存在处理 |
-| 系统 feature | 改写 `hasSystemFeature` 请求；从 feature 列表中移除 ROM 的条目 |
+| 系统 feature 与共享库 | 改写 `hasSystemFeature` 请求（包括 native 代码的请求）；从列表中移除 ROM 的 feature 与共享库 |
 | 已安装软件包 | PackageManager、LauncherApps、AppWidget、输入法、拼写检查、无障碍、device idle、备份、使用情况统计与 WebView 服务的回复中不再包含 ROM 自带的软件包；请求中若指定了这些包名（包括启动或绑定组件）则被改写，由服务端按“未知软件包”回答。仍可见的软件包中，overlay 路径、ROM 权限与 ROM 添加的组件也会被移除。如果只有被隐藏的应用能处理某个 intent（例如相机），则以系统的应用选择器代替，intent 仍可正常使用 |
 | 签名证书 | 主体为 ROM 的证书替换为结构完整的设备厂商证书，密钥与摘要均不同 |
 | 框架资源与类 | 指向 ROM 应用的字符串与资源路径、ROM 添加的类，以及 `SYSTEMSERVERCLASSPATH` 中的 ROM jar |
 | 文件 | 由 SUSFS 对普通应用隐藏；原厂系统同样具有的文件重定向到大小相同的中性副本 |
 | native 代码与命令 | `system_server` 对其回复应用相同规则（软件包、feature、权限、`cmd package`、`cmd settings`），因此 native 代码得到的回答与 Java 代码相同 |
 | 服务列表 | `service`、`cmd`、`dumpsys` 的列表中不再有 ROM 服务；服务仍可正常使用 |
-| 属性索引 | `/dev/__properties__/property_info` 不再包含 ROM 的属性，以及只有这些属性使用的 SELinux 类型 |
-| 权限与设置提供者 | ROM 权限的 `getPermissionInfo`，以及 `lineagesettings` 的 `resolveContentProvider`/`getContentProvider`，表现与不存在时一致 |
+| 属性索引 | `/dev/__properties__/property_info` 及 `appcompat_override` 中的对应文件不再包含 ROM 的属性，以及 ROM 添加的 SELinux 类型；各属性区域中也不再留有已删除属性的名称 |
+| 权限与设置提供者 | ROM 权限的 `getPermissionInfo`，以及所有能判断 `lineagesettings` 等提供者是否存在的途径（查找、监听、查询类型或权限、在 intent 中授予访问权限），表现与不存在时一致 |
 | 继承的描述符 | 把 zygote 持有的带 ROM 名称的 APK 换成随机名称的副本 |
 | `android.os.Build` | 更新 zygote 在属性修正之前缓存的字段 |
 | 受保护广播 | 复制外发 `IActivityManager` 广播请求并等长替换 ROM 的 Action |
@@ -230,15 +235,20 @@ Zygisk Next 版本选择见上方“兼容性”一节。
 模块不包含针对某个 ROM 的软件包、服务或文件清单。安装器以及每次开机时的
 `boot-completed.sh` 直接询问设备（`RomPackages.java`）：
 
-- **名称**取自 `android` 软件包的证书与 `ro.build.flavor`，且设备上的软件包也使用该名称、
-  而 Android 自身不使用时才算数（例如 “custom” 或 “pixel” 会匹配过多内容）。`config.json` 的 `rom_names` 用于补充无法这样得到的名称：LineageOS 从其他项目
+- **名称**取自 `android` 软件包的证书、`ro.build.flavor`，以及与构建属性同名的软件包；
+  设备上的软件包也使用该名称、而 Android 自身不使用时才算数。同时也是普通单词的名称（例如
+  “evolution”）只有作为其他名称中的完整单词时才算数，且不适用于厂商自己的属性，例如 `org.evolution.settings` 算数，`vendor.battery.voltage` 不算。
+  `config.json` 的 `rom_names` 用于补充无法这样得到的名称：LineageOS 从其他项目
   引入的部分（例如 Seedvault），以及相关 ROM 的名称；
-- **隐藏**带有这些名称的系统软件包、服务与 feature，以及与之相关的资源包、广播、权限与
+- **ROM 软件包**指带有这些名称的系统软件包，以及使用 ROM 密钥签名、但名称既不属于 Android、
+  也未被厂商提供的 vendor 分区使用的系统软件包。运行厂商原版系统的设备没有这些特征；
+- **隐藏**这些软件包、带有这些名称的服务与 feature，以及与之相关的资源包、广播、权限与
   属性类型；
 - **ROM 自带应用**指带有 ROM 签名的软件包，以及 APEX 模块中的 Android 组件，它们仍能看到
   全部内容；
 - **其他应用启动所必需的文件**（例如共享库）无论名称如何都保持可见；
-- **原厂系统同样具有的文件**不会缺失：应用读到的是中性副本。
+- **原厂系统同样具有的文件**不会缺失：应用读到的是中性副本，JAR 副本的校验和同样正确。
+  配置文件只有在内容全部属于 ROM 时才会被隐藏。
 
 只有应用自身的代码找不到 ROM 的类、服务、提供者与资源；同一进程中 Android 自身的代码仍可
 找到，因为 ROM 可能在任何应用的进程中依赖它们。
@@ -285,6 +295,13 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
 - 仅有被隐藏的应用能拍照或录音时，`queryIntentActivities` 返回系统的应用选择器，否则应用
   会找不到相机；原厂设备返回的则是相机应用。安装其他相机应用即可避免；
 - 应用可以发现继承的描述符名称像 overlay 的 idmap，内容却是 APK；
+- 替换名称后的证书与其自身签名不再匹配。验证系统应用证书的应用能发现证书被修改过，但无法得知
+  原来的内容；
+- 如果应用知道名称，就可以打开、监听和查询 ROM 应用对所有应用开放的提供者；否则它将无法打开
+  这类应用分享的文件；
+- 如果 ROM 以普通单词命名，而厂商的属性也使用该单词（例如 “voltage”），属性索引中会保留该单词；
+- 内核版本字符串，以及构建主机与日期（`ro.build.host`、`ro.build.date`），如果它们指向的是
+  ROM 作者而非 ROM 名称；
 - App Zygote 可以查询 `adbroot` 等 SELinux 类型，只有
   [内核补丁](#kernelsu-selinux-状态加固)能够拒绝；
 - 原厂 Pixel 没有的 AOSP 应用，以及缺少的 Google 应用。
@@ -296,8 +313,8 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
 1. uid 属于应用范围（`>= 10000`）；
 2. 其包名既不在系统包清单中，也不是当前桌面，且未在 `config.json` 中被排除。
 
-包名取自应用的数据目录；进程名由应用自行决定，不能作为依据。隔离进程与 App Zygote
-没有数据目录，始终按普通应用处理。
+包名取自应用的数据目录；进程名由应用自行决定，不能作为依据。隔离进程使用独立的用户 ID，
+始终按普通应用处理；没有数据目录的 App Zygote 也是如此。
 
 系统应用列表与用户排除项保存在模块根目录的 `config.json`：
 
@@ -305,7 +322,7 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
   并在每次开机时由 `boot-completed.sh` 自动刷新；列表中的包视为系统应用；
 - `exclude_packages`：额外排除、不注入的三方应用包名。它们能看到 ROM，但看不到
   SUSFS 隐藏的文件。`system_server` 在启动时读取该列表，修改后需重启手机；
-- `rom_names`：ROM 及其组成部分的名称（小写），补充设备自身提供的信息，见“哪些内容属于 ROM”；
+- `rom_names`：ROM 及其组成部分的名称（小写，至少四个字符），补充设备自身提供的信息，见“哪些内容属于 ROM”；
 - `build_hardware`：可选的 `Build.HARDWARE` 覆盖值，作用于被注入的应用进程
   （留空保持原值）；
 - `susfs_find_roots`、`susfs_find_patterns`、`susfs_hide_paths`：在
@@ -314,8 +331,11 @@ companion 会把 `starting` 写入模块目录的 `system_filter`，待设备解
 - `susfs_visible_packages`：SUSFS 不对其隐藏任何文件的应用，例如备份工具。它们也会
   看到其他模块隐藏的 root 痕迹。
 
+更新模块时（包括从 4.0 更新），您在这些列表中添加和删除的内容会保留，同时加入新的默认值。
+
 如果 `config.json` 缺失、无效或 `system_packages` 为空，模块无法区分系统应用与其他应用，
-因此不会在任何应用中生效。`FORCE_DENYLIST_UNMOUNT` 始终开启。
+因此不会在任何应用中生效。`FORCE_DENYLIST_UNMOUNT` 只对普通应用启用，不包括已授予 root 的应用与
+App Zygote。
 
 SUSFS 过滤器的范围更小，因为被放行的软件包能看到所有模块隐藏的内容：随 ROM 一起构建的
 软件包、当前桌面，以及 `susfs_visible_packages` 中的软件包。Google 自家的应用（例如 Play
@@ -348,7 +368,7 @@ ROM 自带应用只为一个目的而注入：`SystemProperties.get()` 返回 `b
 合并旧的 `config.json`、改写 `libstagefright.so`、把模块的
 Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
 `/product`、`/system`、`/system_ext`、`/vendor`、`/odm` 下的 `build.prop`、可选
-修补 Tricky Store 的 `classes.dex`、安装 WebUI 与运行时 `jq`，并搜索 ROM 文件。`post-fs-data.sh` 在挂载之前按当前 ROM 校验副本与改写后的库，
+修补 Tricky Store 的 `classes.dex`、安装 WebUI 与运行时 `jq`，并搜索 ROM 文件。`post-fs-data.sh` 在挂载之前（APatch 上为挂载之后）按当前 ROM 校验副本与改写后的库，
 并列出从 `system_server` 获得未过滤回复的应用。`boot-completed.sh` 刷新 `system_packages` 并处理运行时状态，其中
 属性部分位于 `properties.sh`：
 
@@ -364,7 +384,7 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
    `ro.build.description`、`ro.product.product.device` 与 `ro.vendor.build.security_patch`，使 build id 与
    incremental 和指纹一致，并删除名称含 ROM 名称的系统属性或清洗其值。
    已经正确的属性不会被写入。删除属性会留下空洞，因此不含其他属性的区域会被重建；
-   随后替换属性索引中的名称；
+   随后替换两个属性索引与各区域中的名称；
 4. 如果 `system_server` 本次停用了过滤，则写入日志；并以不带 dump 优先级的方式重新注册
    其他进程提供的 ROM 服务，使其不再出现在 `service list`、`cmd -l` 与 `dumpsys -l` 中；
 5. 把 SUSFS 的 UID 过滤器设置为上述软件包，并对其余应用隐藏：ROM 软件包所在
@@ -375,10 +395,10 @@ Hybrid Mount 挂载模式设置为 `vfs`、创建描述符副本、修正
    编译代码会重定向（`add_open_redirect`）到大小相同、内容已中性化的副本；列出 ROM 库
    文件名的文件，以及每个进程内存中都有的文件除外。在 Pixel 9a 上副本约占 55 MB；
    存储空间不足时，大文件保持原内容。
-   模块自身 native 库与 Zygisk 库会从内存映射中隐藏；LKM 模式写入
-   `/proc/susfs_path` 与 `/proc/susfs_map`。没有 UID 过滤器时软件包目录保持可见，
-   否则 ROM 自带应用会无法工作。zygote 持有的文件只有在运行中的进程证明副本已生效
-   后才会隐藏。以上由 `hide-files.sh` 完成：它在独立的挂载命名空间中搜索，并去掉其他
+   模块自身 native 库与 Zygisk 库会从内存映射中隐藏。没有 UID 过滤器时软件包目录保持可见，
+   否则 ROM 自带应用会无法工作。zygote 持有的文件只有在运行中的进程证明副本已生效、
+   没有其他进程仍持有原文件，且模块曾在 App Zygote 中运行后才会隐藏：并非每个 Zygisk 都会在其中加载
+   模块，否则浏览器的标签页等会崩溃。该证明在 Zygisk 更新之前一直有效。以上由 `hide-files.sh` 完成：它在独立的挂载命名空间中搜索，并去掉其他
    模块覆盖在 ROM 文件上的挂载，因为 Zygisk 同样会对普通应用移除这些挂载。搜索结果会
    保存下来，下次开机时由 `service.sh` 在解锁之前隐藏相同的文件。
    首个列表由安装器生成。OTA 之后沿用旧版本的列表并更新副本；新出现的文件在解锁后隐藏。
@@ -404,9 +424,6 @@ zygote 会一直打开 `/vendor/overlay/LineageSdkOverlay*.apk`、
 任何应用都能探测 `/data/resource-cache` 中的路径是否存在，因此副本名称在每台设备上都
 不同，并记录在 `/data/adb/lineage_hide/copies`；不再使用的副本由 `post-fs-data.sh` 与
 `uninstall.sh` 删除。
-
-SUSFS 以内核模块（LKM）方式提供时，path/map 注册改用 `/proc/susfs_path`
-与 `/proc/susfs_map`。
 
 > **注意：** 直接改写 `build.prop` 在安装阶段进行，要求当时 system 分区已解锁
 > （可读写）。如果分区无法重挂为可写，安装阶段会跳过这些文件改写；
@@ -595,7 +612,7 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
 - **不要在 `boot-completed` 之前修改构建属性。** LineageOS 用各分区指纹与
   `ro.build.version.incremental` 计算包缓存标识；在 `system_server` 启动前修改，
   会使每次开机都被当成 OTA；
-- **无挂载的 VFS 后端是硬性前置。** `common.sh` 封装了 Hybrid Mount 与 NoMount；
+- **不使用会暴露挂载的后端。** `common.sh` 封装了 Hybrid Mount 与 NoMount；
   释放前卸载旧规则，使用 Hybrid Mount 时用内置 `yq` 写入
   `default_mode = "vfs"`；
 - **应用能读到的内容不应暴露模块本身。** 代替程序的脚本、注释与固定文件名比 ROM 更
@@ -621,12 +638,12 @@ Zygisk 库。`package.sh` 会把整个 `modules/` 目录，连同打包时从仓
 ```
 modules/                     Magisk/KernelSU 模块源码
   module.prop                模块标识（id=lineage_hide）
-  config.json                安装器/开机脚本/WebUI 管理的配置（包列表、build_hardware、SUSFS 数组）
+  config.json                设置：软件包列表、build_hardware、ROM 名称、SUSFS 数组；由 WebUI 编辑
+  defaults_4.0.json          4.0 自带的默认设置，用于从该版本更新
   webroot/index.html         模块 WebUI（概览/配置/日志/主题标签页）
   build.gradle.kts           Gradle 构建；指向 zygisk/main/cpp 与 zygisk/main/java
   customize.sh               安装脚本（校验、VFS 配置、build.prop、暂存 stagefright、Tricky Store）
   common.sh                  各脚本共用函数（配置、VFS 后端、指纹、副本、ROM 文件）
-  config.json                设置；由 WebUI 编辑
   post-fs-data.sh            使副本与改写后的库与当前 ROM 保持一致
   post-mount.sh              挂载后脚本：注册 APEX libstagefright 副本
   service.sh                 隐藏上次开机找到的文件
@@ -634,7 +651,7 @@ modules/                     Magisk/KernelSU 模块源码
   hide-files.sh              查找 ROM 文件并用 ksu_susfs 隐藏
   sepolicy.rule              用户版本没有的 SELinux 规则
   properties.sh              属性伪装，boot-completed.sh 的一部分
-  uninstall.sh               还原 build.prop、Tricky Store 与浏览器
+  uninstall.sh               还原 build.prop 与 Tricky Store
   local/README.md            辅助二进制来源与校验值（英文）
   local/README.zh-CN.md      辅助二进制来源与校验值（中文）
   local/bin/{curl,jq,yq}_{arm,arm64}  安装器使用的 ARM / ARM64 外部辅助二进制
