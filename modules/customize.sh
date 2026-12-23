@@ -383,5 +383,7 @@ fi
 print_msg "* Searching for the ROM's files." "* 正在搜索 ROM 文件。"
 sh "$MODPATH/hide-files.sh" --search
 
-# The copies of libraries belong to this build; see drop_stale_libraries.
+# What belongs to this build: the copies of libraries (see drop_stale_libraries) and
+# what the framework needs.  This script may have changed the files with its name.
 build_id > "$MODPATH/build_id"
+sed -i "1s/.*/# $(cat "$MODPATH/build_id")/" "$MODPATH/framework_names"

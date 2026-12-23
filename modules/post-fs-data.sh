@@ -13,8 +13,8 @@ remove_old_wrappers
 # An OTA replaces the framework, and the new one may use other parts of the ROM.
 # Without this list the filter in system_server stays off for one boot, in which
 # the apps filter for themselves.
-framework_id > "$MODDIR/framework_id"
-[ "$(head -n 1 "$MODDIR/framework_names" 2>/dev/null)" = "# $(cat "$MODDIR/framework_id")" ] ||
+build_id > "$MODDIR/framework_build"
+[ "$(head -n 1 "$MODDIR/framework_names" 2>/dev/null)" = "# $(cat "$MODDIR/framework_build")" ] ||
     rm -f "$MODDIR/framework_names"
 
 # Who gets unfiltered answers from system_server; see zygisk/main/cpp/server_filter.h.

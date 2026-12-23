@@ -297,9 +297,12 @@ done
 expect "the name in the archive stays" "4e100145" "$(strings_of() { xxd -p "$1" | tr -d '\n'; }
     strings_of "$WORK_DIR/named.copy" | grep -o 4e10014500 | head -c 8)"
 neutralize_gzip "$WORK_DIR/NOTICE" "$WORK_DIR/none.copy" && expect "not compressed" 1 0
-FRAMEWORK=$(framework_id)
+BUILD=$(build_id)
 echo one > "$SYSTEM_ROOT/system/framework/framework.jar"
-[ "$(framework_id)" != "$FRAMEWORK" ] || expect "another framework" different same
+expect "a module replaces the framework" "$BUILD" "$(build_id)"
+mkdir -p "$WORK_DIR/other/system"
+echo ro.build.date.utc=1 > "$WORK_DIR/other/system/build.prop"
+[ "$(SYSTEM_ROOT="$WORK_DIR/other" build_id)" != "$BUILD" ] || expect "another build" different same
 is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/other.xml" || expect "ROM configuration" yes no
 is_rom_only_file "$SYSTEM_ROOT/system/etc/permissions/stock.xml" && expect "copyright notice only" no yes
 is_rom_only_file "$SYSTEM_ROOT/vendor/etc/policy" && expect "binary file" no yes

@@ -688,8 +688,8 @@ write_rom_lists() {
     } | sort -u > "$1/hidden_services.new"
     {
         # An OTA replaces the framework; see post-fs-data.sh, which has noted this
-        # one before other modules could change it.
-        echo "# $(cat "$1/framework_id" 2>/dev/null || framework_id)"
+        # build before other modules could change it.
+        echo "# $(cat "$1/framework_build" 2>/dev/null || build_id)"
         echo "$FACTS" | values framework
     } > "$1/framework_names.new"
     {
@@ -711,14 +711,8 @@ write_rom_lists() {
     done
 }
 
-# Changes with every version of the framework.  Quick, because it runs while the
-# system waits: the files are not read.
-framework_id() {
-    stat -c '%n %s %i' "$SYSTEM_ROOT"/system/framework/*.jar "$SYSTEM_ROOT"/system_ext/framework/*.jar \
-        2>/dev/null | cksum
-}
-
-# Changes with every build of the ROM.
+# Changes with every build of the ROM.  The files of the framework would not do: other
+# modules replace some of them, which shows after the start of Android, but not before.
 build_id() {
     cat "$SYSTEM_ROOT"/system/build.prop "$SYSTEM_ROOT"/vendor/build.prop \
         "$SYSTEM_ROOT"/system_ext/etc/build.prop "$SYSTEM_ROOT"/product/etc/build.prop 2>/dev/null | cksum
