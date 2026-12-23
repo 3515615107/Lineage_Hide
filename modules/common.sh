@@ -25,21 +25,32 @@ running_apps() {
     while read -r ID _; do [ ! -d "${PROC_DIR:-/proc}/$ID" ] || echo "$ID"; done
 }
 
-# every_app_dies COMMAND...: watches, for up to two minutes, the log that
-# COMMAND prints.  True if several apps have started with the module and none has
-# lived for ten seconds.  A single app that stays is proof enough of the contrary.
+# crashed_apps COMMAND... < output of app_starts: the names of those that the log of
+# crashes, which COMMAND prints, mentions.
+crashed_apps() {
+    local ID NAME CRASHED
+    CRASHED=" $("$@" | sed -n 's/.*[Pp][Ii][Dd]: \([0-9]*\).*/\1/p' | tr '\n' ' ')"
+    while read -r ID NAME; do
+        case "$CRASHED" in *" $ID "*) echo "$NAME" ;; esac
+    done | sort -u
+}
+
+# every_app_dies FILE COMMAND...: watches, for up to two minutes, the log in FILE.
+# True if several apps that have started with the module have crashed and none has
+# lived for ten seconds.  A single app that stays is proof enough of the contrary, so
+# FILE has to be complete: Android's own log keeps only a few seconds of a boot.
 every_app_dies() {
-    local ROUND STARTS RUNNING BEFORE='' ID
+    local ROUND STARTS RUNNING BEFORE='' ID FILE="$1"
+    shift
     for ROUND in 1 2 3 4 5 6 7 8 9 10 11 12; do
         sleep "${WATCH_INTERVAL:-10}"
-        STARTS=$("$@" | app_starts)
+        STARTS=$(app_starts < "$FILE")
         RUNNING=" $(echo "$STARTS" | running_apps | tr '\n' ' ')"
         for ID in $BEFORE; do
             case "$RUNNING" in *" $ID "*) return 1 ;; esac
         done
         BEFORE=$RUNNING
-        [ "$ROUND" -lt 4 ] || [ "$(echo "$STARTS" | wc -l)" -lt 3 ] ||
-            [ "$(echo "$STARTS" | cut -d ' ' -f 2 | sort -u | wc -l)" -lt 2 ] || return 0
+        [ "$ROUND" -lt 4 ] || [ "$(echo "$STARTS" | crashed_apps "$@" | wc -l)" -lt 2 ] || return 0
     done
     return 1
 }

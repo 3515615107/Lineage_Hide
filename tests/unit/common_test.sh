@@ -556,7 +556,6 @@ expect "an existing type takes its place" \
 expect "its area is gone" "property_info u:object_r:abc_prop:s0 u:object_r:dalvik_runtime_prop:s0" \
     "$(ls "$AREAS" | tr '\n' ' ' | sed 's/ $//')"
 # --- apps that do not survive
-WATCH_INTERVAL=0
 PROC_DIR="$WORK_DIR/proc"
 LOG="$WORK_DIR/starts.log"
 rm -rf "$PROC_DIR"
@@ -565,33 +564,39 @@ start_app() {
     echo "12-22 12:51:18.7  900  901 I lineage_hide: [$1] enabled uid=10247 process=$2 aliased_fds=8" >> "$LOG"
     [ -z "$3" ] || mkdir -p "$PROC_DIR/$1"
 }
-# The log grows with every look at it.
-look() {
-    [ ! -s "$LOG.next" ] || { head -n 1 "$LOG.next" >> "$LOG"; sed -i 1d "$LOG.next"; }
-    cat "$LOG"
-}
-verdict() { if every_app_dies look; then echo off; else echo on; fi; }
+# Java and native code report a crash in different ways.
+crash_app() { echo "12-22 12:51:19.1  $1  $1 E AndroidRuntime: Process: $2, PID: $1" >> "$LOG.crashes"; }
+abort_app() { echo "12-22 12:51:19.1  999  999 F DEBUG   : pid: $1, tid: $1, name: main  >>> $2 <<<" >> "$LOG.crashes"; }
+verdict() { if every_app_dies "$LOG" cat "$LOG.crashes"; then echo off; else echo on; fi; }
+sleep() { :; }
+: > "$LOG.crashes"
 echo "12-22 12:51:18.7  900  901 I lineage_hide: [1] binder transactions resolved: 87/87" > "$LOG"
 expect "no app has started" on "$(verdict)"
-start_app 101 com.keyboard
-start_app 102 com.keyboard
-start_app 103 com.keyboard
+for ID in 101 102 103; do
+    start_app $ID com.keyboard
+    crash_app $ID com.keyboard
+done
 expect "one app crashes on its own" on "$(verdict)"
+for ID in 111 112 113 114; do start_app $ID "com.detector:isolated$ID"; done
+expect "others were only short" on "$(verdict)"
+crash_app 555 com.foreign
+expect "an app without the module crashes" on "$(verdict)"
 start_app 104 com.mail
+abort_app 104 com.mail
 expect "every app crashes" off "$(verdict)"
 start_app 105 com.mail stays
 expect "one app stays" on "$(verdict)"
 rmdir "$PROC_DIR/105"
 # Each new process exists for a moment.
-for ID in 201 202 203 204 205 206 207 208 209 210 211 212; do
-    echo "I lineage_hide: [$ID] enabled uid=10248 process=com.app$ID aliased_fds=8"
-done > "$LOG.next"
-crash_loop() {
-    look
+NEXT=200
+sleep() {
+    NEXT=$((NEXT + 1))
     rm -rf "$PROC_DIR"
-    mkdir -p "$PROC_DIR/$(app_starts < "$LOG" | tail -n 1 | cut -d ' ' -f 1)"
+    start_app $NEXT com.app$NEXT stays
+    abort_app $NEXT com.app$NEXT
 }
-expect "a crash loop" off "$(if every_app_dies crash_loop; then echo off; else echo on; fi)"
+expect "a crash loop" off "$(verdict)"
+unset -f sleep
 
 mkdir -p "$WORK_DIR/note"
 printf 'id=x\ndescription=Hide it\n' > "$WORK_DIR/note/module.prop"

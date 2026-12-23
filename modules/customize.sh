@@ -387,3 +387,9 @@ sh "$MODPATH/hide-files.sh" --search
 # what the framework needs.  This script may have changed the files with its name.
 build_id > "$MODPATH/build_id"
 sed -i "1s/.*/# $(cat "$MODPATH/build_id")/" "$MODPATH/framework_names"
+
+# An update stays off if the old version was.  That is right if the user has done so,
+# but not if the module has, in service.sh.
+if grep -q '^description=\[Off: ' "$old_module/module.prop" 2>/dev/null; then
+    rm -f "$old_module/disable"
+fi
