@@ -609,6 +609,40 @@ rename_label "$WORK_DIR/index" ab && expect "no name fits" 1 0
 printf 'adb\000adb_rooz\000adb_root\000init.svc.adb_root\000ada\n\000' > "$WORK_DIR/index"
 rename_label "$WORK_DIR/index" adb_root area || expect "rename in an area" 0 1
 expect "area" "adb adb_rooz ada_root init.svc.ada_root ada+" "$(index)"
+# --- what the SELinux policy allows
+SELINUX="$WORK_DIR/selinux"
+expect "without SELinux" 0 "$(policy_allows any type file read; echo $?)"
+mkdir -p "$SELINUX/class/file/perms"
+: > "$SELINUX/enforce"
+echo 6 > "$SELINUX/class/file/index"
+echo 2 > "$SELINUX/class/file/perms/read"
+echo 21 > "$SELINUX/class/file/perms/open"
+# The kernel answers at the position after the question.
+answer() { printf '%058d%s' 0 "$1" > "$SELINUX/access"; }
+query() { policy_allows untrusted_app system_file file open read; echo $?; }
+answer '100002 ffffffff 0 ffffffff 1 0'
+expect "allowed" 0 "$(query)"
+expect "the question" "u:r:untrusted_app:s0 u:object_r:system_file:s0 6 ffffffff" "$(head -n 1 "$SELINUX/access")"
+answer '100000 ffffffff 0 ffffffff 1 0'
+expect "one of two is not enough" 1 "$(query)"
+answer '0 ffffffff 0 ffffffff 1 0'
+expect "forbidden" 1 "$(query)"
+answer ''
+expect "no such domain" 2 "$(query)"
+rm "$SELINUX/access"
+expect "no answer" 2 "$(query)"
+(
+    label_of() { echo "u:object_r:${1##*.}:s0"; }
+    policy_allows() { echo "$1 $2" >> "$WORK_DIR/asked"; [ "$2" = open ]; }
+    expect "readable files" "a.open c.open" "$(printf '%s\n' a.open b.secret c.open d.secret | readable_by_apps | tr '\n' ' ' | sed 's/ $//')"
+    expect "one question for each type" 2 "$(wc -l < "$WORK_DIR/asked" | tr -d ' ')"
+    for ANSWER in 0 1 2; do
+        policy_allows() { return "$ANSWER"; }
+        expect "answer $ANSWER for zygote_next" "$((ANSWER != 1))" "$(can_have_copy /vendor/etc/selinux/vendor_seapp_contexts && echo 1 || echo 0)"
+        can_have_copy /vendor/etc/selinux/vendor_file_contexts || expect "other files can have a copy" 1 0
+    done
+)
+SELINUX=/sys/fs/selinux
 # --- one entry in place of another
 # An area as bionic writes it: each entry of the tree and each property gets its place at the end.
 # area_with PROPERTY... > FILE
