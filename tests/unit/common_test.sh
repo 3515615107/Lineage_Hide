@@ -800,6 +800,21 @@ expect "an existing type takes its place" \
     "$(tr '\000' ' ' < "$AREAS/property_info" | sed 's/ $//')"
 expect "its area is gone" "property_info u:object_r:abc_prop:s0 u:object_r:dalvik_runtime_prop:s0" \
     "$(ls "$AREAS" | tr '\n' ' ' | sed 's/ $//')"
+# --- services that a ROM lets apps find
+cat > "$TEST_ROOT/system/etc/selinux/plat_service_contexts" <<'EOF'
+# lineagehardware u:object_r:comment_service:s0
+activity          u:object_r:activity_service:s0
+lineagehardware   u:object_r:lineage_hardware_service:s0
+profile           u:object_r:lineage_profile_service:s0
+lineagedisplay    u:object_r:activity_service:s0
+*                 u:object_r:default_android_service:s0
+EOF
+printf 'vendor.rom.IX/default u:object_r:hal_rom_service:s0\nlineage.unknown u:object_r:default_android_service:s0' > "$TEST_ROOT/vendor/etc/selinux/vendor_service_contexts"
+printf 'lineagedisplay\nlineagehardware\nlineage.unknown\nprofile\nvendor.rom.IX/default\n' > "$WORK_DIR/services"
+expect "rules for the types that only the ROM uses" \
+    "$(printf 'deny untrusted_app_all %s service_manager find\n' hal_rom_service lineage_hardware_service lineage_profile_service)" \
+    "$(rom_service_rules "$WORK_DIR/services")"
+expect "no rules without services" "" "$(rom_service_rules /dev/null)"
 # --- apps that do not survive
 PROC_DIR="$WORK_DIR/proc"
 LOG="$WORK_DIR/starts.log"
