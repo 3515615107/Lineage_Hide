@@ -4,20 +4,15 @@
 
 #include "zygisk.hpp"
 
-// Hides the lineageos.platform resource package from the current process.
-//
-// LineageOS ships its platform SDK resources in
-// /system/framework/org.lineageos.platform-res.apk using the reserved resource
-// package id 0x3f.  Hooking AssetManager's resource lookups makes every
-// name/ID lookup for that package behave as if the resources did not exist,
-// matching what an application would see on a non-LineageOS device.  The hook
-// is process-local by design: PackageManager replies, package lists, SDK
-// classes and the /system files themselves are intentionally not touched.
+// Hides the resources that the ROM adds to every app, such as the package
+// lineageos.platform with the ID 0x3f, and names in the framework's resources.
+// Looking them up behaves as if they did not exist, unless the framework itself
+// does it.
 //
 // Call this in preAppSpecialize for target processes only.  It returns false
-// when neither name nor value lookup could be hooked; partial hookups (for
-// example, a changed signature on an odd ROM) still take effect and are
-// reported in the module log.  The modern static AssetManager entry points
-// exist since Android 9 (API 28); older releases keep their normal resource
-// view.
+// when neither name nor value lookup could be hooked; partial hookups still take
+// effect and are reported in the module log.
 bool install_resource_hook(JNIEnv *env, zygisk::Api *api);
+// Finds out which resources these are.  For postAppSpecialize; see
+// prepare_binder_hook().
+void prepare_resource_hook(JNIEnv *env);

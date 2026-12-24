@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.1
+
+### New
+
+- What belongs to the ROM is found out on the device, by its certificate, packages, services and properties. This also covers other ROMs, without lists for a device.
+- Hidden from ordinary apps: the ROM's packages, permissions, features, providers, services, signing certificate, classes and files.
+- `system_server` filters its answers itself, so native code and commands such as `cmd package`, `pm` and `service list` get them, too. The wrappers for `cmd` and `service` and the recorded list for the OnePlus 8T are gone.
+- Files that stock builds have, too, but that mention the ROM are shown as a neutral copy instead of being missing.
+- The WebUI shows whether everything works. `rom_names` and `susfs_visible_packages` are new settings, and `prop_fix_switch` is on by default.
+- Helpers for 32-bit devices.
+
+### Fixed
+
+- `boot-completed.sh` waited forever, with one CPU core busy, on devices without a 32-bit `zygote`, and never hid the library of the module.
+- Any app could find `/data/system/lineage_hide`. The folder is no longer used and gets removed.
+- `/proc/self/environ` and `getenv()` named `org.lineageos.platform.jar`, which every app inherits in `SYSTEMSERVERCLASSPATH`.
+- The library could not be loaded on kernels with pages of 16 KiB.
+- An update from 4.0 emptied the lists of properties.
+- New users and work profiles got no default ringtone, because Android itself saw the changed `ro.config.ringtone`, too.
+- The Settings app no longer showed the version of the ROM, and the ROM's updater lacked the properties for its search.
+- `libstagefright.so` from before an OTA is no longer used. With NoMount or Hybrid Mount all processes get the changed library, so memory and file agree.
+- `ro.boot.vbmeta.avb_version`, `hash_alg` and `size` replaced the real values of the device, and properties that a stock build lacks were created.
+- Placeholders such as `_______` in lists of services and features gave the ROM away; the entries are now missing.
+- Rebuilding all property areas could make running processes read wrong values. Only empty areas are rebuilt.
+- Users of versions 2.0 to 4.0 were not offered the update, because the version code had started again at 1.
+- `org.lineageos.jelly` is no longer disabled.
+
 ## 1.0
 
 Initial public release of Lineage Hide.

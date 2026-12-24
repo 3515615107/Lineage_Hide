@@ -1,33 +1,82 @@
 #include "binder_hook.h"
+#include "build_fields.h"
+#include "caller.h"
+#include "code_mapping.h"
 #include "config.h"
+#include "environment.h"
+#include "fd_alias.h"
 #include "log.h"
+#include "property_restore.h"
 #include "reflection_filter.h"
 #include "resource_hook.h"
+#include "rom_packages.h"
+#include "server_filter.h"
 #include "service_cache.h"
+#include "start_guard.h"
 #include "zygisk.hpp"
 
 #include <jni.h>
+#include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <fcntl.h>
 #include <string>
+#include <string_view>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 // Android assigns application processes uids starting at 10000; system
 // components live below that.  Injection is controlled by config.json
-// (system_packages / exclude_packages) and the fallback protection below.
+// (system_packages / exclude_packages).
 constexpr jint kAppUidStart = 10000;
+// Every Android user owns a block of 100000 uids; com.android.phone is 1001 for
+// the owner but 1001001 in a work profile.
+constexpr jint kUidsPerUser = 100000;
 
 // System packages and user exclusions live in config.json in the module root.
 // Prefer the module-directory fd supplied by Zygisk; keep a path fallback for
 // unusual Zygisk implementations where getModuleDir() is unavailable.
 constexpr const char *kConfigFileName = "config.json";
+// Written by the boot scripts: the system packages that only a ROM has and
+// where they are installed, copies of the files that zygote holds open (see
+// fd_alias.h) and original property values (see property_restore.h).
+constexpr const char *kRomNameListName = "rom_names";
+constexpr const char *kRomWordListName = "rom_words";
+constexpr const char *kRomSignerListName = "rom_signers";
+constexpr const char *kFrameworkNameListName = "framework_names";
+constexpr const char *kHiddenServiceListName = "hidden_services";
+constexpr const char *kHiddenPackageListName = "hidden_packages.txt";
+constexpr const char *kHiddenUidListName = "hidden_uids";
+constexpr const char *kHiddenPathListName = "hidden_paths.txt";
+constexpr const char *kFdAliasMapName = "fd_aliases";
+constexpr const char *kPropertyListName = "rom_properties";
+// The system packages that need these properties; see RomPackages.java.
+constexpr const char *kPropertyReaderListName = "property_readers";
+constexpr const char *kVisibleUidListName = "visible_uids";
+constexpr const char *kDexName = "classes.dex";
+// Of the running system, written by post-fs-data.sh.
+constexpr const char *kBootIdName = "boot_id";
+// Holds the ID of a boot in which an ordinary app got filtered answers.
+constexpr const char *kFilterCheckedName = "system_filter_checked";
+// Holds the ID of a boot in which the kernel hides these files from maps.
+constexpr const char *kHiddenLibraryName = "hidden_library";
+#if defined(__LP64__)
+constexpr const char *kLibraryName = "zygisk/arm64-v8a.so";
+#else
+constexpr const char *kLibraryName = "zygisk/armeabi-v7a.so";
+#endif
 constexpr const char *kFallbackModuleDir = "/data/adb/modules/lineage_hide";
 
 std::array<char, 256> g_process_name{};
 bool g_enabled_for_process = false;
+// Some implementations of Zygisk also call the module in the children of an App Zygote,
+// which inherit its hooks.
+bool g_hooked = false;
+// The package of this process.
+std::string g_package;
 
 std::string jstr_to_str(JNIEnv *env, jstring value) {
     if (!env || !value) return {};
@@ -46,49 +95,47 @@ std::string jstr_to_str(JNIEnv *env, jstring value) {
     }
 }
 
-std::string package_from_process_name(const std::string &name) {
-    const std::size_t colon = name.find(':');
-    return colon == std::string::npos ? name : name.substr(0, colon);
+// The data directory names the package.  The process name does not: components
+// may run under any android:process value ("com.google.process.gapps" belongs to
+// Play services), so an app could otherwise opt out of the module by naming a
+// process after a system package.
+//
+// An App Zygote and its children have no data directory.  Nothing else in the
+// arguments is out of the app's control, so the result is empty and the process
+// counts as an ordinary app.  Such a process of a system package does not need the
+// ROM's packages either.
+std::string resolve_package(JNIEnv *env, const zygisk::AppSpecializeArgs *args) {
+    const std::string data_dir = jstr_to_str(env, args->app_data_dir);
+    const std::size_t slash = data_dir.rfind('/');
+    return slash == std::string::npos ? std::string() : data_dir.substr(slash + 1);
 }
 
-// Safety boundary for the boot window before boot-completed.sh has written
-// the package list: never inject the ROM's own critical components.
-bool is_fallback_system_component(const std::string &package) {
-    constexpr const char *kExcludedPrefixes[] = {
-        "android.process.",
-        "com.android.systemui",
-        "com.android.settings",
-        "com.android.permissioncontroller",
-        "com.android.providers.",
-        "com.android.externalstorage",
-        "com.android.documentsui",
-        "com.android.phone",
-        "com.android.server.telecom",
-        "com.android.bluetooth",
-        "com.android.nfc",
-        "com.android.inputmethod.",
-        "org.lineageos.",
-    };
-    for (const char *prefix : kExcludedPrefixes) {
-        if (package.rfind(prefix, 0) == 0) return true;
+// The files of the module.  Zygisk's daemon opens their directory for each call of
+// getModuleDir(), so one descriptor serves the whole callback.
+class ModuleFiles {
+public:
+    explicit ModuleFiles(zygisk::Api *api) : directory_(api->getModuleDir()) {}
+    ModuleFiles(const ModuleFiles &) = delete;
+    ModuleFiles &operator=(const ModuleFiles &) = delete;
+    ~ModuleFiles() {
+        if (directory_ >= 0) close(directory_);
+        if (fallback_ >= 0) close(fallback_);
     }
-    return false;
-}
 
-bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
-    int fd = -1;
-    const int dir_fd = api ? api->getModuleDir() : -1;
-    if (dir_fd >= 0) {
-        fd = openat(dir_fd, kConfigFileName, O_RDONLY | O_CLOEXEC);
-        close(dir_fd);
+    int open_file(const char *name) {
+        const int fd = directory_ >= 0 ? openat(directory_, name, O_RDONLY | O_CLOEXEC) : -1;
+        if (fd >= 0) return fd;
+        if (fallback_ < 0) fallback_ = open(kFallbackModuleDir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        return fallback_ >= 0 ? openat(fallback_, name, O_RDONLY | O_CLOEXEC) : -1;
     }
-    if (fd < 0) {
-        const int fallback_dir = open(kFallbackModuleDir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (fallback_dir >= 0) {
-            fd = openat(fallback_dir, kConfigFileName, O_RDONLY | O_CLOEXEC);
-            close(fallback_dir);
-        }
-    }
+
+private:
+    int directory_;
+    int fallback_ = -1;
+};
+
+bool read_module_config(ModuleFiles &files, ModuleConfig &config) {
+    const int fd = files.open_file(kConfigFileName);
     if (fd < 0) return false;
 
     std::string json;
@@ -113,11 +160,31 @@ bool read_module_config(zygisk::Api *api, ModuleConfig &config) {
     return parse_module_config(json, config);
 }
 
+// Written by the scripts of the module, see RomPackages.java.
+void load_rom_lists(ModuleFiles &files) {
+    load_rom_names(files.open_file(kRomNameListName), files.open_file(kRomWordListName));
+    load_rom_signers(files.open_file(kRomSignerListName));
+    load_hidden_packages(files.open_file(kHiddenPackageListName));
+    load_hidden_paths(files.open_file(kHiddenPathListName));
+    load_hidden_services(files.open_file(kHiddenServiceListName));
+}
+
+bool system_filter_is_active(ModuleFiles &files) {
+    const std::vector<std::string> state = read_list(files.open_file(start_guard::kStateName));
+    const std::vector<std::string> boot = read_list(files.open_file(kBootIdName));
+    return !state.empty() && !boot.empty() && boot == read_list(files.open_file(kFilterCheckedName)) &&
+           start_guard::is_active(start_guard::parse(state.front()), boot.front());
+}
+
+bool library_is_hidden(ModuleFiles &files) {
+    const std::vector<std::string> hidden = read_list(files.open_file(kHiddenLibraryName));
+    return !hidden.empty() && hidden == read_list(files.open_file(kBootIdName));
+}
+
 bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
-    if (package.empty()) return true;
-    if (config.exclude_packages.count(package)) return true;
-    if (!config.system_packages.empty()) return config.system_packages.count(package) != 0;
-    return is_fallback_system_component(package);
+    // Without the installer's list there is no telling who needs the ROM.
+    if (config.system_packages.empty()) return true;
+    return config.exclude_packages.count(package) != 0 || config.system_packages.count(package) != 0;
 }
 } // namespace
 
@@ -131,10 +198,12 @@ public:
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
         g_enabled_for_process = false;
         g_process_name.fill('\0');
-        if (!args) return;
+        if (!args || !api_) return;
 
-        if (args->uid < kAppUidStart) {
-            if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+        ModuleFiles files(api_);
+        const std::string package = resolve_package(env_, args);
+        if (args->uid % kUidsPerUser < kAppUidStart) {
+            leave_unfiltered(files, package);
             return;
         }
 
@@ -146,24 +215,54 @@ public:
             std::memcpy(g_process_name.data(), process_name.data(), count);
             g_process_name[count] = '\0';
         }
-        const std::string package = package_from_process_name(process_name);
         ModuleConfig config;
-        read_module_config(api_, config);
-        if (should_skip_injection(config, package)) {
-            if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+        read_module_config(files, config);
+        const bool skip = should_skip_injection(config, package);
+        // App Zygotes of system packages (a preinstalled Chrome, for example)
+        // reopen the inherited descriptors as well and would crash the same way.
+        const bool child_zygote = args->is_child_zygote && *args->is_child_zygote;
+        AliasResult aliases;
+        if (!skip || child_zygote) {
+            log_attach(api_);
+            try {
+                aliases = alias_inherited_fds(files.open_file(kFdAliasMapName));
+            } catch (...) {
+                aliases.failed = 1; // Out of memory; some may still be the originals.
+            }
+            if (child_zygote && aliases.replaced > 0 && aliases.failed == 0) log_report_app_zygote();
+        }
+        if (skip) {
+            leave_unfiltered(files, package);
+            log_detach();
             return;
         }
 
         g_enabled_for_process = true;
-        if (api_) api_->setOption(zygisk::Option::FORCE_DENYLIST_UNMOUNT);
-        log_attach(api_);
-        set_feature_filtering(true);
-        set_broadcast_filtering(true);
-        // The Zygisk API is guaranteed to be live in preAppSpecialize.  Hook
-        // the boot-class native methods here, before post-specialization API
-        // calls become implementation-defined.
+        const std::uint32_t flags = api_->getFlags();
+        // An App Zygote may have inherited a file that only a module's mount
+        // provides, and its children open it again.
+        if (!child_zygote && !(flags & zygisk::StateFlag::PROCESS_GRANTED_ROOT)) {
+            api_->setOption(zygisk::Option::FORCE_DENYLIST_UNMOUNT);
+        }
         try {
-            install_jni_hook(env_, api_);
+            load_rom_lists(files);
+            load_hidden_uids(files.open_file(kHiddenUidListName));
+        } catch (...) {
+            log_error("lists of the ROM's parts unavailable");
+        }
+        try {
+            g_package = package;
+            // Nothing else is known here without asking the system.
+            set_installed_check([](std::string_view name) { return name == g_package; });
+        } catch (...) {
+            // Out of memory; this matters to few apps.
+        }
+        g_hooked = true;
+        // The Zygisk API is guaranteed to be live in preAppSpecialize only, so
+        // the native methods are hooked here.  Everything else that touches the
+        // framework waits for postAppSpecialize; see prepare_binder_hook().
+        try {
+            install_jni_hook(env_, api_, system_filter_is_active(files));
         } catch (...) {
             log_error("JNI hook setup failed; Binder filtering is skipped");
         }
@@ -177,7 +276,22 @@ public:
         } catch (...) {
             log_error("field hook setup failed; LINEAGE_APK_PATH stays visible");
         }
-        log_info("enabled uid=%d process=%s", args->uid, g_process_name.data());
+        try {
+            install_class_hooks(env_, api_);
+        } catch (...) {
+            log_error("class hook setup failed; ROM classes stay visible");
+        }
+        try {
+            // The kernel hides the name of the file only from these processes.
+            if ((flags & zygisk::StateFlag::PROCESS_ON_DENYLIST) && library_is_hidden(files)) {
+                map_code_from_file(files.open_file(kLibraryName));
+            }
+        } catch (...) {
+            // Out of memory; the code stays where it is.
+        }
+        scrub_environment();
+        log_info("enabled uid=%d process=%s aliased_fds=%d", args->uid, g_process_name.data(),
+                 aliases.replaced);
         // Close the companion socket before returning from preAppSpecialize;
         // Zygisk Next flags every connectCompanion() fd that survives the
         // callback as a module FD-leak issue.
@@ -189,22 +303,69 @@ public:
         // The logging companion socket was closed at the end of
         // preAppSpecialize (required by Zygisk Next); keep the remaining
         // setup work silent and never let a cleanup failure crash the app.
-        try {
-            clear_cache(env_);
-        } catch (...) {
-        }
+        const auto run = [&](auto step) {
+            try {
+                step();
+            } catch (...) {
+                // Out of memory; the other steps do not depend on it.
+            }
+        };
+        run([&] { prepare_binder_hook(env_); });
+        run([&] { prepare_resource_hook(env_); });
+        run([&] { prepare_field_hooks(env_); });
+        run([&] { sync_build_fields(env_); });
+        run([&] { clear_cache(env_); });
+        // Until here, nobody counts as an app.
+        run([&] { prepare_caller_check(env_); });
     }
 
     void preServerSpecialize(zygisk::ServerSpecializeArgs *) override {
-        // lineage_hide is app-scoped. Do not leave the module resident in
-        // system_server, where no filtering is needed and a native mapping
-        // would only add observable surface.
-        if (api_) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+        if (!api_) return;
+        // The companion notes that Zygisk works in this boot.
+        log_attach(api_);
+        log_detach();
+        ModuleFiles files(api_);
+        bool installed = false;
+        try {
+            load_rom_lists(files);
+            const int framework_names = files.open_file(kFrameworkNameListName);
+            load_framework_names(framework_names);
+            // After an OTA, nobody knows yet what the new framework needs.
+            installed = framework_names >= 0 && install_server_filter(env_, api_, files.open_file(kDexName),
+                                              files.open_file(kVisibleUidListName));
+        } catch (...) {
+            // Out of memory; the apps filter for themselves.
+        }
+        if (!installed) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+        filters_server_ = installed;
+    }
+
+    void postServerSpecialize(const zygisk::ServerSpecializeArgs *) override {
+        if (!filters_server_) return;
+        try {
+            prepare_server_filter(env_);
+        } catch (...) {
+            // Out of memory; the apps filter for themselves.
+        }
     }
 
 private:
+    // The library stays only in a process that gets the ROM's properties back.
+    void leave_unfiltered(ModuleFiles &files, const std::string &package) {
+        bool needed = false;
+        try {
+            const std::vector<std::string> readers = read_list(files.open_file(kPropertyReaderListName));
+            needed = std::binary_search(readers.begin(), readers.end(), package) &&
+                     restore_properties(env_, api_, files.open_file(kPropertyListName));
+        } catch (...) {
+            // Out of memory; the app sees the changed properties.
+        }
+        if (!needed && !g_hooked) api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+    }
+
     zygisk::Api *api_ = nullptr;
     JNIEnv *env_ = nullptr;
+    bool filters_server_ = false;
 };
 
 REGISTER_ZYGISK_MODULE(lineage_hide_module)

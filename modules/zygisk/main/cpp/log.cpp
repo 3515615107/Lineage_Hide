@@ -1,5 +1,8 @@
 #include "log.h"
+#include "server_filter.h"
+#include "start_guard.h"
 #include "zygisk.hpp"
+#include "zygisk_record.h"
 
 #include <android/log.h>
 
@@ -15,6 +18,7 @@
 
 namespace {
 constexpr const char *kTag = "lineage_hide";
+constexpr const char *kSystemFilterState = "/data/adb/modules/lineage_hide/system_filter";
 
 std::atomic<int> g_log_socket{-1};
 pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -100,8 +104,18 @@ void log_detach() {
     pthread_mutex_unlock(&g_log_mutex);
 }
 
+void log_report_app_zygote() {
+    const std::string line = std::string(zygisk_record::kAppZygoteReport) + "\n";
+    pthread_mutex_lock(&g_log_mutex);
+    const int fd = g_log_socket.load(std::memory_order_relaxed);
+    if (fd >= 0) send_all(fd, line.data(), line.size(), true);
+    pthread_mutex_unlock(&g_log_mutex);
+}
+
 void log_handle_companion(int client_fd) {
     if (client_fd < 0) return;
+    static std::atomic<bool> noted{false};
+    if (!noted.exchange(true)) zygisk_record::note_running();
 
     std::string pending;
     pending.reserve(4096);
@@ -119,7 +133,17 @@ void log_handle_companion(int client_fd) {
         for (;;) {
             const std::size_t newline = pending.find('\n', start);
             if (newline == std::string::npos) break;
-            emit_log_line(pending.substr(start, newline - start));
+            const std::string line = pending.substr(start, newline - start);
+            if (const int process = start_guard::requesting_process(line)) {
+                serve_start_request(client_fd, process, kSystemFilterState);
+                close(client_fd);
+                return;
+            }
+            if (line == zygisk_record::kAppZygoteReport) {
+                zygisk_record::note_app_zygote();
+            } else {
+                emit_log_line(line);
+            }
             start = newline + 1;
         }
         if (start > 0) pending.erase(0, start);
