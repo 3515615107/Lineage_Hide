@@ -1,0 +1,52 @@
+{
+  "prop_fix_switch": false,
+  "sync_props": {
+    "ro.boot.verifiedbootstate": "green",
+    "ro.debuggable": "0",
+    "ro.force.debuggable": "0",
+    "ro.secure": "1",
+    "ro.adb.secure": "1",
+    "ro.build.type": "user",
+    "ro.build.tags": "release-keys",
+    "init.svc.adb_root": "",
+    "ro.boot.flash.locked": "1",
+    "ro.config.ringtone": "unknown",
+    "ro.boot.vbmeta.device_state": "locked",
+    "ro.boot.vbmeta.avb_version": "1.4",
+    "ro.boot.vbmeta.hash_alg": "sha256",
+    "ro.boot.vbmeta.size": "4096"
+  },
+  "contains_props": {
+    "ro.bootmode": [
+      "recovery",
+      "unknown"
+    ]
+  },
+  "susfs_find_roots": [
+    "/data/resource-cache",
+    "/system",
+    "/system_ext",
+    "/vendor",
+    "/product"
+  ],
+  "susfs_find_patterns": [
+    "*lineage*",
+    "*gapps*"
+  ],
+  "susfs_hide_paths": [
+    "/system/addon.d",
+    "/data/lineageos_updates",
+    "/data/adbroot",
+    "/system/bin/sqlite3",
+    "/data/storage_area",
+    "/data/ssh",
+    "/vendor/etc/selinux/vendor_file_contexts",
+    "/system_ext/etc/selinux/system_ext_sepolicy.cil",
+    "/vendor/etc/selinux/vendor_sepolicy.cil",
+    "/vendor/etc/selinux/vendor_hwservice_contexts",
+    "/system_ext/etc/init/init.lineage-system_ext.rc",
+    "/system_ext/etc/permissions/AudioFX.xml",
+    "/system_ext/etc/permissions/Updater.xml"
+  ],
+  "susfs_redir_paths": []
+}

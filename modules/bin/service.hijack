@@ -1,5 +1,0 @@
-#!/system/bin/sh
-PATH="/data/system/lineage_hide/system/bin:/system/bin:$PATH"
-device_list=$(command -v "$(getprop ro.product.device).list")
-[ "$1" = "list" ] && [ -f "$device_list" ] && exec "$device_list"
-exec service "$@" | sed 's/[Ll][Ii][Nn][Ee][Aa][Gg][Ee]/_______/g'

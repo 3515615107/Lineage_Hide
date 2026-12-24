@@ -1,7 +1,26 @@
 {
   "system_packages": [],
   "exclude_packages": [],
-  "prop_fix_switch": false,
+  "rom_names": [
+    "adb_root",
+    "adbroot",
+    "aospa",
+    "calyxos",
+    "chaldeaprjkt",
+    "crdroid",
+    "googlecamera.fishfood",
+    "libremobileos",
+    "lineage",
+    "lmo_freeform",
+    "mtg.gms",
+    "omnirom",
+    "pihooks",
+    "pixelexperience",
+    "protonaosp",
+    "ro.modversion",
+    "seedvault"
+  ],
+  "prop_fix_switch": true,
   "sync_props": {
     "ro.boot.verifiedbootstate": "green",
     "ro.debuggable": "0",
@@ -10,13 +29,9 @@
     "ro.adb.secure": "1",
     "ro.build.type": "user",
     "ro.build.tags": "release-keys",
-    "init.svc.adb_root": "",
     "ro.boot.flash.locked": "1",
     "ro.config.ringtone": "unknown",
-    "ro.boot.vbmeta.device_state": "locked",
-    "ro.boot.vbmeta.avb_version": "1.4",
-    "ro.boot.vbmeta.hash_alg": "sha256",
-    "ro.boot.vbmeta.size": "4096"
+    "ro.boot.vbmeta.device_state": "locked"
   },
   "contains_props": {
     "ro.bootmode": [
@@ -33,22 +48,16 @@
   ],
   "susfs_find_patterns": [
     "*lineage*",
-    "*gapps*"
+    "*gapps*",
+    "*backuptool*"
   ],
   "susfs_hide_paths": [
     "/system/addon.d",
     "/data/lineageos_updates",
     "/data/adbroot",
     "/system/bin/sqlite3",
-    "/data/storage_area",
-    "/data/ssh",
-    "/vendor/etc/selinux/vendor_file_contexts",
-    "/system_ext/etc/selinux/system_ext_sepolicy.cil",
-    "/vendor/etc/selinux/vendor_sepolicy.cil",
-    "/vendor/etc/selinux/vendor_hwservice_contexts",
-    "/system_ext/etc/init/init.lineage-system_ext.rc",
-    "/system_ext/etc/permissions/AudioFX.xml",
-    "/system_ext/etc/permissions/Updater.xml"
+    "/data/ssh"
   ],
-  "susfs_redir_paths": []
+  "susfs_redir_paths": [],
+  "susfs_visible_packages": []
 }
