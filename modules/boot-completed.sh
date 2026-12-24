@@ -68,10 +68,21 @@ done
     ksu_susfs add_sus_path_loop "$path"
 done
 zygisk_map() {
-    for pid in $(pidof "$1" 2>/dev/null); do
-        [ -r "/proc/$pid/maps" ] || continue
-        awk '$6 ~ /\/libzygisk\.so$/ && !seen[$6]++ { print $6 }' "/proc/$pid/maps" 2>/dev/null
-    done
+    awk 'BEGIN {
+        while (!found) {
+            "pidof " ARGV[1] | getline p
+            close("pidof " ARGV[1])
+            if (p == "") continue
+            file = "/proc/" p "/maps"
+            while ((getline line < file) > 0) {
+                if (split(line, f, /[[:space:]]+/) && f[6] ~ /\/libzygisk\.so$/ && !seen[f[6]]++) {
+                    print f[6]
+                    found = 1
+                }
+            }
+            close(file)
+        }
+    }' "$1"
 }
 {
     zygisk_map zygote
