@@ -1,65 +1,88 @@
 # Lineage Hide
 
-Lineage Hide is a Zygisk + SUSFS module that hides LineageOS-specific signals from third-party applications on rooted Android devices.
+Lineage Hide is a Zygisk + SUSFS module that hides LineageOS, and other custom ROMs, from third-party applications on rooted Android devices.
 
-It combines an in-process native library (JNI/Binder/AssetManager/reflection hooks), boot-time property and command-line spoofing, SUSFS path rules, and optional kernel patches for aggressive path and SELinux isolation.
+It combines a filter in `system_server`, an in-process native library, boot-time property spoofing, SUSFS path rules, and optional kernel patches for aggressive path and SELinux isolation.
 
 ## Features
 
-- **Zygisk process filtering** - Injects only into third-party application processes (UID >= 10000), respects `system_packages` and `exclude_packages`, and skips critical system components before the boot package list is ready.
-- **Binder service filtering** - Hooks `BinderProxy.transactNative` to filter ServiceManager lookups, service listings and debug dumps for `lineage`-related names and the exact `profile` service. Application callers are classified by stack inspection so framework initialization is untouched.
-- **Resource package hiding** - Hides `lineageos.platform` (resource package ID `0x3f`) from `AssetManager` resource ID, value and name lookups.
-- **Feature hiding** - Intercepts `IPackageManager.hasSystemFeature` requests and replaces hidden `org.lineageos.*` feature names in Parcel string reads.
-- **Protected broadcast scrubbing** - Rewrites LineageOS protected broadcast actions inside private request Parcel copies before `IActivityManager` sends them.
-- **Reflection hiding** - Removes `AssetManager.LINEAGE_APK_PATH` from `getDeclaredField` / `getField` / `getDeclaredFields` results.
-- **System property spoofing** - Applies `sync_props` and `contains_props` at boot and optionally performs `prop_fix_switch` build-property fixes.
-- **SUSFS integration** - Registers `sus_path_loop`, `sus_map`, `set_sus_path_uid_filter`, and `open_redirect` rules from `config.json`.
-- **Command and library hardening** - Replaces `cmd` and `service` with filtering wrappers, patches `libstagefright.so` symbols where possible, and patches the Tricky Store `osVersion` fallback for the detected Android release.
-- **WebUI** - Built-in configuration editor and Monet dynamic color settings. Configuration changes are saved and relevant SUSFS rules are applied when leaving or closing the page.
+- **Recognizes the ROM on the device** - The installer and every boot find out which packages, permissions, features, services, names and files belong to the ROM: by its signing certificate, its packages and its properties. There are no lists for a particular device or ROM. On a manufacturer's own system nothing is hidden by its signature.
+- **Filtering in `system_server`** - Ordinary apps get answers without the ROM's packages, permissions, features, providers and services, before they reach the app. This covers native code and commands such as `cmd package list packages` and `service list`, too. If `system_server` does not survive the filter, its next start runs without it, and the hooks in the apps take over.
+- **Filtering in the app** - Hooks for Binder, `AssetManager`, reflection, `Build` and class loading cover what never leaves the app. Android's own code in the app still finds the parts of the ROM that it needs.
+- **System properties** - Removes the ROM's properties and their traces in the property index, and gives the others the values of a stock build (`sync_props`, `contains_props`, `prop_fix_switch`). System apps that need the original values, such as Settings, the ROM's updater and the media provider, get them back.
+- **Files** - Hides the ROM's files from ordinary apps with SUSFS. Apps read a neutral copy of files that stock builds have, too, but that mention the ROM. Preinstalled apps and the launcher still see everything.
+- **`libstagefright.so`** - Removes a symbol that LineageOS adds, for all processes with NoMount or Hybrid Mount, and otherwise in the file that apps read. Media services never load an outdated copy after an OTA.
+- **Safe by default** - The module switches itself off only if several apps have really crashed and none survives its start.
+- **WebUI** - Shows whether everything works, and edits the configuration. Monet dynamic color settings.
 - **Kernel patches** - Optional patches for aggressive procfs path scrubbing and expanded SELinux context hiding.
 
 ## Requirements
 
-- KernelSU, APatch, or a compatible root manager
-- Zygisk Next (or another Zygisk implementation compatible with the module API)
-- SUSFS support in the kernel and root manager for path hiding and redirection features
+- KernelSU or APatch, or one of their forks. Magisk does not run the boot scripts that this module needs.
+- A Zygisk implementation such as NeoZygisk, ReZygisk or Zygisk Next
+- SUSFS in the kernel and in the root manager for hiding files. Version 2.4 or newer hides all of them, older ones a part.
+- NoMount or Hybrid Mount: optional, see `libstagefright.so` above
+- An `arm64-v8a` or `armeabi-v7a` device. The module was used on Android 16 and compared with the framework classes of Android 10 to 17. On Android 10, `system_server` is not filtered, only the apps.
 - Python 3 only when applying the optional kernel patches
-- Android device with `arm64-v8a` (the build fetches `jq-linux-arm64`; `armeabi-v7a` Zygisk libraries are also built)
 
 ## Installation
 
 1. Download `Lineage_Hide.zip` from the [latest release](https://github.com/3515615107/Lineage_Hide/releases/latest) or a workflow artifact.
-2. Install the ZIP in KernelSU / APatch module manager.
+2. Install the ZIP in the module manager of KernelSU or APatch. The search for the ROM's files takes up to a minute.
 3. Reboot the device.
-4. Open the module WebUI to configure excluded apps, property spoofing, and SUSFS paths.
-5. Optionally apply the kernel patches in [`patchs/`](patchs/) for stronger hiding.
 
-> After installing or updating the module, reboot once so the boot scripts can register all SUSFS rules and property fixes.
->
-> After an OTA update, reinstall the module so install-time library patching and command wrappers can be refreshed.
+Nothing else is needed: the module adapts itself after an OTA, and an update keeps your settings. If the device does not start properly, use the safe mode of your root manager: in KernelSU, press Volume Down more than three times after the first boot screen.
+
+Optionally apply the kernel patches in [`patchs/`](patchs/) for stronger hiding.
+
+### Other modules
+
+**Sensitive Props Mod** (tested: 6.6.0-hexpatch) also removes the ROM's properties, by changing a part of their names in memory. Other properties with the same part, about 300 in a test, cannot be looked up any more until the next reboot. Set `propscleaner_cron=false` in its `config.prop`, or disable that module if the file has no such line.
 
 ## Configuration
 
-Configuration is stored in `modules/config.json` on the device at `/data/adb/modules/lineage_hide/config.json` and is editable from the WebUI.
+The configuration is stored on the device in `/data/adb/modules/lineage_hide/config.json` and is editable from the WebUI.
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `system_packages` | array | System package list generated at boot from `pm list packages -s`; used to avoid injecting into system packages. |
-| `exclude_packages` | array | Third-party packages excluded from Zygisk filtering. Also passed to `set_sus_path_uid_filter`. |
-| `prop_fix_switch` | boolean | Enables build property fixes at boot (userdebug cleanup, model/fingerprint/description consistency). |
-| `sync_props` | object | Maps property name to expected value; set at boot when the current value differs. |
+| `system_packages` | array | Generated at boot: preinstalled packages and the launcher, which are not filtered. SUSFS hides no files from them either, those of other modules included. |
+| `exclude_packages` | array | Third-party packages that the module leaves alone: they see the ROM's packages and services. To see the ROM's files, they need an entry in `susfs_visible_packages`, too. |
+| `rom_names` | array | Names by which the ROM is recognized, in addition to those that the module finds. Only needed if the WebUI does not show your ROM. Names of fewer than four characters are ignored. |
+| `prop_fix_switch` | boolean | Gives all partitions one model and one stock fingerprint, with the build ID, description and patch date that go with it, and removes `userdebug`. On by default. |
+| `sync_props` | object | Maps property name to expected value; set at boot when the current value differs. The entries that come with the module do not create properties that the device lacks, except for those of the bootloader; your own entries do. |
 | `contains_props` | object | Maps property name to `[match, replacement]`; sets the property to `replacement` when its value contains `match`. |
 | `susfs_find_roots` | array | Root directories scanned for files matching `susfs_find_patterns`. |
-| `susfs_find_patterns` | array | Filename wildcard patterns used during SUSFS path scanning. |
-| `susfs_hide_paths` | array | Paths registered directly with `add_sus_path_loop`. |
-| `susfs_redir_paths` | array | Pairs `[target_path, source_path]` registered with `add_open_redirect`. |
+| `susfs_find_patterns` | array | Filename wildcard patterns, in addition to the files that the module finds by itself. |
+| `susfs_hide_paths` | array | Other paths to hide. |
+| `susfs_redir_paths` | array | Pairs `[target_path, source_path]`: an ordinary app that opens the target reads the source. Needs SUSFS 2.4 or newer. |
+| `susfs_visible_packages` | array | Apps from which SUSFS hides nothing. They also see what other modules hide, such as traces of root. Preinstalled apps and the launcher do not need an entry. |
 
 ### WebUI behavior
 
-- Edits mark the configuration as modified.
-- When the page is hidden, closed, or unloaded, the current JSON is written atomically to `config.json` and the relevant `ksu_susfs` commands for changed sections are executed in one bridge call.
-- Property spoofing changes and the generated `system_packages` list take effect after the next boot.
+- Edits mark the configuration as modified. When the page is hidden, closed, or unloaded, the current JSON is written atomically to `config.json`.
+- New hidden and redirected paths apply at once. Everything else takes effect after a reboot.
 - Theme settings are stored locally in the WebView (`localStorage`). System Monet colors are read from `cmd overlay dump --user 0 com.android.systemui:dynamic`.
+
+### Troubleshooting
+
+The status at the top of the WebUI shows what does not work. Messages of the module:
+
+```sh
+su -c 'logcat -d -s lineage_hide'
+```
+
+If an app does not start, exclude it in the WebUI, reboot, and open an issue with the output of this command and of `su -c 'logcat -d -b crash'`.
+
+### Known gaps
+
+- Without the kernel patches, native code can still find the SELinux types of the ROM and the text of the kernel version.
+- In `/proc/self/environ`, zeros at the end take the place of the ROM's entry. Zygote would need another SELinux rule to avoid that, which apps could find.
+- A newly chosen launcher shows the ROM's own apps after the second reboot.
+- After a change of one of the ROM's own settings, a property such as `sys.lineage_settings_system_version` exists until the next reboot.
+- An app that starts `app_process` itself, as Termux does for some of its tools, cannot load Android's resources there ("Failed to create system AssetManager"): LineageOS opens a file by its name that is hidden from the app. Add such an app to `susfs_visible_packages`.
+- An app that searches its whole memory can find names of the ROM, for example in what system libraries have copied before the app was started.
+- Without a UID filter in SUSFS, the files of the ROM's apps stay visible, because these apps could not start otherwise.
+- `/system/etc/security/otacerts.zip` still holds the key of the ROM, although without its name: the ROM's updater checks its updates with it.
 
 ## Kernel patches
 
@@ -77,7 +100,7 @@ sh patchs/add_sus_lineage_hide.sh --revert /path/to/kernel
 
 ### `patchs/selinux_hide_expand.sh`
 
-Adds `CONFIG_KSU_SELINUX_HIDE_EXPAND` to KernelSU's `selinux_hide` feature. It blocks privileged SELinux context probes from application UIDs, including socket `setxattr` paths and hidden contexts such as `ksu_file`, `magisk_file`, `lsposed_file`, `zygisk_file`, and related types.
+Adds `CONFIG_KSU_SELINUX_HIDE_EXPAND` to KernelSU's `selinux_hide` feature. It blocks privileged SELinux context probes from application UIDs, including socket `setxattr` paths hidden contexts such as `ksu_file`, `magisk_file`, `lsposed_file`, `zygisk_file`, and the types of LineageOS.
 
 ```sh
 sh patchs/selinux_hide_expand.sh /path/to/kernel
@@ -112,10 +135,12 @@ The [`images/`](images/) directory contains example screenshots of detection tes
 |-- patchs/                       # Optional kernel source patchers
 |-- images/                       # Example effect screenshots
 |-- modules/                      # Flashable module source tree
-|   |-- bin/                      # Helpers, wrappers, and helper C++ sources
+|   |-- bin/                      # C++ sources of the install-time helpers
+|   |-- common.sh                 # Functions of the installer and the boot scripts
 |   |-- webroot/index.html        # WebUI
-|   `-- zygisk/main/cpp/          # Native Zygisk library sources
-|-- scripts/package.sh            # Builds out/Lineage_Hide.zip
+|   `-- zygisk/main/              # Sources of the Zygisk library (cpp) and its part for system_server (java)
+|-- scripts/                      # build_dex.sh and package.sh, which builds out/Lineage_Hide.zip
+|-- tests/run.sh                  # Tests for the build host
 |-- changelog.md
 |-- update.json
 `-- LICENSE
@@ -123,17 +148,18 @@ The [`images/`](images/) directory contains example screenshots of detection tes
 
 ## Build
 
-The workflow in `.github/workflows/build.yml` builds on Ubuntu with Android NDK `27.2.12479018` and Android SDK CMake `3.22.1`.
+The workflow in `.github/workflows/build.yml` builds on Ubuntu with Android NDK `27.2.12479018`, Android SDK CMake `3.22.1`, platform 36 and build tools 35.
 
 It builds:
 
 - `liblineage_hide.so` for `arm64-v8a` and `armeabi-v7a`
 - `rename_symbol_arm64` / `rename_symbol_arm`
 - `patch_osversion_arm64` / `patch_osversion_arm`
+- `classes.dex`, which `system_server` loads
 
-During packaging, `jq-linux-arm64` is downloaded from the latest [jqlang/jq](https://github.com/jqlang/jq/releases) release and added to `bin/jq`. The workflow packages `out/Lineage_Hide.zip` and uploads it as an Actions artifact. Pushing a tag starting with `v` also publishes a GitHub Release with the ZIP attached.
+It runs `tests/run.sh` and downloads `jq` for both ABIs from the latest [jqlang/jq](https://github.com/jqlang/jq/releases) release. The workflow packages `out/Lineage_Hide.zip` and uploads it as an Actions artifact. Pushing a tag starting with `v` also publishes a GitHub Release with the ZIP attached.
 
-To build locally with an Android NDK and CMake:
+To build locally with the Android SDK, NDK and CMake:
 
 ```sh
 for abi in arm64-v8a armeabi-v7a; do
@@ -149,10 +175,17 @@ for abi in arm64-v8a armeabi-v7a; do
 done
 ```
 
-Fetch `jq-linux-arm64` into `modules/bin/jq` (the workflow shows the exact download command), then run:
+Fetch `jq-linux-arm64` and `jq-linux-armhf` as `modules/bin/jq_arm64` and `modules/bin/jq_arm` (the workflow shows the exact download command), then run:
 
 ```sh
+sh scripts/build_dex.sh
 sh scripts/package.sh
+```
+
+The tests need BusyBox, `jq`, `xxd` and a C++ compiler:
+
+```sh
+bash tests/run.sh
 ```
 
 The resulting module ZIP is written to `out/Lineage_Hide.zip`.
@@ -163,12 +196,14 @@ The resulting module ZIP is written to `out/Lineage_Hide.zip`.
 
 ```json
 {
-  "version": "1.0",
-  "versionCode": 1,
-  "zipUrl": "https://github.com/3515615107/Lineage_Hide/releases/download/v1.0/Lineage_Hide.zip",
+  "version": "1.1",
+  "versionCode": 22,
+  "zipUrl": "https://github.com/3515615107/Lineage_Hide/releases/download/v1.1/Lineage_Hide.zip",
   "changelog": "https://raw.githubusercontent.com/3515615107/Lineage_Hide/main/changelog.md"
 }
 ```
+
+`versionCode` has to grow with every release. Versions 2.0 to 4.0 went up to 21, and their users are not offered anything lower.
 
 ## Notes
 
