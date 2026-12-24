@@ -2,108 +2,121 @@
 SKIPUNZIP=1
 PATH="/system/bin:$PATH"
 trap 'sleep 0.618' EXIT
-unzip -o "$ZIPFILE" "bin/ksu_susfs" -d "$MODPATH"
-unzip -o "$ZIPFILE" "webroot/index.html" -d "$MODPATH"
-unzip -o "$ZIPFILE" "boot-completed.sh" -d "$MODPATH"
-unzip -o "$ZIPFILE" "module.prop" -d "$MODPATH"
-unzip -o "$ZIPFILE" "post-mount.sh" -d "$MODPATH"
-unzip -o "$ZIPFILE" "zygisk/arm64-v8a.so" -d "$MODPATH"
-unzip -o "$ZIPFILE" "zygisk/armeabi-v7a.so" -d "$MODPATH"
+
+LOCALE=$(getprop persist.sys.locale)
+case "${LOCALE:-$(getprop ro.product.locale)}" in
+    zh*) say() { ui_print "$2"; } ;;
+    *) say() { ui_print "$1"; } ;;
+esac
+
+stop() {
+    say "$@"
+    abort
+}
+
+# extract DIR ENTRY...
+extract() {
+    local DIR="$1" ENTRY
+    shift
+    unzip -qo "$ZIPFILE" "$@" -d "$DIR" >/dev/null
+    for ENTRY in "$@"; do
+        [ -f "$DIR/$ENTRY" ] || stop "! Missing file in ZIP: $ENTRY" "! ZIP 中缺少文件：$ENTRY"
+    done
+}
+
+# extract_tool DIR NAME: the one for this processor, as DIR/bin/NAME.
+extract_tool() {
+    extract "$1" "bin/$2_$ARCH"
+    mv "$1/bin/$2_$ARCH" "$1/bin/$2"
+    set_perm "$1/bin/$2" 0 0 0755
+}
+
+case "$ARCH" in
+    arm | arm64) ;;
+    *) stop "! Unsupported architecture: $ARCH" "! 不支持的架构：$ARCH" ;;
+esac
+# Magisk runs neither boot-completed.sh nor post-mount.sh.
+[ "$KSU" = true ] || [ "$APATCH" = true ] ||
+    stop "! This module needs KernelSU or APatch, or one of their forks." "! 此模块需要 KernelSU、APatch 或其分支。"
+
+[ "$API" -ge 35 ] ||
+    say "W The module is untested on versions before Android 15." "W 此模块未在 Android 15 之前的版本上测试。"
+
+extract "$MODPATH" module.prop common.sh config.json defaults_1.0.json post-fs-data.sh post-mount.sh \
+    service.sh boot-completed.sh properties.sh hide-files.sh uninstall.sh sepolicy.rule classes.dex \
+    webroot/index.html zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
+. "$MODPATH/common.sh"
+susfs_is_available ||
+    say "W SUSFS does not answer, so the ROM's files stay visible.  Does the kernel include it, and is it switched on in the root manager?" \
+        "W SUSFS 无响应，ROM 文件将保持可见。请确认内核已集成 SUSFS，且已在 root 管理器中启用。"
 set_perm_recursive "$MODPATH" 0 0 0755 0644
-rm -rf "/data/system/$MODID"
-mkdir "/data/system/$MODID"
-set_perm "/data/system/$MODID" $(/system/bin/stat -c '%u %g %a %C' "/")
-mkdir "/data/system/$MODID/apex"
-set_perm "/data/system/$MODID/apex" $(/system/bin/stat -c '%u %g %a %C' "/apex")
-mkdir "/data/system/$MODID/apex/com.android.media"
-set_perm "/data/system/$MODID/apex/com.android.media" $(/system/bin/stat -c '%u %g %a %C' "/apex/com.android.media")
-mkdir "/data/system/$MODID/apex/com.android.media/lib"
-set_perm "/data/system/$MODID/apex/com.android.media/lib" $(/system/bin/stat -c '%u %g %a %C' "/apex/com.android.media/lib")
-mkdir "/data/system/$MODID/apex/com.android.media/lib64"
-set_perm "/data/system/$MODID/apex/com.android.media/lib64" $(/system/bin/stat -c '%u %g %a %C' "/apex/com.android.media/lib64")
-mkdir "/data/system/$MODID/system"
-set_perm "/data/system/$MODID/system" $(/system/bin/stat -c '%u %g %a %C' "/system")
-mkdir "/data/system/$MODID/system/lib"
-set_perm "/data/system/$MODID/system/lib" $(/system/bin/stat -c '%u %g %a %C' "/system/lib")
-mkdir "/data/system/$MODID/system/lib64"
-set_perm "/data/system/$MODID/system/lib64" $(/system/bin/stat -c '%u %g %a %C' "/system/lib64")
-unzip -o "$ZIPFILE" "bin/jq" -d "$MODPATH"
-set_perm "$MODPATH/bin/jq" 0 0 0755
-if [ -f "/data/adb/modules/$MODID/config.json" ]; then
-    cp "/data/adb/modules/$MODID/config.json" "$MODPATH"
-else
-    unzip -o "$ZIPFILE" "config.json" -d "$MODPATH"
+set_perm "$MODPATH/hide-files.sh" 0 0 0755 # inotifyd runs it
+extract_tool "$MODPATH" jq
+extract_tool "$MODPATH" rename_symbol
+
+# --- Configuration ---------------------------------------------------------
+
+old_module=/data/adb/modules/$MODID
+cp "$MODPATH/config.json" "$MODPATH/config_defaults.json"
+if [ -f "$old_module/config.json" ]; then
+    # Versions up to 1.0 did not keep their defaults.
+    old_defaults=$old_module/config_defaults.json
+    [ -f "$old_defaults" ] || old_defaults=$MODPATH/defaults_1.0.json
+    [ ! -f "$old_module/config.json.invalid" ] || cp "$old_module/config.json.invalid" "$MODPATH"
+    merge_config "$MODPATH" "$old_module/config.json" "$old_defaults" || {
+        cp "$old_module/config.json" "$MODPATH/config.json.invalid"
+        say "W The configuration of the installed version is not valid. It is kept as config.json.invalid, and the defaults apply." \
+            "W 已安装版本的配置无效，已保留为 config.json.invalid，并使用默认配置。"
+    }
 fi
-"$MODPATH/bin/jq" '.system_packages //= [] | .exclude_packages //= [] | .sync_props //= {} | .contains_props //= {} | .susfs_find_roots //= [] | .susfs_find_patterns //= [] | .susfs_hide_paths //= [] | .susfs_redir_paths //= [] | .prop_fix_switch //= false' "$MODPATH/config.json" > "$MODPATH/config.json.tmp"
-mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
-unzip -o "$ZIPFILE" "bin/rename_symbol" -d "$TMPDIR"
-set_perm "$TMPDIR/bin/rename_symbol" 0 0 0755
-for so in "/apex/com.android.media/lib"*"/libstagefright.so" "/system/lib"*"/libstagefright.so"; do
-    [ -f "$so" ] || continue
-    if "$TMPDIR/bin/rename_symbol" "$so" -o "/data/system/$MODID$so" --skip-unchanged && [ -f "/data/system/$MODID$so" ]; then
-        "$MODPATH/bin/jq" --arg target "$so" --arg source "/data/system/$MODID$so" 'if (.susfs_redir_paths | index([$target, $source])) then . else .susfs_redir_paths += [[$target, $source]] end' "$MODPATH/config.json" > "$MODPATH/config.json.tmp"
-        mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
-    else
-        "$MODPATH/bin/jq" --arg so "$so" 'if (.susfs_hide_paths | index($so)) then . else .susfs_hide_paths += [$so] end' "$MODPATH/config.json" > "$MODPATH/config.json.tmp"
-        mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
+rm -f "$MODPATH/defaults_1.0.json"
+
+# --- What belongs to the ROM ------------------------------------------------
+
+say "* Finding out what belongs to the ROM." "* 正在识别属于 ROM 的内容。"
+write_rom_lists "$MODPATH" || stop "! PackageManager does not answer." "! PackageManager 无响应。"
+say "* Packages hidden from apps: $(grep -c . "$MODPATH/hidden_packages.txt").  To let an app see them, exclude it in the WebUI and reboot." \
+    "* 对应用隐藏的软件包：$(grep -c . "$MODPATH/hidden_packages.txt")。如需让某个应用可见，请在 WebUI 中将其排除并重启手机。"
+
+# Copies of the resource files that zygote keeps open.
+zygote_held_files | rom_files "$MODPATH/hidden_paths.txt" | refresh_aliases "$MODPATH/fd_aliases"
+
+# --- libstagefright.so ------------------------------------------------------
+
+# With the rules of the installed version, its copy would hide the original.  Up to
+# version 4.0 the backend had loaded them together with the module.
+vfs_unload "$MODID" >/dev/null 2>&1
+for directory in "$old_module/libraries" "$old_module"; do
+    find "$directory/system" "$directory/apex" -name libstagefright.so -type f 2>/dev/null | while IFS= read -r copy; do
+        vfs_rule_del "${copy#"$directory"}" >/dev/null 2>&1
+        keep_library "$copy" "$old_module" "$MODPATH" "${copy#"$directory"}"
+    done
+done
+patch_libraries "$MODPATH"
+
+# --- Other modules ----------------------------------------------------------
+
+# Tricky Store reports the version of an old Android if it does not know a newer one.
+dex=/data/adb/modules/tricky_store/classes.dex
+if [ -f "$dex" ]; then
+    extract_tool "$TMPDIR" patch_osversion
+    rm -f "$TMPDIR/classes.dex"
+    if "$TMPDIR/bin/patch_osversion" "$dex" --value "$(getprop ro.build.version.release)0000" \
+        --output "$TMPDIR/classes.dex" >/dev/null 2>&1 && [ -f "$TMPDIR/classes.dex" ]; then
+        backup "$dex" "$TMPDIR/classes.dex" && replace_file "$TMPDIR/classes.dex" "$dex"
     fi
-done
-for libdir in "/data/system/$MODID/apex/com.android.media/lib"* "/data/system/$MODID/system/lib"*; do
-    [ -d "$libdir" ] && rmdir "$libdir" 2>/dev/null
-done
-rmdir "/data/system/$MODID/apex/com.android.media" "/data/system/$MODID/apex" 2>/dev/null
-device=$(getprop ro.product.device)
-device_list_file="/data/system/$MODID/system/bin/$device.list"
-unzip -o "$ZIPFILE" "bin/cmd.hijack" -d "/data/system/$MODID/system"
-unzip -o "$ZIPFILE" "bin/service.hijack" -d "/data/system/$MODID/system"
-if [ -n "$device" ]; then
-    unzip -o "$ZIPFILE" "bin/$device.list" -d "/data/system/$MODID/system" 2>/dev/null || true
 fi
-set_perm "/data/system/$MODID/system/bin/cmd.hijack" $(/system/bin/stat -c '%u %g %a %C' "/system/bin/cmd")
-set_perm "/data/system/$MODID/system/bin/service.hijack" $(/system/bin/stat -c '%u %g %a %C' "/system/bin/service")
-if [ -f "$device_list_file" ]; then
-    set_perm "$device_list_file" $(/system/bin/stat -c '%u %g %a %C' "/system/bin/service")
+
+# Earlier versions disabled the ROM's browser.  Apps cannot see it any more.
+[ ! -f "$old_module/module.prop" ] || [ -f "$old_module/hide-files.sh" ] || pm enable org.lineageos.jelly >/dev/null 2>&1
+
+# --- Files of the ROM --------------------------------------------------------
+
+say "* Searching for the ROM's files." "* 正在搜索 ROM 文件。"
+sh "$MODPATH/hide-files.sh" --search
+
+# An update stays off if the old version was.  That is right if the user has done so,
+# but not if the module has, in service.sh.
+if grep -q '^description=\[Off: ' "$old_module/module.prop" 2>/dev/null; then
+    rm -f "$old_module/disable"
 fi
-set_perm "/data/system/$MODID/system/bin" $(/system/bin/stat -c '%u %g %a %C' "/system/bin")
-cp -a "/system/bin/cmd" "/data/system/$MODID/system/bin"
-cp -a "/system/bin/service" "/data/system/$MODID/system/bin"
-"$MODPATH/bin/jq" --arg target "/system/bin/cmd" --arg source "/data/system/$MODID/system/bin/cmd.hijack" 'if (.susfs_redir_paths | index([$target, $source])) then . else .susfs_redir_paths += [[$target, $source]] end' "$MODPATH/config.json" > "$MODPATH/config.json.tmp"
-mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
-"$MODPATH/bin/jq" --arg target "/system/bin/service" --arg source "/data/system/$MODID/system/bin/service.hijack" 'if (.susfs_redir_paths | index([$target, $source])) then . else .susfs_redir_paths += [[$target, $source]] end' "$MODPATH/config.json" > "$MODPATH/config.json.tmp"
-mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
-release=$(getprop ro.build.version.release)
-# model=$(getprop ro.product.model)
-# brand=$(getprop ro.product.brand)
-# name=$(getprop ro.product.name)
-# device=$(getprop ro.product.device)
-# build_id=$(getprop ro.build.id)
-# incremental=$(getprop ro.build.version.incremental)
-# security_patch=$(getprop ro.build.version.security_patch)
-# fingerprint="$brand/$name/$device:$release/$build_id/$incremental:user/release-keys"
-# description="$(sed -n 's/^ro.lineage.device=//p' "/system/build.prop")-user $release $build_id $incremental release-keys"
-# for prop in "/system/build.prop" "/system/system_dlkm/etc/build.prop" "/vendor/vendor_dlkm/etc/build.prop" "/vendor/build.prop" "/vendor/odm_dlkm/etc/build.prop" "/product/etc/build.prop" "/system_ext/etc/build.prop" "/odm/etc/build.prop"; do
-    # /system/bin/mount -o remount,rw $(df "$prop" | awk 'NR == 2 {print $1}')
-# done
-# for prop in "/system/build.prop" "/system/system_dlkm/etc/build.prop" "/vendor/vendor_dlkm/etc/build.prop" "/vendor/build.prop" "/vendor/odm_dlkm/etc/build.prop" "/product/etc/build.prop" "/system_ext/etc/build.prop" "/odm/etc/build.prop"; do
-    # sed -i 's/userdebug/user/g' "$prop"
-    # sed -E -i "s/^(ro\.product\..*\.model=).*/\1$model/" "$prop"
-    # sed -E -i "s#^([^=]*\.build\.fingerprint=).*#\1$fingerprint#" "$prop"
-    # sed -i "s/^\(ro\.build\.description=\).*/\1$description/" "$prop"
-    # restorecon "$prop"
-    # TZ="UTC" touch -t "200901010000.00" "$prop"
-# done
-# prop="/vendor/build.prop"
-# sed -i "s/^\(ro\.vendor\.build\.security_patch=\).*/\1$security_patch/" "$prop"
-# restorecon "$prop"
-# TZ="UTC" touch -t "200901010000.00" "$prop"
-# sync
-# for prop in "/system/build.prop" "/system/system_dlkm/etc/build.prop" "/vendor/vendor_dlkm/etc/build.prop" "/vendor/build.prop" "/vendor/odm_dlkm/etc/build.prop" "/product/etc/build.prop" "/system_ext/etc/build.prop" "/odm/etc/build.prop"; do
-    # /system/bin/mount -o remount,ro $(df "$prop" | awk 'NR == 2 {print $1}')
-# done
-# sync
-unzip -o "$ZIPFILE" "bin/patch_osversion" -d "$TMPDIR"
-set_perm "$TMPDIR/bin/patch_osversion" 0 0 0755
-[ -f "/data/adb/modules/tricky_store/classes.dex" ] && "$TMPDIR/bin/patch_osversion" "/data/adb/modules/tricky_store/classes.dex" --value "${release}0000" --in-place
-pm disable "org.lineageos.jelly"
-pm list packages -s | sed 's/^package://' | sort -u | "$MODPATH/bin/jq" -Rs --slurpfile cfg "$MODPATH/config.json" '. as $raw | $cfg[0] | .system_packages = ($raw | split("\n") | map(select(length > 0)))' > "$MODPATH/config.json.tmp"
-mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
