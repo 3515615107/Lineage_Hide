@@ -2,19 +2,19 @@
 MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
-resetprop -w sys.user.0.ce_available "false"
 check_config "$MODDIR"
 
-# --- Package lists ----------------------------------------------------------
+# --- Properties and package lists --------------------------------------------
 
 # Refreshed on every boot, because an OTA can add system apps.
 update_lists() {
+    resetprop -w sys.user.0.ce_available "false" # until the unlock
     write_rom_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
 }
 
-# Tools with their own list of ROMs remove properties after the unlock, too, and some
-# damage the names of others.  They find nothing to do if this module is first, so it
-# uses the lists of the last boot, unless the build or a name in the configuration is new.
+# The properties change before the unlock, and so before the user can open an app, with the
+# lists of the last boot, unless the build or a name in the configuration is new.  Tools with
+# their own list of ROMs then find nothing to do; some damage the names of other properties.
 if [ -f "$MODDIR/framework_names" ] && config_list "$MODDIR" rom_names | cmp -s - "$MODDIR/names_used"; then
     . "$MODDIR/properties.sh"
     update_lists
@@ -41,11 +41,7 @@ else
 fi
 rm -f "$MODDIR/.errors"
 
-# shellcheck disable=SC2046 # names without spaces
-set -- $(cat "$MODDIR/hidden_services")
-[ $# -eq 0 ] || CLASSPATH="$MODDIR/classes.dex" /system/bin/app_process /system/bin \
-    com.lineage_hide.module.HideServices "$@" >/dev/null 2>&1 ||
-    log "the ROM's services stay on the list of services"
+hide_services 0 || log "the ROM's services stay on the list of services"
 
 # --- Files ------------------------------------------------------------------
 
