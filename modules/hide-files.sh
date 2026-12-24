@@ -390,7 +390,7 @@ aliases_in_use() {
     apps | descriptors | grep -qF -- "-> $(head -n 1 "$MODDIR/fd_aliases" | cut -f2)"
 }
 
-# True if the Zygisk of this boot is known to run the module in App Zygotes, which
+# True if the Zygisk of this boot is known to run the module in child zygotes, which
 # not every one does; see zygisk/main/cpp/zygisk_record.h.
 app_zygotes_are_covered() {
     [ -s "$APP_ZYGOTES" ] &&
@@ -417,8 +417,10 @@ held_files_can_go() {
     if ! { [ -s "$MODDIR/fd_aliases" ] && [ "$(cat "$MODDIR/boot_id" 2>/dev/null)" = "$boot" ] &&
         wait_until aliases_in_use; }; then
         log "files held by zygote stay visible: no process uses the aliases; is Zygisk active?"
+    elif [ ! -e "$MODDIR/app_zygote_aliases" ]; then
+        log "files held by zygote stay visible: this Android does not let App Zygotes open the aliases"
     elif ! app_zygotes_are_covered; then
-        log "files held by zygote stay visible until the module has run in an App Zygote"
+        log "files held by zygote stay visible until the module has run in webview_zygote or an App Zygote"
         [ -n "$mode" ] || wait_for_app_zygote
     elif original_in_use; then
         log "files held by zygote stay visible: an app runs without the module"

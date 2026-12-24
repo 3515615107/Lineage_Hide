@@ -74,7 +74,7 @@ void note_running(const Paths &paths) {
           [&](const std::string &other) { return other.starts_with(boot + ' '); });
 }
 
-void note_app_zygote(const Paths &paths) {
+void note_child_zygote(const Paths &paths) {
     const Program zygisk = program();
     if (zygisk.path.empty()) return;
     store(paths.app_zygotes, zygisk.path + ' ' + zygisk.version,

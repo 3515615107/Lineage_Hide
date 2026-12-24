@@ -20,6 +20,8 @@
 - An app that asked by app ID learned the permissions and flags of the ROM's apps.
 - The deleted properties of the ROM's services, such as `init.svc.adb_root`, left a gap in the memory of the properties, which apps can read.
 - On Android 17, the native services of all apps crashed on ROMs with an entry of their own in `seapp_contexts`. Files that ordinary apps cannot open are left alone now.
+- Before Android 15, App Zygotes are not allowed to open the copies of the ROM's overlays, so isolated services such as the pages of Chrome could not start.
+- The ROM's overlays stayed visible in the first boot after the installation, until an app with an App Zygote had run.
 - The library could not be loaded on kernels with pages of 16 KiB.
 - An update from 4.0 emptied the lists of properties.
 - New users and work profiles got no default ringtone, because Android itself saw the changed `ro.config.ringtone`, too.

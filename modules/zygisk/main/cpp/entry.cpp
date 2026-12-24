@@ -54,6 +54,7 @@ constexpr const char *kHiddenAppIdListName = "hidden_app_ids";
 constexpr const char *kRomCertificateListName = "rom_certificates";
 constexpr const char *kHiddenPathListName = "hidden_paths.txt";
 constexpr const char *kFdAliasMapName = "fd_aliases";
+constexpr const char *kAppZygoteAliasesName = "app_zygote_aliases"; // empty
 constexpr const char *kPropertyListName = "rom_properties";
 // The system packages that need these properties; see RomPackages.java.
 constexpr const char *kPropertyReaderListName = "property_readers";
@@ -131,6 +132,12 @@ public:
         return fallback_ >= 0 ? openat(fallback_, name, O_RDONLY | O_CLOEXEC) : -1;
     }
 
+    bool has_file(const char *name) {
+        const int fd = open_file(name);
+        if (fd >= 0) close(fd);
+        return fd >= 0;
+    }
+
 private:
     int directory_;
     int fallback_ = -1;
@@ -205,7 +212,14 @@ public:
 
         ModuleFiles files(api_);
         const std::string package = resolve_package(env_, args);
+        const bool child_zygote = args->is_child_zygote && *args->is_child_zygote;
         if (args->uid % kUidsPerUser < kAppUidStart) {
+            // webview_zygote, which starts in every boot before the first app
+            if (child_zygote) {
+                log_attach(api_);
+                log_report_child_zygote();
+                log_detach();
+            }
             leave_unfiltered(files, package);
             return;
         }
@@ -223,16 +237,17 @@ public:
         const bool skip = should_skip_injection(config, package);
         // App Zygotes of system packages (a preinstalled Chrome, for example)
         // reopen the inherited descriptors as well and would crash the same way.
-        const bool child_zygote = args->is_child_zygote && *args->is_child_zygote;
         AliasResult aliases;
         if (!skip || child_zygote) {
             log_attach(api_);
-            try {
-                aliases = alias_inherited_fds(files.open_file(kFdAliasMapName));
-            } catch (...) {
-                aliases.failed = 1; // Out of memory; some may still be the originals.
+            if (!child_zygote || files.has_file(kAppZygoteAliasesName)) {
+                try {
+                    aliases = alias_inherited_fds(files.open_file(kFdAliasMapName));
+                } catch (...) {
+                    aliases.failed = 1; // Out of memory; some may still be the originals.
+                }
             }
-            if (child_zygote && aliases.replaced > 0 && aliases.failed == 0) log_report_app_zygote();
+            if (child_zygote && aliases.replaced > 0 && aliases.failed == 0) log_report_child_zygote();
         }
         if (skip) {
             leave_unfiltered(files, package);
