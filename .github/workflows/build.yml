@@ -61,6 +61,13 @@ jobs:
           "$sdk_root/cmake/3.22.1/bin/cmake" --version
           "$sdk_root/ndk/27.2.12479018/ndk-build" --version | head -n 1
 
+      - name: Run host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends busybox-static jq shellcheck xxd
+          bash tests/run.sh
+
       - name: Build Zygisk library and helper tools
         shell: bash
         run: |
