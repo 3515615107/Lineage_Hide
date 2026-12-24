@@ -18,6 +18,7 @@
 - `/proc/self/environ` and `getenv()` named `org.lineageos.platform.jar`, which every app inherits in `SYSTEMSERVERCLASSPATH`.
 - `hasSigningCertificate()` told every app whether the system has the certificate of a certain ROM.
 - An app that asked by app ID learned the permissions and flags of the ROM's apps.
+- The deleted properties of the ROM's services, such as `init.svc.adb_root`, left a gap in the memory of the properties, which apps can read.
 - The library could not be loaded on kernels with pages of 16 KiB.
 - An update from 4.0 emptied the lists of properties.
 - New users and work profiles got no default ringtone, because Android itself saw the changed `ro.config.ringtone`, too.

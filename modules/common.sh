@@ -1206,6 +1206,131 @@ replace_in_index() {
     rm -f "$WORDS"
 }
 
+# rename_property AREA OLD NEW: gives a property another name, in place, so that no gap
+# stays behind and no pointer into the area goes wrong.  Only the last parts of the names
+# may differ, and both need the same space.  Bionic searches the entries below the same
+# parent as a binary tree, shorter names first, so the entry moves to another place in it.
+# Everything that a process could be reading is a single write of four bytes, and init may
+# add an entry at any time, so nothing is written if the area is no longer the same.
+rename_property() {
+    local WORDS AT BYTES COPY="$MODDIR/.area"
+    for _ in 1 2 3 4 5; do
+        cp "$1" "$COPY"
+        WORDS=$(moved_property "$2" "$3" < "$COPY")
+        [ -n "$WORDS" ] || break
+        cmp -s "$1" "$COPY" || continue
+        rm -f "$COPY"
+        echo "$WORDS" | while read -r AT BYTES; do
+            # shellcheck disable=SC2059 # octal escapes
+            printf "$BYTES" | dd of="$1" bs=4 seek="$AT" conv=notrunc 2>/dev/null
+        done
+        return 0
+    done
+    rm -f "$COPY"
+    return 1
+}
+
+# moved_property OLD NEW < area: what rename_property has to write, in this order, as the
+# number of a word and its four bytes.
+moved_property() {
+    cmp -l - /dev/zero 2>/dev/null | LC_ALL=C awk -v old="$1" -v new="$2" '
+        function octal(digits,    i, value) {
+            for (i = 1; i <= length(digits); i++) value = value * 8 + substr(digits, i, 1)
+            return value
+        }
+        function word(at) { return byte[at] + 256 * (byte[at + 1] + 256 * (byte[at + 2] + 256 * byte[at + 3])) }
+        function text(at,    out) {
+            for (; byte[at]; at++) out = out sprintf("%c", byte[at])
+            return out
+        }
+        function space(header, name) { return int((header + length(name) + 4) / 4) }
+        function comes_first(a, b) { return length(a) == length(b) ? (a "") < (b "") : length(a) < length(b) }
+        # Where the offset of the entry with this name is, or would have to be.
+        function place(parent, name,    at, node, other) {
+            for (at = parent + 16; word(at); at = node + (comes_first(name, other) ? 8 : 12)) {
+                node = start + word(at)
+                other = text(node + 20)
+                if (other == name) break
+            }
+            return at
+        }
+        function write_bytes(at,    i, out) {
+            for (i = 0; i < 4; i++) out = out sprintf("\\%03o", byte[at + i])
+            print at / 4, out
+        }
+        function write_word(at, value,    i) {
+            for (i = 0; i < 4; i++) { byte[at + i] = value % 256; value = int(value / 256) }
+            write_bytes(at)
+        }
+        function write_text(at, value,    i) {
+            for (i = 0; i < 4 * space(0, value); i++) byte[at + i] = code[substr(value, i + 1, 1)] + 0
+            for (i = 0; i < 4 * space(0, value); i += 4) write_bytes(at + i)
+        }
+        { byte[$1 - 1] = octal($2) }
+        END {
+            for (i = 1; i < 128; i++) code[sprintf("%c", i)] = i
+            start = 128 # the header of the area
+            count = split(old, from, ".")
+            if (split(new, to, ".") != count || space(96, old) != space(96, new) ||
+                space(20, from[count]) != space(20, to[count])) exit
+            parent = start
+            for (i = 1; i < count; i++) {
+                at = place(parent, from[i])
+                if (from[i] != to[i] || !word(at)) exit
+                parent = start + word(at)
+            }
+            at = place(parent, from[count])
+            entry = word(at)
+            node = start + entry
+            property = word(node + 4)
+            if (!entry || !property || word(node + 16) || text(start + property + 96) != old ||
+                word(place(parent, to[count]))) exit
+            left = word(node + 8)
+            right = word(node + 12)
+            if (left && right) {
+                for (last = start + right; word(last + 8); last = start + word(last + 8)) continue
+                write_word(last + 8, left)
+            }
+            write_word(at, right ? right : left)
+            write_word(node + 8, 0)
+            write_word(node + 12, 0)
+            write_text(node + 20, to[count])
+            write_word(node, length(to[count]))
+            write_text(start + property + 96, new)
+            write_word(place(parent, to[count]), entry)
+        }'
+}
+
+# substitutes PROPERTY: if it is one that init keeps about a service, prints those that it
+# would keep about others and that need the same space.  Leaves out the services with a
+# state that something in the configuration of init waits for.
+substitutes() {
+    local PREFIX
+    case "$1" in
+        init.svc.*) PREFIX=init.svc. ;;
+        init.svc_debug_pid.*) PREFIX=init.svc_debug_pid. ;;
+        ro.boottime.*) PREFIX=ro.boottime. ;;
+        *) return 0 ;;
+    esac
+    cat "$TEST_ROOT"/system/etc/init/*.rc "$TEST_ROOT"/*/etc/init/*.rc "$TEST_ROOT"/*/etc/init/hw/*.rc \
+        2>/dev/null | awk -v prefix="$PREFIX" -v old="$1" '
+        function space(header, name) { return int((header + length(name) + 4) / 4) }
+        function last(name) { sub(/.*[.]/, "", name); return name }
+        function fits(name) {
+            return space(96, name) == space(96, old) && space(20, last(name)) == space(20, last(old)) &&
+                substr(name, 1, length(name) - length(last(name))) == substr(old, 1, length(old) - length(last(old)))
+        }
+        $1 == "service" && !seen[$2]++ { names[++count] = $2 }
+        {
+            while (match($0, /init[.]svc[.][A-Za-z0-9_.-]+/)) {
+                used[substr($0, RSTART + 9, RLENGTH - 9)] = 1
+                $0 = substr($0, RSTART + RLENGTH)
+            }
+        }
+        END { for (i = 1; i <= count; i++) if (!(names[i] in used) && fits(prefix names[i])) print prefix names[i] }' |
+        grep -viE "$(rom_property_pattern)"
+}
+
 # drop_property_type DIR TYPE: makes the index name another type of the same
 # length instead of TYPE, and removes the area of TYPE, which must be empty.  A
 # made-up type would not match the SELinux label of its file.
