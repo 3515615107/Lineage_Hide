@@ -45,8 +45,7 @@ The configuration is stored on the device in `/data/adb/modules/lineage_hide/con
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `system_packages` | array | Generated at boot: preinstalled packages and the launcher, which are not filtered. SUSFS hides no files from them either, those of other modules included. |
-| `exclude_packages` | array | Third-party packages that the module leaves alone: they see the ROM's packages and services. To see the ROM's files, they need an entry in `susfs_visible_packages`, too. |
+| `exclude_packages` | array | Third-party packages that the module leaves alone: they see the ROM's packages and services. To see the ROM's files, they need an entry in `susfs_visible_packages`, too. The service `profile` of LineageOS stays out of reach for all of them. |
 | `rom_names` | array | Names by which the ROM is recognized, in addition to those that the module finds. Only needed if the WebUI does not show your ROM. Names of fewer than four characters are ignored. |
 | `prop_fix_switch` | boolean | Gives all partitions one model and one stock fingerprint, with the build ID, description and patch date that go with it, and removes `userdebug`. On by default. |
 | `sync_props` | object | Maps property name to expected value; set at boot when the current value differs. The entries that come with the module do not create properties that the device lacks, except for those of the bootloader; your own entries do. |
@@ -55,7 +54,9 @@ The configuration is stored on the device in `/data/adb/modules/lineage_hide/con
 | `susfs_find_patterns` | array | Filename wildcard patterns, in addition to the files that the module finds by itself. |
 | `susfs_hide_paths` | array | Other paths to hide. |
 | `susfs_redir_paths` | array | Pairs `[target_path, source_path]`: an ordinary app that opens the target reads the source. Needs SUSFS 2.4 or newer. |
-| `susfs_visible_packages` | array | Apps from which SUSFS hides nothing. They also see what other modules hide, such as traces of root. Preinstalled apps and the launcher do not need an entry. |
+| `susfs_visible_packages` | array | Apps from which SUSFS hides nothing. They also see what other modules hide, such as traces of root. |
+
+Preinstalled packages and the launcher are never filtered, and SUSFS hides no files from them, those of other modules included. The module finds them at boot and lists them in `system_packages` in its directory.
 
 ### WebUI behavior
 

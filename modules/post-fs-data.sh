@@ -16,6 +16,7 @@ build_id > "$MODDIR/framework_build"
 system_overlays < /proc/self/mountinfo > "$MODDIR/system_overlays"
 
 # Who gets unfiltered answers from system_server; see zygisk/main/cpp/server_filter.h.
+write_visible_packages "$MODDIR"
 visible_app_ids "$MODDIR" > "$MODDIR/visible_uids"
 
 # Some apps of the system get these values back; see zygisk/main/cpp/property_restore.h.

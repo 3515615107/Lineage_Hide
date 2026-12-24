@@ -2,7 +2,6 @@
 #include "build_fields.h"
 #include "caller.h"
 #include "code_mapping.h"
-#include "config.h"
 #include "environment.h"
 #include "fd_alias.h"
 #include "log.h"
@@ -11,14 +10,12 @@
 #include "resource_hook.h"
 #include "rom_packages.h"
 #include "server_filter.h"
-#include "service_cache.h"
 #include "start_guard.h"
 #include "zygisk.hpp"
 
 #include <jni.h>
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
@@ -29,20 +26,16 @@
 
 namespace {
 // Android assigns application processes uids starting at 10000; system
-// components live below that.  Injection is controlled by config.json
-// (system_packages / exclude_packages).
+// components live below that.
 constexpr jint kAppUidStart = 10000;
 // Every Android user owns a block of 100000 uids; com.android.phone is 1001 for
 // the owner but 1001001 in a work profile.
 constexpr jint kUidsPerUser = 100000;
 
-// System packages and user exclusions live in config.json in the module root.
-// Prefer the module-directory fd supplied by Zygisk; keep a path fallback for
-// unusual Zygisk implementations where getModuleDir() is unavailable.
-constexpr const char *kConfigFileName = "config.json";
-// Written by the boot scripts: the system packages that only a ROM has and
-// where they are installed, copies of the files that zygote holds open (see
-// fd_alias.h) and original property values (see property_restore.h).
+// Written by the boot scripts: the packages that are not filtered, the system packages
+// that only a ROM has and where they are installed, copies of the files that zygote holds
+// open (see fd_alias.h) and original property values (see property_restore.h).
+constexpr const char *kVisiblePackageListName = "visible_packages";
 constexpr const char *kRomNameListName = "rom_names";
 constexpr const char *kRomWordListName = "rom_words";
 constexpr const char *kRomSignerListName = "rom_signers";
@@ -143,32 +136,6 @@ private:
     int fallback_ = -1;
 };
 
-bool read_module_config(ModuleFiles &files, ModuleConfig &config) {
-    const int fd = files.open_file(kConfigFileName);
-    if (fd < 0) return false;
-
-    std::string json;
-    char buffer[4096];
-    bool ok = true;
-    for (;;) {
-        const ssize_t count = read(fd, buffer, sizeof(buffer));
-        if (count < 0) {
-            if (errno == EINTR) continue;
-            ok = false;
-            break;
-        }
-        if (count == 0) break;
-        if (json.size() + static_cast<std::size_t>(count) > 1024 * 1024) {
-            ok = false;
-            break;
-        }
-        json.append(buffer, static_cast<std::size_t>(count));
-    }
-    close(fd);
-    if (!ok || json.empty()) return false;
-    return parse_module_config(json, config);
-}
-
 // Written by the scripts of the module, see RomPackages.java.
 void load_rom_lists(ModuleFiles &files) {
     load_rom_names(files.open_file(kRomNameListName), files.open_file(kRomWordListName));
@@ -191,10 +158,13 @@ bool library_is_hidden(ModuleFiles &files) {
     return !hidden.empty() && hidden == read_list(files.open_file(kBootIdName));
 }
 
-bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
-    // Without the installer's list there is no telling who needs the ROM.
-    if (config.system_packages.empty()) return true;
-    return config.exclude_packages.count(package) != 0 || config.system_packages.count(package) != 0;
+bool sees_everything(ModuleFiles &files, const std::string &package) {
+    const std::vector<std::string> packages = read_list(files.open_file(kVisiblePackageListName));
+    const auto has = [&](std::string_view name) {
+        return std::find(packages.begin(), packages.end(), name) != packages.end();
+    };
+    // Without the list there is no telling who needs the ROM.  Android itself is always in it.
+    return !has("android") || has(package);
 }
 } // namespace
 
@@ -232,9 +202,7 @@ public:
             std::memcpy(g_process_name.data(), process_name.data(), count);
             g_process_name[count] = '\0';
         }
-        ModuleConfig config;
-        read_module_config(files, config);
-        const bool skip = should_skip_injection(config, package);
+        const bool skip = sees_everything(files, package);
         // App Zygotes of system packages (a preinstalled Chrome, for example)
         // reopen the inherited descriptors as well and would crash the same way.
         AliasResult aliases;
@@ -334,7 +302,6 @@ public:
         run([&] { prepare_resource_hook(env_); });
         run([&] { prepare_field_hooks(env_); });
         run([&] { sync_build_fields(env_); });
-        run([&] { clear_cache(env_); });
         // Until here, nobody counts as an app.
         run([&] { prepare_caller_check(env_); });
     }

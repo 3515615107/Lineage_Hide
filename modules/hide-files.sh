@@ -93,7 +93,7 @@ else
     # The apps that are told about the ROM's packages have to be able to read their
     # files, and so do those that the user has chosen.  Those with the user ID of the
     # system see everything anyway.
-    config_list "$MODDIR" system_packages susfs_visible_packages | sort -u | awk '
+    preinstalled_and "$MODDIR" susfs_visible_packages | awk '
         FILENAME != "-" { if ($2 % 100000 >= 10000) app[$1] = 1; next }
         $1 in app' "$PACKAGES_LIST" -
 fi > "$MODDIR/.viewers"
@@ -133,7 +133,7 @@ filter_works() {
 }
 
 set_filter() {
-    ksu_susfs set_sus_path_uid_filter "$viewers" >/dev/null 2>&1 && filter_works
+    [ -n "$viewers" ] && ksu_susfs set_sus_path_uid_filter "$viewers" >/dev/null 2>&1 && filter_works
 }
 
 filter=

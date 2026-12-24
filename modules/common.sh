@@ -102,7 +102,7 @@ merge_config() {
         . as $new | $old[0] as $old | $was[0] as $was | ($old | has("rom_names")) as $chosen |
         reduce keys[] as $key (.;
             $new[$key] as $now | $was[$key] as $before | $old[$key] as $current |
-            if ($old | has($key) | not) or $key == "system_packages" then .
+            if ($old | has($key) | not) then .
             elif $key == "exclude_packages" then .[$key] = ($current | list)
             elif ($now | type) == "array" then
                 .[$key] = (($current | list) - (($before | list) - $now) + ($now - ($before | list)) | unique)
@@ -729,7 +729,7 @@ home_packages() {
 
 # Writes what belongs to the ROM to directory $1, for the Zygisk part and for
 # hide-files.sh.  Fails, and keeps the previous lists, if PackageManager does not
-# answer.  The list of system packages is part of config.json.
+# answer.
 write_rom_lists() {
     # The WebUI can ask for new lists while boot-completed.sh still writes them.
     mkdir -p "$STATE_DIR"
@@ -793,16 +793,37 @@ find_rom_lists() {
     {
         echo "$FACTS" | values system
         echo "$HOME_APPS"
-    } | grep . | sort -u > "$1/.system_packages" || return 1
-    update_config "$1" --rawfile list "$1/.system_packages" \
-        '.system_packages = ($list | split("\n") | map(select(length > 0)))' || return 1
-    rm -f "$1/.system_packages"
-    for LIST in rom_names rom_words rom_products rom_texts rom_signers rom_certificates rom_types hidden_packages.txt hidden_uids hidden_app_ids hidden_paths.txt hidden_services \
+    } | grep . | sort -u > "$1/system_packages.new" || return 1
+    for LIST in system_packages rom_names rom_words rom_products rom_texts rom_signers rom_certificates rom_types hidden_packages.txt hidden_uids hidden_app_ids hidden_paths.txt hidden_services \
         framework_names needed_files own_files property_readers names_used; do
-        [ -f "$1/$LIST.new" ] || continue
-        chmod 0644 "$1/$LIST.new"
-        mv -f "$1/$LIST.new" "$1/$LIST"
+        [ ! -f "$1/$LIST.new" ] || replace_list "$1/$LIST"
     done
+    write_visible_packages "$1"
+}
+
+# replace_list FILE: puts FILE.new in the place of FILE if it is different.
+replace_list() {
+    if cmp -s "$1.new" "$1"; then
+        rm -f "$1.new"
+        return
+    fi
+    chmod 0644 "$1.new"
+    # Otherwise the file can be empty after a loss of power.
+    sync "$1.new"
+    mv -f "$1.new" "$1"
+}
+
+# write_visible_packages DIR: the packages that get unfiltered answers.
+write_visible_packages() {
+    preinstalled_and "$1" exclude_packages > "$1/visible_packages.new" && replace_list "$1/visible_packages"
+}
+
+# preinstalled_and DIR KEY: the preinstalled packages, and those that the user has listed under
+# KEY.  Nothing if the first list is damaged: without it, the module would treat the ROM's own
+# apps like all others, so it has to leave everybody alone.  Android itself is always in it.
+preinstalled_and() {
+    ! grep -qsx android "$1/system_packages" ||
+        { cat "$1/system_packages"; config_list "$1" "$2"; } 2>/dev/null | sort -u
 }
 
 # Changes with every build of the ROM.  The files of the framework would not do: other
@@ -1178,11 +1199,11 @@ uid_gaps() {
         END { if (next_uid <= 19999) print next_uid "-19999" }'
 }
 
-# The app ids of the packages that system_server gives unfiltered answers to.
+# visible_app_ids DIR: the app IDs of these packages.
 visible_app_ids() {
-    config_list "$1" system_packages exclude_packages | awk '
-        FILENAME != "-" { id[$1] = $2 % 100000; next }
-        ($1 in id) && id[$1] >= 10000 { print id[$1] }' "$PACKAGES_LIST" - | sort -nu
+    awk '
+        NR == FNR { id[$1] = $2 % 100000; next }
+        ($1 in id) && id[$1] >= 10000 { print id[$1] }' "$PACKAGES_LIST" "$1/visible_packages" | sort -nu
 }
 
 # ordinary_uids LIST: the UID ranges of all apps, in every user and work
