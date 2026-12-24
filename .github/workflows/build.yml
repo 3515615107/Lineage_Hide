@@ -81,14 +81,29 @@ jobs:
 
       - name: Fetch jq for arm64
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          jq_url="$(curl -fsSL https://api.github.com/repos/jqlang/jq/releases/latest | jq -r '.assets[] | select(.name == "jq-linux-arm64") | .browser_download_url')"
+          jq_url="$(curl -fsSL \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/jqlang/jq/releases/latest \
+            | jq -r '.assets[] | select(.name == "jq-linux-arm64") | .browser_download_url' | head -n 1)"
           if [[ -z "${jq_url}" || "${jq_url}" == "null" ]]; then
             echo 'failed to resolve jq-linux-arm64 download URL' >&2
             exit 1
           fi
-          curl -fsSL "${jq_url}" -o modules/bin/jq
+          for attempt in 1 2 3; do
+            if curl -fsSL "${jq_url}" -o modules/bin/jq; then
+              break
+            fi
+            if [[ "${attempt}" == "3" ]]; then
+              echo 'failed to download jq-linux-arm64' >&2
+              exit 1
+            fi
+            sleep 3
+          done
           chmod 0755 modules/bin/jq
           file modules/bin/jq
 
