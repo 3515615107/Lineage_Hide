@@ -1,0 +1,144 @@
+name: Build Lineage Hide Module
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lineage-hide-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build module (arm64-v8a + armeabi-v7a)
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: 'false'
+
+      - name: Install Android NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ -z "${sdk_root}" || ! -d "${sdk_root}" ]]; then
+            echo 'Android SDK root was not exported by setup-android' >&2
+            exit 1
+          fi
+          export ANDROID_SDK_ROOT="${sdk_root}"
+          echo "ANDROID_SDK_ROOT=${sdk_root}" >> "${GITHUB_ENV}"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install \
+            'platform-tools' \
+            'cmake;3.22.1' \
+            'ndk;27.2.12479018'
+          "$sdk_root/cmake/3.22.1/bin/cmake" --version
+          "$sdk_root/ndk/27.2.12479018/ndk-build" --version | head -n 1
+
+      - name: Build Zygisk library and helper tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          cmake_bin="$sdk_root/cmake/3.22.1/bin/cmake"
+          ndk_root="$sdk_root/ndk/27.2.12479018"
+          for abi in arm64-v8a armeabi-v7a; do
+            build_dir="$PWD/build/$abi"
+            out_dir="$build_dir/out"
+            mkdir -p "$out_dir"
+            echo "[build] $abi"
+            "$cmake_bin" \
+              -S modules/zygisk/main/cpp \
+              -B "$build_dir" \
+              -G "Unix Makefiles" \
+              -DCMAKE_TOOLCHAIN_FILE="$ndk_root/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" \
+              -DANDROID_PLATFORM=android-26 \
+              -DANDROID_STL=c++_static \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$out_dir"
+            "$cmake_bin" --build "$build_dir" --parallel
+            ls -l "$out_dir"
+          done
+
+      - name: Package Magisk module
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/package.sh
+          unzip -t out/Lineage_Hide.zip >/dev/null
+          unzip -l out/Lineage_Hide.zip
+
+      - name: Verify packaged module
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s out/Lineage_Hide.zip
+          entries="$(unzip -Z1 out/Lineage_Hide.zip)"
+          for required in \
+            module.prop customize.sh boot-completed.sh post-mount.sh config.json \
+            webroot/index.html \
+            bin/ksu_susfs bin/jq bin/cmd.hijack bin/service.hijack bin/OnePlus8T.list \
+            bin/rename_symbol bin/patch_osversion \
+            zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
+          do
+            grep -Fxq "$required" <<< "$entries" || { echo "[verify] missing $required" >&2; exit 1; }
+          done
+          if grep -Eq '\.cpp$|^scripts/|^build/' <<< "$entries"; then
+            echo "[verify] development sources must not be packaged" >&2
+            exit 1
+          fi
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -p out/Lineage_Hide.zip "zygisk/$abi.so" > "/tmp/lineage_hide_$abi.so"
+            symbols="$(readelf --wide -Ws "/tmp/lineage_hide_$abi.so")"
+            if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_module_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
+              echo "[verify] zygisk_module_entry missing in $abi" >&2
+              exit 1
+            fi
+            if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_companion_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
+              echo "[verify] zygisk_companion_entry missing in $abi" >&2
+              exit 1
+            fi
+            if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" && $8 != "zygisk_companion_entry" { print; invalid=1 } END { exit invalid }' <<< "$symbols"; then
+              echo "[verify] private defined symbols are visible in $abi" >&2
+              exit 1
+            fi
+          done
+          echo '[verify] package and ELF checks passed'
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Lineage_Hide-${{ github.run_id }}
+          path: out/Lineage_Hide.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Lineage_Hide-diagnostics-${{ github.run_id }}
+          path: |
+            build/
+            out/
+          if-no-files-found: ignore
+          retention-days: 7

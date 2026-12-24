@@ -1,0 +1,3 @@
+#!/system/bin/sh
+PATH="/data/system/lineage_hide/system/bin:/system/bin:$PATH"
+exec cmd "$@" | sed 's/[Ll][Ii][Nn][Ee][Aa][Gg][Ee]/_______/g'
