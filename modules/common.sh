@@ -120,6 +120,14 @@ merge_config() {
         if $chosen then . else .susfs_visible_packages = (.susfs_visible_packages + .exclude_packages | unique) end'
 }
 
+# hide_services SECONDS: see zygisk/main/java/com/lineage_hide/module/HideServices.java.
+hide_services() {
+    # shellcheck disable=SC2046 # names without spaces
+    set -- "$1" $(cat "$MODDIR/hidden_services")
+    [ $# -eq 1 ] || CLASSPATH="$MODDIR/classes.dex" /system/bin/app_process /system/bin \
+        com.lineage_hide.module.HideServices "$@" >/dev/null 2>&1
+}
+
 # check_config DIR: replaces a DIR/config.json that is damaged, by an edit for example.
 check_config() {
     is_object() { "${JQ:-$DIR/bin/jq}" -e 'type == "object"' "$1" >/dev/null 2>&1; }
