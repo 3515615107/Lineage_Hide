@@ -93,7 +93,7 @@ The [`patchs/`](patchs/) directory contains optional semantic kernel patchers. T
 
 ### `patchs/add_sus_lineage_hide.sh`
 
-Adds `CONFIG_KSU_SUSFS_LINEAGE_HIDE` under the KernelSU/SUSFS configuration menu. When enabled, procfs path output shown to hidden application processes is scrubbed (`lineage` becomes equal-length underscores), and the `-dirty` suffix in `uname -r` is suppressed.
+Adds `CONFIG_KSU_SUSFS_LINEAGE_HIDE` under the KernelSU/SUSFS configuration menu. When enabled, procfs path output shown to hidden application processes is scrubbed (`lineage` becomes equal-length underscores), and the `-dirty` suffix in `uname -r` is suppressed. From Linux 6.12 on, `/proc/PID/maps` prints its paths in another way, which the patch does not cover.
 
 ```sh
 sh patchs/add_sus_lineage_hide.sh /path/to/kernel
