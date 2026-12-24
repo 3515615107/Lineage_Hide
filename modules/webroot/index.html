@@ -1,0 +1,2220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Lineage Hide · WebUI</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --md-source: #6750A4;
+    --md-primary: #6750A4;
+    --md-on-primary: #FFFFFF;
+    --md-primary-container: #EADDFF;
+    --md-on-primary-container: #21005D;
+    --md-secondary: #625B71;
+    --md-on-secondary: #FFFFFF;
+    --md-secondary-container: #E8DEF8;
+    --md-on-secondary-container: #1D192B;
+    --md-tertiary: #7D5260;
+    --md-on-tertiary: #FFFFFF;
+    --md-tertiary-container: #FFD8E4;
+    --md-on-tertiary-container: #31111D;
+    --md-error: #B3261E;
+    --md-on-error: #FFFFFF;
+    --md-error-container: #F9DEDC;
+    --md-on-error-container: #410E0B;
+    --md-surface: #FEF7FF;
+    --md-surface-bright: #FEF7FF;
+    --md-surface-container-lowest: #FFFFFF;
+    --md-surface-container-low: #F7F2FA;
+    --md-surface-container: #F3EDF7;
+    --md-surface-container-high: #ECE6F0;
+    --md-surface-container-highest: #E6E0E9;
+    --md-on-surface: #1D1B20;
+    --md-on-surface-variant: #49454F;
+    --md-outline: #79747E;
+    --md-outline-variant: #CAC4D0;
+    --md-inverse-surface: #322F35;
+    --md-inverse-on-surface: #F5EFF7;
+    --md-inverse-primary: #D0BCFF;
+    --md-surface-variant: #E7E0EC;
+    --md-background: #FEF7FF;
+    --md-on-background: #1D1B20;
+    --md-shadow: #000000;
+
+    --shape-xs: 12px;
+    --shape-sm: 16px;
+    --shape-md: 20px;
+    --shape-lg: 24px;
+    --shape-xl: 28px;
+    --shape-2xl: 36px;
+    --shape-full: 999px;
+
+    --motion-expressive: 420ms cubic-bezier(0.2, 0, 0, 1);
+    --motion-spring: 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    --font-sans: "Roboto", "Noto Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --md-primary: #D0BCFF;
+      --md-on-primary: #381E72;
+      --md-primary-container: #4F378B;
+      --md-on-primary-container: #EADDFF;
+      --md-secondary: #CCC2DC;
+      --md-on-secondary: #332D41;
+      --md-secondary-container: #4A4458;
+      --md-on-secondary-container: #E8DEF8;
+      --md-tertiary: #EFB8C8;
+      --md-on-tertiary: #492532;
+      --md-tertiary-container: #633B48;
+      --md-on-tertiary-container: #FFD8E4;
+      --md-error: #F2B8B5;
+      --md-on-error: #601410;
+      --md-error-container: #8C1D18;
+      --md-on-error-container: #F9DEDC;
+      --md-surface: #141218;
+      --md-surface-bright: #3B383E;
+      --md-surface-container-lowest: #0F0D13;
+      --md-surface-container-low: #1D1B20;
+      --md-surface-container: #211F26;
+      --md-surface-container-high: #2B2930;
+      --md-surface-container-highest: #36343B;
+      --md-on-surface: #E6E0E9;
+      --md-on-surface-variant: #CAC4D0;
+      --md-outline: #938F99;
+      --md-outline-variant: #49454F;
+      --md-inverse-surface: #E6E0E9;
+      --md-inverse-on-surface: #322F35;
+      --md-inverse-primary: #381E72;
+      --md-surface-variant: #49454F;
+      --md-background: #141218;
+      --md-on-background: #E6E0E9;
+      --md-shadow: #000000;
+    }
+  }
+
+  /* Dynamic tonal palette fallback before JS applies the Monet/custom palette. */
+  @supports (color: color-mix(in oklab, red, blue)) {
+    :root {
+      --md-primary: color-mix(in oklab, var(--md-source) 85%, #000);
+      --md-on-primary: #FFFFFF;
+      --md-primary-container: color-mix(in oklab, var(--md-source) 22%, #FFFFFF);
+      --md-on-primary-container: color-mix(in oklab, var(--md-source) 55%, #000);
+      --md-surface: color-mix(in oklab, #FEF7FF, var(--md-source) 4%);
+      --md-surface-container-low: color-mix(in oklab, #F7F2FA, var(--md-source) 5%);
+      --md-surface-container: color-mix(in oklab, #F3EDF7, var(--md-source) 7%);
+      --md-surface-container-high: color-mix(in oklab, #ECE6F0, var(--md-source) 8%);
+      --md-surface-container-highest: color-mix(in oklab, #E6E0E9, var(--md-source) 10%);
+      --md-on-surface: color-mix(in oklab, #1D1B20, var(--md-source) 8%);
+      --md-on-surface-variant: color-mix(in oklab, #49454F, var(--md-source) 10%);
+      --md-outline: color-mix(in oklab, var(--md-source) 20%, #79747E);
+      --md-outline-variant: color-mix(in oklab, #FFFFFF, var(--md-source) 22%);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --md-primary: color-mix(in oklab, var(--md-source) 45%, #FFFFFF);
+        --md-on-primary: color-mix(in oklab, var(--md-source) 35%, #000);
+        --md-primary-container: color-mix(in oklab, var(--md-source) 55%, #000);
+        --md-on-primary-container: color-mix(in oklab, var(--md-source) 20%, #FFFFFF);
+        --md-surface: color-mix(in oklab, #141218, var(--md-source) 5%);
+        --md-surface-container-lowest: color-mix(in oklab, #0F0D13, var(--md-source) 3%);
+        --md-surface-container-low: color-mix(in oklab, #1D1B20, var(--md-source) 5%);
+        --md-surface-container: color-mix(in oklab, #211F26, var(--md-source) 6%);
+        --md-surface-container-high: color-mix(in oklab, #2B2930, var(--md-source) 7%);
+        --md-surface-container-highest: color-mix(in oklab, #36343B, var(--md-source) 8%);
+        --md-on-surface: color-mix(in oklab, #E6E0E9, var(--md-source) 5%);
+        --md-on-surface-variant: color-mix(in oklab, #CAC4D0, var(--md-source) 8%);
+        --md-outline: color-mix(in oklab, var(--md-source) 20%, #938F99);
+        --md-outline-variant: color-mix(in oklab, #49454F, var(--md-source) 16%);
+      }
+    }
+  }
+
+  [hidden] { display: none !important; }
+
+  * { box-sizing: border-box; }
+
+  html { background: var(--md-surface); }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 20px 16px calc(24px + env(safe-area-inset-bottom));
+    background:
+      radial-gradient(120% 70% at 100% 0%, color-mix(in oklab, var(--md-primary-container) 78%, transparent) 0%, transparent 58%),
+      radial-gradient(90% 50% at 0% 100%, color-mix(in oklab, var(--md-secondary-container) 65%, transparent) 0%, transparent 55%),
+      var(--md-surface);
+    color: var(--md-on-surface);
+    font: 14px/1.55 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .wrap { max-width: 920px; margin: 0 auto; }
+
+  header { padding: 8px 4px 18px; }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(30px, 7vw, 42px);
+    line-height: 1.05;
+    font-weight: 760;
+    letter-spacing: -0.04em;
+  }
+
+  .header-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .title-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .title-line {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .theme-toggle-btn {
+    flex: 0 0 auto;
+    width: 46px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    box-shadow: 0 2px 8px color-mix(in oklab, var(--md-shadow) 14%, transparent);
+  }
+
+  .theme-toggle-btn svg {
+    width: 24px;
+    height: 24px;
+    display: block;
+  }
+
+  .theme-toggle-btn.active {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .subtitle {
+    margin: 8px 0 0;
+    color: var(--md-on-surface-variant);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+  }
+
+  .page-note {
+    margin: 8px 0 0;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+  }
+
+  .card {
+    background: var(--md-surface-container);
+    border-radius: var(--shape-xl);
+    padding: 20px;
+    margin-bottom: 14px;
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--md-shadow) 14%, transparent),
+      0 8px 24px color-mix(in oklab, var(--md-shadow) 6%, transparent);
+    animation: rise var(--motion-expressive) both;
+  }
+
+  .card h2 {
+    margin: 0 0 4px;
+    font-size: 18px;
+    line-height: 1.3;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
+
+  .hint {
+    margin: 0 0 12px;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+  }
+
+  .count {
+    margin-bottom: 8px;
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+  }
+
+  textarea,
+  input[type="text"] {
+    width: 100%;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border: 1.5px solid var(--md-outline-variant);
+    outline: none;
+    transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  }
+
+  textarea {
+    min-height: 124px;
+    resize: vertical;
+    border-radius: var(--shape-md);
+    padding: 12px 14px;
+    font: 12.5px/1.55 var(--font-mono);
+    caret-color: var(--md-primary);
+  }
+
+  input[type="text"] {
+    min-height: 40px;
+    border-radius: var(--shape-xs);
+    padding: 0 12px;
+    font: 12.5px var(--font-mono);
+    caret-color: var(--md-primary);
+  }
+
+  textarea:hover,
+  input[type="text"]:hover {
+    border-color: color-mix(in oklab, var(--md-outline) 70%, transparent);
+  }
+
+  textarea:focus,
+  input[type="text"]:focus {
+    background: var(--md-surface-container-highest);
+    border-color: var(--md-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--md-primary) 20%, transparent);
+  }
+
+  input[type="checkbox"].check {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    position: relative;
+    width: 24px;
+    height: 24px;
+    margin: 1px 0 0;
+    border-radius: 8px;
+    border: 2px solid var(--md-outline);
+    background: transparent;
+    cursor: pointer;
+    transition: background 180ms ease, border-color 180ms ease, transform var(--motion-spring);
+  }
+
+  input[type="checkbox"].check:active { transform: scale(0.88); }
+
+  input[type="checkbox"].check:checked {
+    background: var(--md-primary);
+    border-color: var(--md-primary);
+  }
+
+  input[type="checkbox"].check:checked::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 2px;
+    width: 7px;
+    height: 12px;
+    border: solid var(--md-on-primary);
+    border-width: 0 2.5px 2.5px 0;
+    transform: rotate(42deg);
+  }
+
+  button {
+    position: relative;
+    overflow: hidden;
+    min-height: 42px;
+    border: none;
+    border-radius: var(--shape-full);
+    padding: 0 20px;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font: 650 13.5px/1 var(--font-sans);
+    cursor: pointer;
+    transition: transform var(--motion-spring), background 180ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 160ms ease;
+    pointer-events: none;
+  }
+
+  button:hover::after { opacity: 0.08; }
+  button:active { transform: scale(0.95); }
+  button:active::after { opacity: 0.14; }
+
+  button:focus-visible {
+    outline: 3px solid var(--md-primary);
+    outline-offset: 2px;
+  }
+
+  button.primary {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+  }
+
+  button.tonal {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
+  button.small {
+    min-height: 36px;
+    padding: 0 16px;
+    font-size: 12.5px;
+  }
+
+  button.remove-btn {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .app-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 2px;
+  }
+
+  .app-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+    cursor: pointer;
+    transition: background 160ms ease, transform var(--motion-spring);
+  }
+
+  .app-row:hover { background: var(--md-surface-container-highest); }
+  .app-row:active { transform: scale(0.992); }
+
+  .app-icon {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 16px;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .app-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .app-icon-fallback {
+    display: none;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    font: 700 16px/1 var(--font-sans);
+  }
+
+  .app-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .app-name {
+    font: 600 13px/1.35 var(--font-mono);
+    color: var(--md-on-surface);
+    word-break: break-all;
+  }
+
+  .app-meta {
+    font-size: 11.5px;
+    color: var(--md-on-surface-variant);
+  }
+
+  .empty-state {
+    padding: 22px 12px;
+    text-align: center;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+  }
+
+  .grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .subsection {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid color-mix(in oklab, var(--md-outline-variant) 55%, transparent);
+  }
+
+  .sub-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+    cursor: pointer;
+  }
+
+  .switch-row .switch-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .switch-row .check { margin-top: 0; }
+
+  .switch-row strong {
+    display: block;
+    font-size: 13.5px;
+  }
+
+  .switch-hint {
+    display: block;
+    margin-top: 2px;
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .field-head {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 0 60px 0 12px;
+    color: var(--md-on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 650;
+  }
+
+  .field-head.sync,
+  .field-head.redir {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .field-head.contains {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .row-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .prop-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--shape-md);
+    background: var(--md-surface-container-high);
+  }
+
+  .prop-fields {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 8px;
+  }
+
+  .sync-row .prop-fields,
+  .redir-row .prop-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .contains-row .prop-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  .theme-group {
+    margin-top: 16px;
+  }
+
+  .theme-group:first-of-type { margin-top: 8px; }
+
+  .theme-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 9px;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .seg-btn {
+    min-height: 38px;
+    padding: 0 16px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    box-shadow: none;
+    font-size: 12.5px;
+  }
+
+  .seg-btn.active {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    box-shadow: 0 1px 3px color-mix(in oklab, var(--md-shadow) 16%, transparent);
+  }
+
+  .seed-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  input[type="color"] {
+    flex: 0 0 auto;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch {
+    border: 2px solid var(--md-outline-variant);
+    border-radius: 50%;
+  }
+
+  input[type="text"].seed-hex {
+    flex: 0 1 126px;
+    width: auto;
+    min-height: 44px;
+    text-align: center;
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 12px;
+  }
+
+  .swatch {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--md-shadow) 24%, transparent);
+  }
+
+  .swatch.active {
+    border-color: var(--md-surface);
+    box-shadow:
+      0 0 0 2px var(--md-primary),
+      inset 0 0 0 1px color-mix(in oklab, var(--md-shadow) 20%, transparent);
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--md-primary);
+    min-height: 32px;
+  }
+
+  .palette-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 9px;
+    margin-top: 10px;
+  }
+
+  .palette-chip {
+    overflow: hidden;
+    border-radius: var(--shape-md);
+    border: 1px solid color-mix(in oklab, var(--md-outline-variant) 70%, transparent);
+    background: var(--md-surface-container-high);
+  }
+
+  .palette-color {
+    height: 42px;
+    border-bottom: 1px solid color-mix(in oklab, var(--md-outline-variant) 55%, transparent);
+  }
+
+  .palette-name {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 8px;
+    color: var(--md-on-surface-variant);
+    font: 600 10px/1.3 var(--font-mono);
+  }
+
+  .palette-name span:last-child {
+    opacity: 0.72;
+  }
+
+  .save-status {
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .save-status:empty { display: none; }
+  .save-status.ok { color: var(--md-primary); }
+  .save-status.fail { color: var(--md-error); }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @media (max-width: 680px) {
+    body { padding: 16px 12px calc(20px + env(safe-area-inset-bottom)); }
+    .card { padding: 18px; border-radius: var(--shape-2xl); }
+    .grid2 { grid-template-columns: 1fr; }
+    .field-head { display: none; }
+    .sync-row .prop-fields,
+    .redir-row .prop-fields,
+    .contains-row .prop-fields { grid-template-columns: 1fr; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="header-top">
+      <div class="title-wrap">
+        <div class="title-line">
+          <h1>Lineage Hide</h1>
+          <span id="save-status" class="save-status"></span>
+        </div>
+        <p class="subtitle" id="page-subtitle">配置管理</p>
+      </div>
+      <button type="button" id="theme-toggle-btn" class="theme-toggle-btn" title="主题设置" aria-label="主题设置" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.53-.21-1.01-.55-1.36-.33-.34-.53-.78-.53-1.27 0-1.1.9-2 2-2h2.37c1.6 0 2.9-1.3 2.9-2.9C20.19 7.01 16.53 3 12 3zm-4.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
+      </button>
+    </div>
+    <p class="page-note" id="page-note">修改后离开或关闭页面会自动保存配置，并调用 ksu_susfs 应用排除列表与 SUSFS 规则。</p>
+  </header>
+
+  <main>
+    <section id="panel-config" class="tab-panel">
+    <div class="card">
+      <h2>排除的三方应用</h2>
+      <p class="hint">对应 exclude_packages。被排除的应用不注册钩子；离开页面后调用 ksu_susfs set_sus_path_uid_filter，重启应用后生效。</p>
+      <div class="count" id="exclude-count"></div>
+      <div id="exclude-list" class="app-list"></div>
+    </div>
+
+    <div class="card">
+      <h2>系统属性伪装</h2>
+      <p class="hint">对应 prop_fix_switch、sync_props、contains_props，由开机脚本在启动时执行（重启后生效）。</p>
+
+      <label class="switch-row">
+        <span class="switch-text">
+          <strong>属性修正开关</strong>
+          <span class="switch-hint">对应 prop_fix_switch；开启后开机时批量修正 userdebug、机型、指纹、描述与补丁日期。</span>
+        </span>
+        <input type="checkbox" id="prop_fix_switch" class="check">
+      </label>
+
+      <div class="subsection">
+        <div class="sub-head"><h3>同步属性</h3></div>
+        <p class="hint">对应 sync_props。开机时若当前值与目标值不一致，则设置该属性。</p>
+        <div class="field-head sync"><span>属性名</span><span>目标值</span></div>
+        <div id="sync-props-list" class="row-list"></div>
+        <div class="actions">
+          <button type="button" id="sync-props-add" class="tonal small">＋ 添加同步属性</button>
+        </div>
+      </div>
+
+      <div class="subsection">
+        <div class="sub-head"><h3>包含匹配属性</h3></div>
+        <p class="hint">对应 contains_props。开机时若属性值包含匹配串，则把该属性设置为新值。</p>
+        <div class="field-head contains"><span>属性名</span><span>匹配串</span><span>新值</span></div>
+        <div id="contains-props-list" class="row-list"></div>
+        <div class="actions">
+          <button type="button" id="contains-props-add" class="tonal small">＋ 添加包含匹配属性</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>SUSFS 路径扫描</h2>
+      <p class="hint">对应 susfs_find_roots 与 susfs_find_patterns。离开页面后按通配符扫描并调用 ksu_susfs 注册 sus_path_loop / sus_map。</p>
+      <div class="grid2">
+        <div>
+          <div class="count" id="roots-count"></div>
+          <textarea id="susfs_find_roots" spellcheck="false" placeholder="每行一个根目录"></textarea>
+        </div>
+        <div>
+          <div class="count" id="patterns-count"></div>
+          <textarea id="susfs_find_patterns" spellcheck="false" placeholder="每行一个通配符，例如 *lineage*"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>SUSFS 隐藏路径</h2>
+      <p class="hint">对应 susfs_hide_paths。离开页面后调用 ksu_susfs 为这些路径注册 sus_path_loop。</p>
+      <div class="count" id="hide-count"></div>
+      <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
+    </div>
+
+    <div class="card">
+      <h2>SUSFS 重定向路径</h2>
+      <p class="hint">对应 susfs_redir_paths。每项为 [目标路径, 实际路径]，离开页面后调用 ksu_susfs add_open_redirect 注册。</p>
+      <div class="field-head redir"><span>目标路径</span><span>实际路径</span></div>
+      <div id="redir-list" class="row-list"></div>
+      <div class="actions">
+        <button type="button" id="redir-add" class="tonal small">＋ 添加重定向路径</button>
+      </div>
+    </div>
+    </section>
+
+    <section id="panel-theme" class="tab-panel" hidden>
+      <div class="card">
+        <h2>外观与取色</h2>
+        <p class="hint">主题设置保存在本机 WebView 中；自定义种子颜色会实时生成整套 Material 调色板。</p>
+
+        <div class="theme-group">
+          <div class="theme-label">外观模式</div>
+          <div id="theme-mode-group" class="segmented" role="radiogroup" aria-label="外观模式">
+            <button type="button" class="seg-btn" data-theme-mode="system">跟随系统</button>
+            <button type="button" class="seg-btn" data-theme-mode="light">浅色</button>
+            <button type="button" class="seg-btn" data-theme-mode="dark">深色</button>
+          </div>
+        </div>
+
+        <div class="theme-group">
+          <div class="theme-label">取色来源</div>
+          <div id="theme-source-group" class="segmented" role="radiogroup" aria-label="取色来源">
+            <button type="button" class="seg-btn" data-theme-source="system">系统 Monet</button>
+            <button type="button" class="seg-btn" data-theme-source="custom">自定义颜色</button>
+          </div>
+          <p class="hint" id="monet-status" style="margin:9px 0 0"></p>
+        </div>
+
+        <div class="theme-group">
+          <div class="theme-label">种子颜色</div>
+          <div class="seed-row">
+            <input type="color" id="theme-seed-picker" value="#6750A4" aria-label="选择种子颜色">
+            <input type="text" id="theme-seed-hex" class="seed-hex" maxlength="7" value="#6750A4" autocomplete="off" spellcheck="false" aria-label="种子颜色十六进制">
+          </div>
+          <div id="theme-swatches" class="swatches"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>对比度与圆角</h2>
+        <div class="theme-group">
+          <div class="theme-label">对比度</div>
+          <div id="theme-contrast-group" class="segmented" role="radiogroup" aria-label="对比度">
+            <button type="button" class="seg-btn" data-theme-contrast="standard">标准</button>
+            <button type="button" class="seg-btn" data-theme-contrast="medium">中</button>
+            <button type="button" class="seg-btn" data-theme-contrast="high">高</button>
+          </div>
+        </div>
+
+        <div class="theme-group">
+          <div class="theme-label">圆角缩放 <span id="theme-shape-value">100%</span></div>
+          <input type="range" id="theme-shape-range" min="0.75" max="1.25" step="0.05" value="1">
+        </div>
+
+        <div class="actions" style="margin-bottom:0">
+          <button type="button" id="theme-reset-btn">恢复默认主题</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>调色板预览</h2>
+        <p class="hint">当前外观下主要色彩角色（含系统 Monet / 自定义种子 / 对比度调整后的结果）。</p>
+        <div id="theme-palette" class="palette-grid"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const MODDIR = '/data/adb/modules/lineage_hide';
+  const CONFIG_PATH = MODDIR + '/config.json';
+  const EDITABLE_KEYS = [
+    'susfs_find_roots',
+    'susfs_find_patterns',
+    'susfs_hide_paths'
+  ];
+  const COUNT_IDS = {
+    exclude_packages: 'exclude-count',
+    susfs_find_roots: 'roots-count',
+    susfs_find_patterns: 'patterns-count',
+    susfs_hide_paths: 'hide-count'
+  };
+  const MONET_VARS = {
+    '--md-primary': 'primary',
+    '--md-on-primary': 'on_primary',
+    '--md-primary-container': 'primary_container',
+    '--md-on-primary-container': 'on_primary_container',
+    '--md-secondary': 'secondary',
+    '--md-on-secondary': 'on_secondary',
+    '--md-secondary-container': 'secondary_container',
+    '--md-on-secondary-container': 'on_secondary_container',
+    '--md-tertiary': 'tertiary',
+    '--md-on-tertiary': 'on_tertiary',
+    '--md-tertiary-container': 'tertiary_container',
+    '--md-on-tertiary-container': 'on_tertiary_container',
+    '--md-error': 'error',
+    '--md-on-error': 'on_error',
+    '--md-error-container': 'error_container',
+    '--md-on-error-container': 'on_error_container',
+    '--md-surface': 'surface',
+    '--md-surface-bright': 'surface_bright',
+    '--md-surface-container-lowest': 'surface_container_lowest',
+    '--md-surface-container-low': 'surface_container_low',
+    '--md-surface-container': 'surface_container',
+    '--md-surface-container-high': 'surface_container_high',
+    '--md-surface-container-highest': 'surface_container_highest',
+    '--md-on-surface': 'on_surface',
+    '--md-on-surface-variant': 'on_surface_variant',
+    '--md-outline': 'outline',
+    '--md-outline-variant': 'outline_variant',
+    '--md-inverse-surface': 'inverse_surface',
+    '--md-inverse-on-surface': 'inverse_on_surface',
+    '--md-inverse-primary': 'inverse_primary',
+    '--md-surface-variant': 'surface_variant',
+    '--md-background': 'background',
+    '--md-on-background': 'on_background',
+    '--md-shadow': 'shadow'
+  };
+  const THEME_KEY = 'lineage_hide.theme.v1';
+  const DEFAULT_THEME = {
+    mode: 'system',
+    source: 'system',
+    seed: '#6750A4',
+    contrast: 'standard',
+    shape: 1
+  };
+  const SEED_PRESETS = [
+    '#6750A4',
+    '#0B57D0',
+    '#006A6A',
+    '#4C662B',
+    '#7D5260',
+    '#8B5000',
+    '#B3261E',
+    '#5F6368'
+  ];
+  const PALETTE_PREVIEW = [
+    ['Primary', 'primary'],
+    ['On Primary', 'on_primary'],
+    ['Primary Container', 'primary_container'],
+    ['Secondary', 'secondary'],
+    ['Tertiary', 'tertiary'],
+    ['Error', 'error'],
+    ['Surface', 'surface'],
+    ['Surface Container', 'surface_container'],
+    ['Outline', 'outline']
+  ];
+
+  function detectUiLanguage() {
+    const locales = [];
+    try {
+      if (navigator.languages && navigator.languages.length) locales.push(...navigator.languages);
+    } catch (_) {}
+    try {
+      if (navigator.language) locales.push(navigator.language);
+    } catch (_) {}
+    try {
+      locales.push(Intl.DateTimeFormat().resolvedOptions().locale);
+    } catch (_) {}
+    const primary = locales.find((value) => typeof value === 'string' && value.length > 0) || '';
+    return /^zh(?:$|[-_])/i.test(primary) ? 'zh' : 'en';
+  }
+
+  const uiLang = detectUiLanguage();
+  function T(zh, en) {
+    return uiLang === 'zh' ? zh : en;
+  }
+
+  const STATIC_EN = {
+    '配置管理': 'Configuration',
+    '修改后离开或关闭页面会自动保存配置，并调用 ksu_susfs 应用排除列表与 SUSFS 规则。': 'After changes, leaving or closing this page saves the configuration automatically and calls ksu_susfs to apply the exclusion list and SUSFS rules.',
+    '排除的三方应用': 'Excluded third-party apps',
+    '对应 exclude_packages。被排除的应用不注册钩子；离开页面后调用 ksu_susfs set_sus_path_uid_filter，重启应用后生效。': 'Maps to exclude_packages. Excluded apps do not get hooks registered; ksu_susfs set_sus_path_uid_filter is called when leaving the page, taking effect after restarting the app.',
+    '系统属性伪装': 'System property spoofing',
+    '对应 prop_fix_switch、sync_props、contains_props，由开机脚本在启动时执行（重启后生效）。': 'Maps to prop_fix_switch, sync_props and contains_props; applied by the boot script at startup (takes effect after reboot).',
+    '属性修正开关': 'Property fix switch',
+    '对应 prop_fix_switch；开启后开机时批量修正 userdebug、机型、指纹、描述与补丁日期。': 'Maps to prop_fix_switch; when enabled, batch-fixes userdebug, model, fingerprint, description and patch date at boot.',
+    '同步属性': 'Sync properties',
+    '对应 sync_props。开机时若当前值与目标值不一致，则设置该属性。': 'Maps to sync_props. At boot, sets the property when its current value differs from the target value.',
+    '包含匹配属性': 'Contains-match properties',
+    '对应 contains_props。开机时若属性值包含匹配串，则把该属性设置为新值。': 'Maps to contains_props. At boot, sets the property to the new value when its value contains the match substring.',
+    '属性名': 'Property name',
+    '目标值': 'Target value',
+    '匹配串': 'Match substring',
+    '新值': 'New value',
+    '＋ 添加同步属性': '+ Add sync property',
+    '＋ 添加包含匹配属性': '+ Add contains-match property',
+    'SUSFS 路径扫描': 'SUSFS path scan',
+    '对应 susfs_find_roots 与 susfs_find_patterns。离开页面后按通配符扫描并调用 ksu_susfs 注册 sus_path_loop / sus_map。': 'Maps to susfs_find_roots and susfs_find_patterns. When leaving the page, scans with the wildcards and calls ksu_susfs to register sus_path_loop / sus_map.',
+    '每行一个根目录': 'One root directory per line',
+    '每行一个通配符，例如 *lineage*': 'One wildcard per line, e.g. *lineage*',
+    'SUSFS 隐藏路径': 'SUSFS hidden paths',
+    '对应 susfs_hide_paths。离开页面后调用 ksu_susfs 为这些路径注册 sus_path_loop。': 'Maps to susfs_hide_paths. When leaving the page, calls ksu_susfs to register sus_path_loop for these paths.',
+    '每行一个路径': 'One path per line',
+    'SUSFS 重定向路径': 'SUSFS redirect paths',
+    '对应 susfs_redir_paths。每项为 [目标路径, 实际路径]，离开页面后调用 ksu_susfs add_open_redirect 注册。': 'Maps to susfs_redir_paths. Each entry is [target path, actual path]; calls ksu_susfs add_open_redirect when leaving the page.',
+    '目标路径': 'Target path',
+    '实际路径': 'Actual path',
+    '＋ 添加重定向路径': '+ Add redirect path',
+    '外观与取色': 'Appearance & colors',
+    '主题设置保存在本机 WebView 中；自定义种子颜色会实时生成整套 Material 调色板。': 'Theme settings are stored in this WebView; a custom seed color generates the full Material palette in real time.',
+    '外观模式': 'Appearance mode',
+    '跟随系统': 'Follow system',
+    '浅色': 'Light',
+    '深色': 'Dark',
+    '取色来源': 'Color source',
+    '系统 Monet': 'System Monet',
+    '自定义颜色': 'Custom color',
+    '种子颜色': 'Seed color',
+    '对比度与圆角': 'Contrast & corner radius',
+    '对比度': 'Contrast',
+    '标准': 'Standard',
+    '中': 'Medium',
+    '高': 'High',
+    '圆角缩放': 'Corner scale',
+    '恢复默认主题': 'Reset theme',
+    '调色板预览': 'Palette preview',
+    '当前外观下主要色彩角色（含系统 Monet / 自定义种子 / 对比度调整后的结果）。': 'Main color roles under the current theme (system Monet / custom seed / contrast applied).',
+    '配置': 'Config',
+    '主题': 'Theme',
+    '选择种子颜色': 'Choose seed color',
+    '种子颜色十六进制': 'Seed color hex',
+    '主导航': 'Main navigation',
+    '主题设置': 'Theme settings',
+    '返回配置': 'Back to configuration'
+  };
+
+  function applyStaticLanguage() {
+    document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : 'en';
+    if (uiLang === 'zh') return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const raw = node.nodeValue || '';
+      const key = raw.trim();
+      const translated = STATIC_EN[key];
+      if (!key || !translated) continue;
+      node.nodeValue = raw.replace(key, translated);
+    }
+    document.querySelectorAll('[placeholder],[title],[aria-label]').forEach((el) => {
+      for (const attr of ['placeholder', 'title', 'aria-label']) {
+        const value = el.getAttribute(attr);
+        const translated = value && STATIC_EN[value];
+        if (translated) el.setAttribute(attr, translated);
+      }
+    });
+  }
+
+  const state = {
+    config: {},
+    loaded: false,
+    installedLoaded: false,
+    installedThirdParty: [],
+    excludeSelected: new Set(),
+    packageLabels: {},
+    labelAttempted: new Set(),
+    pendingApply: false,
+    revision: 0,
+    dirty: {
+      exclude: false,
+      scan: false,
+      hide: false,
+      redir: false
+    },
+    leaveSaveBusy: false
+  };
+  let theme = loadThemeSettings();
+  let monetColors = { light: {}, dark: {} };
+  let monetLoaded = false;
+  let systemAccent = '';
+
+  const $ = (id) => document.getElementById(id);
+
+  function h(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  function clear(el) {
+    if (el) el.textContent = '';
+  }
+
+  function showToast(message) {
+    try {
+      if (window.ksu && typeof window.ksu.toast === 'function') {
+        window.ksu.toast(message);
+      }
+    } catch (_) {}
+  }
+
+  function notifyError(err) {
+    const message = err && err.message ? err.message : String(err);
+    console.error(message);
+    showToast(message);
+  }
+
+  function ksuExec(command, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      if (!window.ksu || typeof window.ksu.exec !== 'function') {
+        reject(new Error(T(
+          '未检测到 KernelSU/BakaSU WebUI 桥接（window.ksu.exec）',
+          'KernelSU/BakaSU WebUI bridge (window.ksu.exec) is unavailable'
+        )));
+        return;
+      }
+      const name = '__lh_cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      let timer = 0;
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        timer = 0;
+        try { delete window[name]; } catch (_) {}
+      };
+      window[name] = (errno, stdout, stderr) => {
+        cleanup();
+        resolve({
+          errno: Number(errno) || 0,
+          stdout: stdout == null ? '' : String(stdout),
+          stderr: stderr == null ? '' : String(stderr)
+        });
+      };
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(T('命令执行超时', 'Command timed out')));
+        }, timeoutMs);
+      }
+      try {
+        window.ksu.exec(command, '{}', name);
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    });
+  }
+
+  function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'";
+  }
+
+  function linesFrom(value) {
+    return String(value || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+
+  function uniqueLines(value) {
+    const seen = new Set();
+    const out = [];
+    for (const item of linesFrom(value)) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function normalizeArray(value) {
+    if (!Array.isArray(value)) return [];
+    return uniqueLines(value.filter((v) => typeof v === 'string').join('\n'));
+  }
+
+  function clamp01(v) {
+    return Math.min(1, Math.max(0, v));
+  }
+
+  function clampTone(v) {
+    return Math.min(100, Math.max(0, v));
+  }
+
+  function normalizeHex(value) {
+    const str = String(value || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(str)) return str.toUpperCase();
+    if (/^[0-9a-fA-F]{6}$/.test(str)) return ('#' + str).toUpperCase();
+    return '';
+  }
+
+  function cssColorToHex(value) {
+    const str = String(value || '').trim();
+    const hex = normalizeHex(str);
+    if (hex) return hex;
+    const match = str.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+    if (!match) return '';
+    const toHex = (n) => Math.min(255, Math.max(0, Number(n) || 0)).toString(16).padStart(2, '0');
+    return ('#' + toHex(match[1]) + toHex(match[2]) + toHex(match[3])).toUpperCase();
+  }
+
+  function hexToRgb(hex) {
+    const normalized = normalizeHex(hex) || '#6750A4';
+    return [
+      parseInt(normalized.slice(1, 3), 16),
+      parseInt(normalized.slice(3, 5), 16),
+      parseInt(normalized.slice(5, 7), 16)
+    ].map((v) => v / 255);
+  }
+
+  function rgbToHex(r, g, b) {
+    const toHex = (v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0');
+    return ('#' + toHex(r) + toHex(g) + toHex(b)).toUpperCase();
+  }
+
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function linearToSrgb(c) {
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  }
+
+  function hexToOklch(hex) {
+    const [r, g, b] = hexToRgb(hex).map(srgbToLinear);
+    const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+    const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+    const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+    const l_ = Math.cbrt(l);
+    const m_ = Math.cbrt(m);
+    const s_ = Math.cbrt(s);
+    const L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+    const a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+    const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+    const C = Math.hypot(a, bb);
+    let H = Math.atan2(bb, a) * 180 / Math.PI;
+    if (H < 0) H += 360;
+    return { L, C, H };
+  }
+
+  function oklchToHex(L, C, H) {
+    const rad = H * Math.PI / 180;
+    const a = C * Math.cos(rad);
+    const bb = C * Math.sin(rad);
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * bb;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * bb;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * bb;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return rgbToHex(linearToSrgb(clamp01(lr)), linearToSrgb(clamp01(lg)), linearToSrgb(clamp01(lb)));
+  }
+
+  function loadThemeSettings() {
+    const next = Object.assign({}, DEFAULT_THEME);
+    try {
+      const stored = JSON.parse(localStorage.getItem(THEME_KEY) || 'null');
+      if (stored && typeof stored === 'object') {
+        if (['system', 'light', 'dark'].includes(stored.mode)) next.mode = stored.mode;
+        if (['system', 'custom'].includes(stored.source)) next.source = stored.source;
+        if (['standard', 'medium', 'high'].includes(stored.contrast)) next.contrast = stored.contrast;
+        const seed = normalizeHex(stored.seed);
+        if (seed) next.seed = seed;
+        const shape = Number(stored.shape);
+        if (Number.isFinite(shape)) next.shape = Math.min(1.25, Math.max(0.75, shape));
+      }
+    } catch (_) {}
+    return next;
+  }
+
+  function saveThemeSettings() {
+    try {
+      localStorage.setItem(THEME_KEY, JSON.stringify(theme));
+    } catch (_) {}
+  }
+
+  function generatePalette(seedHex, dark, contrast) {
+    const seed = hexToOklch(seedHex || DEFAULT_THEME.seed);
+    const seedC = Math.max(seed.C, 0.035);
+    const k = contrast === 'high' ? 2 : contrast === 'medium' ? 1 : 0;
+    const palettes = {
+      primary: { H: seed.H, C: Math.min(0.19, Math.max(0.06, seedC)) },
+      secondary: { H: seed.H, C: Math.min(0.065, Math.max(0.018, seedC * 0.35)) },
+      tertiary: { H: (seed.H + 60) % 360, C: Math.min(0.13, Math.max(0.03, seedC * 0.65)) },
+      neutral: { H: seed.H, C: Math.min(0.014, Math.max(0.004, seedC * 0.10)) },
+      neutralVariant: { H: seed.H, C: Math.min(0.032, Math.max(0.008, seedC * 0.20)) },
+      error: { H: 27.5, C: 0.19 }
+    };
+    const tone = (name, value) => {
+      const pal = palettes[name];
+      const t = clampTone(value);
+      const rolloff = Math.max(0.16, Math.min(1, (t + 4) / 24, (104 - t) / 24));
+      return oklchToHex(clamp01(t / 100), pal.C * rolloff, pal.H);
+    };
+    const light = !dark;
+    const accentTone = light ? 40 - 7 * k : 80 + 7 * k;
+    const onAccentTone = light ? 100 : 20 - 2 * k;
+    const containerTone = light ? 90 + 4 * k : 30 - 5 * k;
+    const onContainerTone = light ? 10 - 5 * k : 90 + 5 * k;
+    const onSurfaceTone = light ? 10 - 5 * k : 90 + 5 * k;
+    const onSurfaceVariantTone = light ? 30 - 9 * k : 80 + 9 * k;
+    const outlineTone = light ? 50 - 10 * k : 60 + 10 * k;
+    const outlineVariantTone = light ? 80 - 10 * k : 30 + 10 * k;
+    const surfaceTone = light ? 98 : 6;
+    const surfaceBrightTone = light ? 98 : 24;
+    const surfaceLowestTone = light ? 100 : 4;
+    const surfaceLowTone = light ? 96 : 10;
+    const surfaceContainerTone = light ? 94 : 12;
+    const surfaceHighTone = light ? 92 : 17;
+    const surfaceHighestTone = light ? 90 : 22;
+    const surfaceVariantTone = light ? 90 : 30;
+    const inverseSurfaceTone = light ? 20 : 90;
+    const inverseOnSurfaceTone = light ? 95 : 20;
+    const inversePrimaryTone = light ? 80 : 40;
+
+    return {
+      primary: tone('primary', accentTone),
+      on_primary: tone('primary', onAccentTone),
+      primary_container: tone('primary', containerTone),
+      on_primary_container: tone('primary', onContainerTone),
+      secondary: tone('secondary', accentTone),
+      on_secondary: tone('secondary', onAccentTone),
+      secondary_container: tone('secondary', containerTone),
+      on_secondary_container: tone('secondary', onContainerTone),
+      tertiary: tone('tertiary', accentTone),
+      on_tertiary: tone('tertiary', onAccentTone),
+      tertiary_container: tone('tertiary', containerTone),
+      on_tertiary_container: tone('tertiary', onContainerTone),
+      error: tone('error', accentTone),
+      on_error: tone('error', onAccentTone),
+      error_container: tone('error', containerTone),
+      on_error_container: tone('error', onContainerTone),
+      background: tone('neutral', surfaceTone),
+      on_background: tone('neutral', onSurfaceTone),
+      surface: tone('neutral', surfaceTone),
+      surface_bright: tone('neutral', surfaceBrightTone),
+      surface_container_lowest: tone('neutral', surfaceLowestTone),
+      surface_container_low: tone('neutral', surfaceLowTone),
+      surface_container: tone('neutral', surfaceContainerTone),
+      surface_container_high: tone('neutral', surfaceHighTone),
+      surface_container_highest: tone('neutral', surfaceHighestTone),
+      surface_variant: tone('neutralVariant', surfaceVariantTone),
+      on_surface: tone('neutral', onSurfaceTone),
+      on_surface_variant: tone('neutralVariant', onSurfaceVariantTone),
+      outline: tone('neutralVariant', outlineTone),
+      outline_variant: tone('neutralVariant', outlineVariantTone),
+      inverse_surface: tone('neutral', inverseSurfaceTone),
+      inverse_on_surface: tone('neutral', inverseOnSurfaceTone),
+      inverse_primary: tone('primary', inversePrimaryTone),
+      shadow: '#000000'
+    };
+  }
+
+  function applyContrastToSystemPalette(palette, dark, contrast) {
+    if (contrast === 'standard') return palette;
+    const delta = contrast === 'high' ? 0.14 : 0.07;
+    const accent = new Set(['primary', 'secondary', 'tertiary', 'error', 'inverse_primary']);
+    const onAccent = new Set(['on_primary', 'on_secondary', 'on_tertiary', 'on_error']);
+    const container = new Set(['primary_container', 'secondary_container', 'tertiary_container', 'error_container']);
+    const onContainer = new Set(['on_primary_container', 'on_secondary_container', 'on_tertiary_container', 'on_error_container']);
+    const onSurface = new Set(['on_surface', 'on_surface_variant', 'on_background']);
+    const outline = new Set(['outline', 'outline_variant']);
+    const next = {};
+    for (const [key, value] of Object.entries(palette)) {
+      const hex = normalizeHex(value);
+      if (!hex) {
+        next[key] = value;
+        continue;
+      }
+      if (!accent.has(key) && !onAccent.has(key) && !container.has(key) && !onContainer.has(key)
+        && !onSurface.has(key) && !outline.has(key)) {
+        next[key] = hex;
+        continue;
+      }
+      const color = hexToOklch(hex);
+      let shift = 0;
+      if (accent.has(key)) shift = dark ? delta : -delta;
+      else if (onAccent.has(key)) shift = dark ? -delta * 0.8 : delta * 0.8;
+      else if (container.has(key)) shift = dark ? -delta * 0.7 : delta * 0.6;
+      else if (onContainer.has(key)) shift = dark ? delta : -delta * 0.8;
+      else if (onSurface.has(key)) shift = dark ? delta : -delta;
+      else if (outline.has(key)) shift = dark ? delta * 0.9 : -delta * 0.9;
+      const L = Math.min(0.98, Math.max(0.02, color.L + shift));
+      const C = accent.has(key) ? Math.min(0.22, color.C * 1.06) : color.C;
+      next[key] = oklchToHex(L, C, color.H);
+    }
+    return next;
+  }
+
+  function buildPalette(dark) {
+    if (theme.source === 'system' && monetLoaded) {
+      const source = dark ? monetColors.dark : monetColors.light;
+      const fallback = generatePalette(systemAccent || theme.seed, dark, 'standard');
+      const palette = {};
+      for (const token of Object.values(MONET_VARS)) {
+        const value = normalizeHex(source[token]) || fallback[token];
+        if (value) palette[token] = value;
+      }
+      return applyContrastToSystemPalette(palette, dark, theme.contrast);
+    }
+    const seed = theme.source === 'system' ? (systemAccent || theme.seed) : theme.seed;
+    return generatePalette(seed, dark, theme.contrast);
+  }
+
+  function applyShape(shape) {
+    const factor = Number(shape) || 1;
+    const shapes = {
+      '--shape-xs': 12,
+      '--shape-sm': 16,
+      '--shape-md': 20,
+      '--shape-lg': 24,
+      '--shape-xl': 28,
+      '--shape-2xl': 36
+    };
+    const root = document.documentElement;
+    for (const [name, value] of Object.entries(shapes)) {
+      root.style.setProperty(name, Math.round(value * factor) + 'px');
+    }
+  }
+
+  function applyTheme() {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const dark = theme.mode === 'dark' || (theme.mode === 'system' && prefersDark);
+    const root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    const palette = buildPalette(dark);
+    for (const [cssVar, token] of Object.entries(MONET_VARS)) {
+      const value = palette[token];
+      if (value) root.style.setProperty(cssVar, value);
+    }
+    root.style.setProperty('--md-source', theme.source === 'custom' ? theme.seed : (systemAccent || theme.seed));
+    applyShape(theme.shape);
+    renderPalettePreview(palette);
+    syncThemeControls();
+  }
+
+  function renderPalettePreview(palette) {
+    const box = $('theme-palette');
+    if (!box) return;
+    clear(box);
+    for (const [label, token] of PALETTE_PREVIEW) {
+      const value = palette[token] || '';
+      const chip = h('div', 'palette-chip');
+      const color = h('div', 'palette-color');
+      color.style.background = value || 'transparent';
+      const name = h('div', 'palette-name');
+      name.append(h('span', null, label), h('span', null, value.replace('#', '') || '—'));
+      chip.append(color, name);
+      box.appendChild(chip);
+    }
+  }
+
+  function renderThemeSwatches() {
+    const box = $('theme-swatches');
+    if (!box) return;
+    clear(box);
+    for (const color of SEED_PRESETS) {
+      const btn = h('button', 'swatch');
+      btn.type = 'button';
+      btn.style.background = color;
+      btn.title = color;
+      btn.setAttribute('aria-label', T('使用种子颜色 ' + color, 'Use seed color ' + color));
+      btn.dataset.seed = color;
+      box.appendChild(btn);
+    }
+  }
+
+  function syncThemeControls() {
+    document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+      const active = btn.dataset.themeMode === theme.mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-theme-source]').forEach((btn) => {
+      const active = btn.dataset.themeSource === theme.source;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-theme-contrast]').forEach((btn) => {
+      const active = btn.dataset.themeContrast === theme.contrast;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('#theme-swatches .swatch').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.seed === theme.seed);
+    });
+    const hex = $('theme-seed-hex');
+    if (hex && document.activeElement !== hex) hex.value = theme.seed;
+    const picker = $('theme-seed-picker');
+    if (picker && picker.value.toUpperCase() !== theme.seed) picker.value = theme.seed.toLowerCase();
+    const range = $('theme-shape-range');
+    if (range) range.value = String(theme.shape);
+    const shapeLabel = $('theme-shape-value');
+    if (shapeLabel) shapeLabel.textContent = Math.round(theme.shape * 100) + '%';
+    const status = $('monet-status');
+    if (status) {
+      if (theme.source === 'system') {
+        status.textContent = monetLoaded
+          ? T(
+            '已读取系统动态调色板（Monet），外观跟随当前系统取色。',
+            'System dynamic palette (Monet) loaded; appearance follows the current system colors.'
+          )
+          : T(
+            '系统动态调色板不可用或读取中，当前使用备用颜色。',
+            'System dynamic palette is unavailable or still loading; using fallback colors.'
+          );
+      } else {
+        status.textContent = T(
+          '使用自定义种子颜色 ' + theme.seed + ' 生成调色板。',
+          'Generating the palette from custom seed color ' + theme.seed + '.'
+        );
+      }
+    }
+  }
+
+  function bindThemeEvents() {
+    document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        theme.mode = btn.dataset.themeMode;
+        saveThemeSettings();
+        applyTheme();
+      });
+    });
+    document.querySelectorAll('[data-theme-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        theme.source = btn.dataset.themeSource;
+        saveThemeSettings();
+        applyTheme();
+      });
+    });
+    document.querySelectorAll('[data-theme-contrast]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        theme.contrast = btn.dataset.themeContrast;
+        saveThemeSettings();
+        applyTheme();
+      });
+    });
+    $('theme-seed-picker').addEventListener('input', (ev) => {
+      const seed = normalizeHex(ev.target.value);
+      if (!seed) return;
+      theme.seed = seed;
+      theme.source = 'custom';
+      saveThemeSettings();
+      applyTheme();
+    });
+    $('theme-seed-hex').addEventListener('input', (ev) => {
+      const seed = normalizeHex(ev.target.value);
+      if (!seed) return;
+      theme.seed = seed;
+      theme.source = 'custom';
+      saveThemeSettings();
+      applyTheme();
+    });
+    $('theme-seed-hex').addEventListener('blur', (ev) => {
+      ev.target.value = theme.seed;
+    });
+    $('theme-seed-hex').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') ev.target.blur();
+    });
+    $('theme-swatches').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-seed]');
+      if (!btn) return;
+      theme.seed = btn.dataset.seed;
+      theme.source = 'custom';
+      saveThemeSettings();
+      applyTheme();
+    });
+    $('theme-shape-range').addEventListener('input', (ev) => {
+      theme.shape = Number(ev.target.value) || 1;
+      saveThemeSettings();
+      applyShape(theme.shape);
+      $('theme-shape-value').textContent = Math.round(theme.shape * 100) + '%';
+    });
+    $('theme-reset-btn').addEventListener('click', () => {
+      theme = Object.assign({}, DEFAULT_THEME);
+      saveThemeSettings();
+      applyTheme();
+    });
+  }
+
+  function applySystemAccent() {
+    try {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;color:AccentColor';
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      const hex = cssColorToHex(color);
+      if (hex && hex !== '#000000' && hex !== '#FFFFFF') systemAccent = hex;
+    } catch (_) {}
+  }
+
+  async function loadMonetColors() {
+    try {
+      const res = await ksuExec('/system/bin/cmd overlay dump --user 0 com.android.systemui:dynamic');
+      if (res.errno !== 0) return;
+      const light = {};
+      const dark = {};
+      const re = /->\s*color\s+0x[0-9a-fA-F]{2}([0-9a-fA-F]{6})\s+\(color\/system_([a-z0-9_]+)_(light|dark)\)/g;
+      let match;
+      while ((match = re.exec(res.stdout)) !== null) {
+        const value = '#' + match[1].toUpperCase();
+        const token = match[2];
+        if (match[3] === 'dark') dark[token] = value;
+        else light[token] = value;
+      }
+      if (!Object.keys(light).length && !Object.keys(dark).length) return;
+      monetColors = { light, dark };
+      monetLoaded = true;
+      applyTheme();
+    } catch (_) {}
+  }
+
+  function setSaveStatus(text, kind) {
+    const el = $('save-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'save-status' + (kind ? ' ' + kind : '');
+  }
+
+  function setTextarea(key, value) {
+    $(key).value = Array.isArray(value) ? value.join('\n') : '';
+  }
+
+  function updateCount(key) {
+    const countEl = $(COUNT_IDS[key]);
+    if (!countEl) return;
+    if (key === 'exclude_packages') {
+      countEl.textContent = T('共 ' + state.excludeSelected.size + ' 项', 'Total: ' + state.excludeSelected.size + ' items');
+      return;
+    }
+    const count = uniqueLines($(key).value).length;
+    countEl.textContent = T('共 ' + count + ' 项', 'Total: ' + count + ' items');
+  }
+
+  function updateAllCounts() {
+    for (const key of Object.keys(COUNT_IDS)) updateCount(key);
+  }
+
+  function makeInput(field, placeholder, value) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.dataset.field = field;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    input.value = value == null ? '' : String(value);
+    return input;
+  }
+
+  function makeRemoveButton() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'remove-btn';
+    btn.textContent = '×';
+    const label = T('删除该行', 'Remove row');
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    return btn;
+  }
+
+  function makeSyncRow(key, value) {
+    const row = h('div', 'prop-row sync-row');
+    const fields = h('div', 'prop-fields');
+    fields.append(
+      makeInput('key', T('属性名', 'Property name'), key),
+      makeInput('value', T('目标值', 'Target value'), value)
+    );
+    row.append(fields, makeRemoveButton());
+    return row;
+  }
+
+  function makeContainsRow(key, match, value) {
+    const row = h('div', 'prop-row contains-row');
+    const fields = h('div', 'prop-fields');
+    fields.append(
+      makeInput('key', T('属性名', 'Property name'), key),
+      makeInput('match', T('匹配串', 'Match substring'), match),
+      makeInput('value', T('新值', 'New value'), value)
+    );
+    row.append(fields, makeRemoveButton());
+    return row;
+  }
+
+  function makeRedirRow(target, source) {
+    const row = h('div', 'prop-row redir-row');
+    const fields = h('div', 'prop-fields');
+    fields.append(
+      makeInput('target', T('目标路径', 'Target path'), target),
+      makeInput('source', T('实际路径', 'Actual path'), source)
+    );
+    row.append(fields, makeRemoveButton());
+    return row;
+  }
+
+  function renderSyncProps(value) {
+    const box = $('sync-props-list');
+    clear(box);
+    const entries = value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value)
+      : [];
+    if (!entries.length) {
+      box.appendChild(makeSyncRow('', ''));
+      return;
+    }
+    for (const [key, val] of entries) {
+      box.appendChild(makeSyncRow(key, val == null ? '' : String(val)));
+    }
+  }
+
+  function renderContainsProps(value) {
+    const box = $('contains-props-list');
+    clear(box);
+    const entries = value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value)
+      : [];
+    if (!entries.length) {
+      box.appendChild(makeContainsRow('', '', ''));
+      return;
+    }
+    for (const [key, val] of entries) {
+      const pair = Array.isArray(val) ? val : [];
+      box.appendChild(makeContainsRow(
+        key,
+        pair[0] == null ? '' : String(pair[0]),
+        pair[1] == null ? '' : String(pair[1])
+      ));
+    }
+  }
+
+  function renderRedirPaths(value) {
+    const box = $('redir-list');
+    clear(box);
+    const entries = Array.isArray(value) ? value : [];
+    if (!entries.length) {
+      box.appendChild(makeRedirRow('', ''));
+      return;
+    }
+    for (const item of entries) {
+      const pair = Array.isArray(item) ? item : [];
+      box.appendChild(makeRedirRow(
+        pair[0] == null ? '' : String(pair[0]),
+        pair[1] == null ? '' : String(pair[1])
+      ));
+    }
+  }
+
+  function bindRowList(listId, addId, makeRow, dirtyKey) {
+    const list = $(listId);
+    const markDirty = () => {
+      if (dirtyKey) state.dirty[dirtyKey] = true;
+      markConfigChanged();
+    };
+    $(addId).addEventListener('click', () => {
+      list.appendChild(makeRow());
+      markDirty();
+    });
+    list.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.remove-btn');
+      if (!btn) return;
+      const row = btn.closest('.prop-row');
+      if (!row) return;
+      row.remove();
+      if (!list.querySelector('.prop-row')) list.appendChild(makeRow());
+      markDirty();
+    });
+  }
+
+  function getPackageLabels(packages) {
+    const labels = {};
+    try {
+      if (packages.length && window.ksu && typeof window.ksu.pm === 'function') {
+        const raw = window.ksu.pm().getPackagesInfo(JSON.stringify(packages));
+        const list = JSON.parse(raw || '[]');
+        for (const item of list) {
+          if (item && item.packageName && item.appLabel) {
+            labels[item.packageName] = item.appLabel;
+          }
+        }
+      }
+    } catch (_) {}
+    return labels;
+  }
+
+  function createAppRow(pkg, checked, labels, onToggle) {
+    const row = document.createElement('label');
+    row.className = 'app-row';
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'app-icon';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = '';
+    img.src = 'ksu://icon/' + pkg;
+    const fallback = document.createElement('span');
+    fallback.className = 'app-icon-fallback';
+    fallback.textContent = (pkg[0] || '?').toUpperCase();
+    img.addEventListener('error', () => {
+      img.remove();
+      fallback.style.display = 'flex';
+    }, { once: true });
+    iconWrap.append(img, fallback);
+
+    const info = document.createElement('span');
+    info.className = 'app-info';
+    const name = document.createElement('span');
+    name.className = 'app-name';
+    name.textContent = pkg;
+    const meta = document.createElement('span');
+    meta.className = 'app-meta';
+    meta.textContent = labels[pkg] && labels[pkg] !== pkg ? labels[pkg] : T('三方应用', 'Third-party app');
+    info.append(name, meta);
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'check';
+    check.checked = checked;
+    check.addEventListener('change', () => onToggle(pkg, check.checked));
+
+    row.append(iconWrap, info, check);
+    return row;
+  }
+
+  function renderAppList(container, entries, selected, labels, onToggle, emptyText) {
+    container.textContent = '';
+    if (!entries.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = emptyText;
+      container.appendChild(empty);
+      return;
+    }
+    for (const pkg of entries) {
+      container.appendChild(createAppRow(pkg, selected.has(pkg), labels, onToggle));
+    }
+  }
+
+  function ensurePackageLabels(entries) {
+    const missing = entries.filter((pkg) => !state.labelAttempted.has(pkg));
+    if (!missing.length) return;
+    for (const pkg of missing) state.labelAttempted.add(pkg);
+    Object.assign(state.packageLabels, getPackageLabels(missing));
+  }
+
+  function buildExcludeEntries() {
+    const entries = new Set(state.installedThirdParty);
+    for (const pkg of state.excludeSelected) entries.add(pkg);
+    return Array.from(entries).sort((a, b) => a.localeCompare(b));
+  }
+
+  function renderExcludeList() {
+    const entries = buildExcludeEntries();
+    ensurePackageLabels(entries);
+    let emptyText = T('暂无三方应用', 'No third-party apps');
+    if (!state.installedLoaded && state.excludeSelected.size === 0) {
+      emptyText = T('正在读取三方应用...', 'Loading third-party apps...');
+    }
+    renderAppList(
+      $('exclude-list'),
+      entries,
+      state.excludeSelected,
+      state.packageLabels,
+      (pkg, checked) => {
+        if (checked) state.excludeSelected.add(pkg);
+        else state.excludeSelected.delete(pkg);
+        state.dirty.exclude = true;
+        updateCount('exclude_packages');
+        markConfigChanged();
+      },
+      emptyText
+    );
+    updateCount('exclude_packages');
+  }
+
+  async function loadThirdPartyApps() {
+    try {
+      const res = await ksuExec("pm list packages -3 | sed 's/^package://' | sort -u");
+      if (res.errno !== 0) {
+        throw new Error(res.stderr || T('获取三方应用列表失败', 'Failed to load third-party apps'));
+      }
+      state.installedThirdParty = linesFrom(res.stdout);
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      state.installedLoaded = true;
+      renderExcludeList();
+    }
+  }
+
+  function fillConfig(config) {
+    state.config = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
+    for (const key of EDITABLE_KEYS) {
+      setTextarea(key, normalizeArray(state.config[key]));
+    }
+    $('prop_fix_switch').checked = state.config.prop_fix_switch === true;
+    renderSyncProps(state.config.sync_props);
+    renderContainsProps(state.config.contains_props);
+    renderRedirPaths(state.config.susfs_redir_paths);
+    state.excludeSelected = new Set(normalizeArray(state.config.exclude_packages));
+    renderExcludeList();
+    updateAllCounts();
+  }
+
+  function collectConfig() {
+    const next = Object.assign({}, state.config);
+    next.exclude_packages = Array.from(state.excludeSelected).sort();
+    next.prop_fix_switch = $('prop_fix_switch').checked;
+
+    const syncProps = {};
+    document.querySelectorAll('#sync-props-list .prop-row').forEach((row) => {
+      const key = row.querySelector('[data-field="key"]').value.trim();
+      if (!key) return;
+      syncProps[key] = row.querySelector('[data-field="value"]').value;
+    });
+    next.sync_props = syncProps;
+
+    const containsProps = {};
+    document.querySelectorAll('#contains-props-list .prop-row').forEach((row) => {
+      const key = row.querySelector('[data-field="key"]').value.trim();
+      if (!key) return;
+      containsProps[key] = [
+        row.querySelector('[data-field="match"]').value,
+        row.querySelector('[data-field="value"]').value
+      ];
+    });
+    next.contains_props = containsProps;
+
+    next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
+    next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
+    next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
+
+    const redirPaths = [];
+    document.querySelectorAll('#redir-list .prop-row').forEach((row) => {
+      const target = row.querySelector('[data-field="target"]').value.trim();
+      const source = row.querySelector('[data-field="source"]').value.trim();
+      if (!target && !source) return;
+      redirPaths.push([target, source]);
+    });
+    next.susfs_redir_paths = redirPaths;
+    return next;
+  }
+
+  async function loadConfig() {
+    const res = await ksuExec('cat ' + shellQuote(CONFIG_PATH));
+    if (res.errno !== 0) {
+      throw new Error(res.stderr || T('读取 config.json 失败', 'Failed to read config.json'));
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(res.stdout);
+    } catch (err) {
+      throw new Error(T(
+        'config.json 不是有效的 JSON：' + err.message,
+        'config.json is not valid JSON: ' + err.message
+      ));
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(T('config.json 顶层必须是对象', 'config.json must contain a top-level object'));
+    }
+    fillConfig(parsed);
+    state.loaded = true;
+  }
+
+  function buildSaveConfigCommand(config) {
+    const json = JSON.stringify(config, null, 2) + '\n';
+    const tmp = CONFIG_PATH + '.webui.tmp';
+    return 'printf %s ' + shellQuote(json) +
+      ' > ' + shellQuote(tmp) +
+      ' && mv ' + shellQuote(tmp) + ' ' + shellQuote(CONFIG_PATH);
+  }
+
+  function markConfigChanged() {
+    state.revision++;
+    state.pendingApply = true;
+    const pending = hasSusfsDirty()
+      ? T('已修改，离开页面后自动保存并应用', 'Modified; will save and apply when leaving')
+      : T('已修改，离开页面后自动保存', 'Modified; will save when leaving');
+    setSaveStatus(pending, 'pending');
+  }
+
+  function hasSusfsDirty() {
+    const d = state.dirty;
+    return d.exclude || d.scan || d.hide || d.redir;
+  }
+
+  function clearDirtyFlags() {
+    state.dirty.exclude = false;
+    state.dirty.scan = false;
+    state.dirty.hide = false;
+    state.dirty.redir = false;
+  }
+
+  function markDirtyForTarget(target) {
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.closest('#exclude-list')) {
+      state.dirty.exclude = true;
+    } else if (target.id === 'susfs_find_roots' || target.id === 'susfs_find_patterns') {
+      state.dirty.scan = true;
+    } else if (target.id === 'susfs_hide_paths') {
+      state.dirty.hide = true;
+    } else if (target.closest('#redir-list')) {
+      state.dirty.redir = true;
+    }
+  }
+
+  function buildSusfsApplyCommand(flags) {
+    const lines = [
+      'M=' + shellQuote(MODDIR),
+      'CONFIG="$M/config.json"',
+      'JQ="$M/bin/jq"',
+      'PATH=/data/adb/ksu/bin:$PATH',
+      '. "$M/bin/ksu_susfs"',
+      'if ! type ksu_susfs >/dev/null 2>&1; then ksu_susfs() { /data/adb/ksu/bin/ksu_susfs "$@"; }; fi'
+    ];
+    if (flags.exclude) {
+      lines.push('ksu_susfs set_sus_path_uid_filter "$("$JQ" -r \'.exclude_packages | join(",")\' "$CONFIG")"');
+    }
+    if (flags.scan) {
+      lines.push('"$JQ" -r \'.susfs_find_roots[]?\' "$CONFIG" | while IFS= read -r root; do');
+      lines.push('  [ -n "$root" ] || continue');
+      lines.push('  "$JQ" -r \'.susfs_find_patterns[]?\' "$CONFIG" | while IFS= read -r pattern; do');
+      lines.push('    [ -n "$pattern" ] || continue');
+      lines.push('    find "$root" -iname "$pattern"');
+      lines.push('  done');
+      lines.push('done | sort -u | while IFS= read -r line; do');
+      lines.push('  ksu_susfs add_sus_path_loop "$line"');
+      lines.push('  [ -f "$line" ] && ksu_susfs add_sus_map "$line"');
+      lines.push('done');
+    }
+    if (flags.hide) {
+      lines.push('"$JQ" -r \'.susfs_hide_paths[]?\' "$CONFIG" | while IFS= read -r path; do');
+      lines.push('  [ -n "$path" ] || continue');
+      lines.push('  ksu_susfs add_sus_path_loop "$path"');
+      lines.push('done');
+    }
+    if (flags.redir) {
+      lines.push(`"$JQ" -r '.susfs_redir_paths[]? | @tsv' "$CONFIG" | while IFS=$'\\t' read -r target source; do`);
+      lines.push('  [ -n "$target" ] && [ -n "$source" ] || continue');
+      lines.push('  ksu_susfs add_open_redirect "$target" "$source" 3');
+      lines.push('done');
+    }
+    return lines.join('\n');
+  }
+
+  function autoSaveOnLeave() {
+    if (!state.loaded || state.leaveSaveBusy || !state.pendingApply) return;
+    const flags = Object.assign({}, state.dirty);
+    const revision = state.revision;
+    const applySusfs = flags.exclude || flags.scan || flags.hide || flags.redir;
+    const config = collectConfig();
+    let command = buildSaveConfigCommand(config);
+    if (applySusfs) command += ' && (\n' + buildSusfsApplyCommand(flags) + '\n)';
+    state.leaveSaveBusy = true;
+    setSaveStatus(
+      applySusfs
+        ? T('正在保存并应用…', 'Saving and applying…')
+        : T('正在保存…', 'Saving…'),
+      'pending'
+    );
+    // Dispatch the whole fail-safe sequence in one bridge call before the
+    // WebView can start tearing down, instead of waiting for async round-trips.
+    ksuExec(command, 30000).then((res) => {
+      if (res.errno !== 0) {
+        throw new Error(res.stderr || res.stdout || (
+          applySusfs
+            ? T('应用 SUSFS 规则失败', 'Failed to apply SUSFS rules')
+            : T('保存 config.json 失败', 'Failed to save config.json')
+        ));
+      }
+      state.config = config;
+      if (state.revision === revision) {
+        state.pendingApply = false;
+        clearDirtyFlags();
+        setSaveStatus(applySusfs ? T('已保存并应用', 'Saved and applied') : T('已保存', 'Saved'), 'ok');
+        if (applySusfs) showToast(T('配置已保存并应用', 'Configuration saved and applied'));
+      } else {
+        setSaveStatus(
+          T('已保存，仍有新修改待离开时应用', 'Saved; newer changes will apply when leaving'),
+          'pending'
+        );
+      }
+    }).catch((err) => {
+      setSaveStatus(applySusfs ? T('应用失败', 'Apply failed') : T('保存失败', 'Save failed'), 'fail');
+      notifyError(err);
+    }).finally(() => {
+      state.leaveSaveBusy = false;
+    });
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.hidden = panel.id !== 'panel-' + tab;
+    });
+    const themeActive = tab === 'theme';
+    const toggle = $('theme-toggle-btn');
+    if (toggle) {
+      toggle.classList.toggle('active', themeActive);
+      toggle.setAttribute('aria-pressed', themeActive ? 'true' : 'false');
+      const label = themeActive
+        ? T('返回配置', 'Back to configuration')
+        : T('主题设置', 'Theme settings');
+      toggle.title = label;
+      toggle.setAttribute('aria-label', label);
+    }
+    const subtitle = $('page-subtitle');
+    if (subtitle) {
+      subtitle.textContent = themeActive
+        ? T('主题设置', 'Theme settings')
+        : T('配置管理', 'Configuration');
+    }
+    const note = $('page-note');
+    if (note) note.hidden = themeActive;
+    window.scrollTo(0, 0);
+  }
+
+  function bindEvents() {
+    document.addEventListener('input', (ev) => {
+      if (!state.loaded) return;
+      if (!ev.target || typeof ev.target.closest !== 'function' || !ev.target.closest('#panel-config')) return;
+      markDirtyForTarget(ev.target);
+      updateAllCounts();
+      markConfigChanged();
+    });
+    document.addEventListener('change', (ev) => {
+      if (!state.loaded) return;
+      if (!ev.target || typeof ev.target.closest !== 'function' || !ev.target.closest('#panel-config')) return;
+      markDirtyForTarget(ev.target);
+      markConfigChanged();
+    });
+
+    bindRowList('sync-props-list', 'sync-props-add', makeSyncRow);
+    bindRowList('contains-props-list', 'contains-props-add', makeContainsRow);
+    bindRowList('redir-list', 'redir-add', makeRedirRow, 'redir');
+
+    $('theme-toggle-btn').addEventListener('click', () => {
+      const themeVisible = !$('panel-theme').hidden;
+      switchTab(themeVisible ? 'config' : 'theme');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') autoSaveOnLeave();
+    });
+    window.addEventListener('pagehide', autoSaveOnLeave);
+    window.addEventListener('beforeunload', autoSaveOnLeave);
+  }
+
+  function init() {
+    applyStaticLanguage();
+    renderThemeSwatches();
+    applySystemAccent();
+    applyTheme();
+    bindThemeEvents();
+    loadMonetColors();
+    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    if (darkQuery.addEventListener) {
+      darkQuery.addEventListener('change', () => {
+        applySystemAccent();
+        applyTheme();
+      });
+    }
+    bindEvents();
+    switchTab('config');
+    loadConfig().catch((err) => {
+      setSaveStatus(T('读取配置失败', 'Failed to load configuration'), 'fail');
+      notifyError(err);
+    });
+    loadThirdPartyApps();
+  }
+
+  window.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>
