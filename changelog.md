@@ -24,6 +24,7 @@
 - The ROM's overlays stayed visible in the first boot after the installation, until an app with an App Zygote had run.
 - An app that was opened right after the unlock found some of the ROM's services and properties for a few seconds.
 - The library could not be loaded on kernels with pages of 16 KiB.
+- `patchs/add_sus_lineage_hide.sh` stopped on Linux 5.15 and later.
 - An update from 4.0 emptied the lists of properties.
 - New users and work profiles got no default ringtone, because Android itself saw the changed `ro.config.ringtone`, too.
 - The Settings app no longer showed the version of the ROM, and the ROM's updater lacked the properties for its search.
