@@ -68,25 +68,19 @@ done
     ksu_susfs add_sus_path_loop "$path"
 done
 zygisk_map() {
-    awk 'BEGIN {
-        while (!found) {
-            "pidof " ARGV[1] | getline p
-            close("pidof " ARGV[1])
-            if (p == "") continue
-            file = "/proc/" p "/maps"
-            while ((getline line < file) > 0) {
-                if (split(line, f, /[[:space:]]+/) && f[6] ~ /\/libzygisk\.so$/ && !seen[f[6]]++) {
-                    print f[6]
-                    found = 1
-                }
-            }
-            close(file)
-        }
-    }' "$1"
+    for pid in $(pidof zygote zygote64); do
+        awk '$6 ~ /\/libzygisk\.so$/ && !seen[$6]++ { print $6 }' "/proc/$pid/maps"
+    done
 }
 {
-    zygisk_map zygote
-    zygisk_map zygote64
+    # A 64-bit-only device has no process called zygote, and not every Zygisk
+    # leaves its library in these maps, so do not wait forever.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        libraries=$(zygisk_map | sort -u)
+        [ -z "$libraries" ] || break
+        sleep 1
+    done
+    [ -z "$libraries" ] || echo "$libraries"
     find "$MODDIR/zygisk" -type f
 } | while IFS= read -r path; do
     ksu_susfs add_sus_map "$path"
