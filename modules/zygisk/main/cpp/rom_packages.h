@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,9 @@ void load_hidden_paths(int list_fd);
 // The organizations in the ROM's certificates, such as "LineageOS" (rom_signers).
 void load_rom_signers(int list_fd);
 const std::vector<std::string> &rom_signers();
+// These certificates themselves, in hexadecimal digits (rom_certificates).
+void load_rom_certificates(int list_fd);
+std::vector<std::vector<std::uint8_t>> rom_certificates();
 // The ROM's services without its name, such as "profile" (hidden_services).
 void load_hidden_services(int list_fd);
 // What the framework that runs in every app mentions of the ROM (framework_names).
@@ -47,6 +51,9 @@ bool hide_package(std::string_view package);
 // Whether the app with this UID, of any user, is that hidden package (hidden_uids).
 void load_hidden_uids(int list_fd);
 bool is_hidden_app(std::string_view package, int uid);
+// Whether all packages with this UID, of any user, are hidden (hidden_app_ids).
+void load_hidden_app_ids(int list_fd);
+bool is_hidden_uid(int uid);
 bool hide_service(std::string_view service);
 bool hide_feature(std::string_view feature);
 // Shared libraries, such as org.lineageos.platform.

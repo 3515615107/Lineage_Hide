@@ -115,6 +115,24 @@ int main() {
     };
     CHECK(key(certificate) != key(*scrubbed));
 
+    const auto digest = [](std::string_view text) {
+        const cert_scrub::Digest sum = cert_scrub::sha256(Bytes(text.begin(), text.end()));
+        return Bytes(sum.begin(), sum.end());
+    };
+    CHECK(digest("") == decode("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    CHECK(digest("abc") == decode("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    CHECK(digest(std::string(1000, 'a')) ==
+          decode("41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"));
+    // Whoever asks about the certificate that an app sees has to get the answer about the
+    // original, and nobody may recognize the original.
+    const auto exchange = [&](const cert_scrub::Digest &asked) {
+        return cert_scrub::exchange_digest(asked, {decode("3000"), certificate}, kSigners, "Google");
+    };
+    CHECK(exchange(cert_scrub::sha256(*scrubbed)) == cert_scrub::sha256(certificate));
+    CHECK(exchange(cert_scrub::sha256(certificate)) == cert_scrub::sha256(*scrubbed));
+    CHECK(!exchange(cert_scrub::sha256(decode("3000"))));
+    CHECK(!exchange({}));
+
     const auto other = scrub_certificate(certificate, "OnePlus");
     CHECK(other && contains(*other, "OnePlus") && !contains(*other, "Google"));
     // A name that needs longer length fields.
