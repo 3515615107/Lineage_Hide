@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(lineage_hide)
 
+# Kernels with pages of 16 KiB cannot load segments that are aligned to 4 KiB, which is
+# what NDK r27 does by default.
+add_link_options("-Wl,-z,max-page-size=16384")
+
 add_library(lineage_hide SHARED
     entry.cpp
     config.cpp
