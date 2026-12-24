@@ -47,7 +47,7 @@ The configuration is stored on the device in `/data/adb/modules/lineage_hide/con
 | --- | --- | --- |
 | `exclude_packages` | array | Third-party packages that the module leaves alone: they see the ROM's packages and services. To see the ROM's files, they need an entry in `susfs_visible_packages`, too. The service `profile` of LineageOS stays out of reach for all of them. |
 | `rom_names` | array | Names by which the ROM is recognized, in addition to those that the module finds. Only needed if the WebUI does not show your ROM. Names of fewer than four characters are ignored. |
-| `prop_fix_switch` | boolean | Gives all partitions one model and one stock fingerprint, with the build ID, description and patch date that go with it, and removes `userdebug`. On by default. |
+| `prop_fix_switch` | boolean | Gives all partitions one model and one stock fingerprint, with the build ID and description that go with it, and removes `userdebug`. On by default. |
 | `sync_props` | object | Maps property name to expected value; set at boot when the current value differs. The entries that come with the module do not create properties that the device lacks, except for those of the bootloader; your own entries do. |
 | `contains_props` | object | Maps property name to `[match, replacement]`; sets the property to `replacement` when its value contains `match`. |
 | `susfs_find_roots` | array | Root directories scanned for files matching `susfs_find_patterns`. |

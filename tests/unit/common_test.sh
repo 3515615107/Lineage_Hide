@@ -796,6 +796,7 @@ AREAS="$WORK_DIR/areas"
 mkdir "$AREAS"
 printf 'u:object_r:abc_prop:s0\000u:object_r:custom_version_prop:s0\000u:object_r:dalvik_runtime_prop:s0\000' > "$AREAS/property_info"
 touch "$AREAS/u:object_r:abc_prop:s0" "$AREAS/u:object_r:custom_version_prop:s0"
+policy_allows() { [ "$2" = general_secret_prop ]; }
 drop_property_type "$AREAS" custom_version_prop && expect "the replacement must exist" 1 0
 touch "$AREAS/u:object_r:dalvik_runtime_prop:s0"
 drop_property_type "$AREAS" custom_version_prop || expect "drop a type" 0 1
@@ -804,6 +805,15 @@ expect "an existing type takes its place" \
     "$(tr '\000' ' ' < "$AREAS/property_info" | sed 's/ $//')"
 expect "its area is gone" "property_info u:object_r:abc_prop:s0 u:object_r:dalvik_runtime_prop:s0" \
     "$(ls "$AREAS" | tr '\n' ' ' | sed 's/ $//')"
+touch "$AREAS/u:object_r:lineage_prop:s0" "$AREAS/u:object_r:private_prop:s0"
+printf 'u:object_r:abcdefg_prop:s0\000u:object_r:lineage_prop:s0\000u:object_r:private_prop:s0\000' > "$AREAS/property_info"
+touch "$AREAS/u:object_r:abcdefg_prop:s0"
+policy_allows() { [ "$2" = abcdefg_prop ]; }
+drop_property_type "$AREAS" lineage_prop || expect "drop another type" 0 1
+expect "rather one that apps cannot read" \
+    "u:object_r:abcdefg_prop:s0 u:object_r:private_prop:s0 u:object_r:private_prop:s0" \
+    "$(tr '\000' ' ' < "$AREAS/property_info" | sed 's/ $//')"
+unset -f policy_allows
 # --- services that a ROM lets apps find
 cat > "$TEST_ROOT/system/etc/selinux/plat_service_contexts" <<'EOF'
 # lineagehardware u:object_r:comment_service:s0

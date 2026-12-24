@@ -139,7 +139,6 @@ fix_build() {
 
     fix_prop ro.build.description "$(describe_build "$fingerprint")"
     fix_prop ro.product.product.device "$device"
-    fix_prop ro.vendor.build.security_patch "$(getprop ro.build.version.security_patch)"
 }
 [ "$("$JQ" .prop_fix_switch "$MODDIR/config.json")" != true ] || fix_build
 

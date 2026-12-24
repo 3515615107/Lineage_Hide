@@ -1183,7 +1183,8 @@ refresh_copies() {
             rm -f "$COPY.tmp"
             continue
         fi
-        if cmp -s "$COPY.tmp" "$COPY"; then
+        # Android can give the copies other labels after an OTA.
+        if cmp -s "$COPY.tmp" "$COPY" && [ "$(label_of "$COPY")" = "$(label_of "$ORIGINAL")" ]; then
             rm -f "$COPY.tmp"
         elif ! { chown "$(stat -c %u:%g "$ORIGINAL")" "$COPY.tmp" &&
             chmod "$(stat -c %a "$ORIGINAL")" "$COPY.tmp" &&
@@ -1439,8 +1440,13 @@ drop_property_type() {
     local TYPE
     [ -f "$1/u:object_r:$2:s0" ] || return 0
     TYPE=$(tr '\000' '\n' < "$1/property_info" | sed -n 's/^u:object_r:\([a-z_]*\):s0$/\1/p' |
-        awk -v type="$2" 'length($0) == length(type) && $0 != type { print; exit }')
-    [ -n "$TYPE" ] && [ -f "$1/u:object_r:$TYPE:s0" ] || return 1
+        awk -v type="$2" 'length($0) == length(type) && $0 != type' | while IFS= read -r TYPE; do
+            [ -f "$1/u:object_r:$TYPE:s0" ] || continue
+            echo "$TYPE"
+            # Apps would find the properties of this one twice.
+            policy_allows untrusted_app "$TYPE" file open || break
+        done | tail -n 1)
+    [ -n "$TYPE" ] || return 1
     replace_in_index "$1/property_info" "^u:object_r:$2:s0\$" "u:object_r:$TYPE:s0"
     ! mentions "u:object_r:$2:s0" "$1/property_info" && rm "$1/u:object_r:$2:s0"
 }
