@@ -728,6 +728,9 @@
     font-weight: 650;
   }
 
+  .status-list p { margin: 6px 0 0; }
+  .status-list .fail { color: var(--md-error); }
+
   .save-status:empty { display: none; }
   .save-status.ok { color: var(--md-primary); }
   .save-status.fail { color: var(--md-error); }
@@ -777,14 +780,19 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.53-.21-1.01-.55-1.36-.33-.34-.53-.78-.53-1.27 0-1.1.9-2 2-2h2.37c1.6 0 2.9-1.3 2.9-2.9C20.19 7.01 16.53 3 12 3zm-4.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
       </button>
     </div>
-    <p class="page-note" id="page-note">修改后离开或关闭页面会自动保存配置，并调用 ksu_susfs 应用排除列表与 SUSFS 规则。</p>
+    <p class="page-note" id="page-note">修改后离开或关闭页面会自动保存。新增的隐藏与重定向路径随即生效，其余修改在重启手机后生效。</p>
   </header>
 
   <main>
     <section id="panel-config" class="tab-panel">
     <div class="card">
+      <h2>运行状态</h2>
+      <div id="status-list" class="status-list"><p>正在读取...</p></div>
+    </div>
+
+    <div class="card">
       <h2>排除的三方应用</h2>
-      <p class="hint">对应 exclude_packages。被排除的应用不注册钩子；离开页面后调用 ksu_susfs set_sus_path_uid_filter，重启应用后生效。</p>
+      <p class="hint">对应 exclude_packages。被排除的应用可以看到 ROM 的软件包与服务；重启手机后生效。</p>
       <div class="count" id="exclude-count"></div>
       <div id="exclude-list" class="app-list"></div>
     </div>
@@ -803,7 +811,7 @@
 
       <div class="subsection">
         <div class="sub-head"><h3>同步属性</h3></div>
-        <p class="hint">对应 sync_props。开机时若当前值与目标值不一致，则设置该属性。</p>
+        <p class="hint">对应 sync_props。开机时若当前值与目标值不一致，则设置该属性。自行添加的属性若不存在则会创建。</p>
         <div class="field-head sync"><span>属性名</span><span>目标值</span></div>
         <div id="sync-props-list" class="row-list"></div>
         <div class="actions">
@@ -823,8 +831,15 @@
     </div>
 
     <div class="card">
+      <h2>ROM 名称</h2>
+      <p class="hint">对应 rom_names。模块会自动识别 ROM；仅当上方状态中没有你的 ROM 时才需要在此补充名称（至少 4 个字符），重启手机后生效。</p>
+      <div class="count" id="names-count"></div>
+      <textarea id="rom_names" spellcheck="false" placeholder="每行一个名称"></textarea>
+    </div>
+
+    <div class="card">
       <h2>SUSFS 路径扫描</h2>
-      <p class="hint">对应 susfs_find_roots 与 susfs_find_patterns。离开页面后按通配符扫描并调用 ksu_susfs 注册 sus_path_loop / sus_map。</p>
+      <p class="hint">对应 susfs_find_roots 与 susfs_find_patterns。模块会自行查找 ROM 文件；此处可添加其他通配符。</p>
       <div class="grid2">
         <div>
           <div class="count" id="roots-count"></div>
@@ -839,19 +854,26 @@
 
     <div class="card">
       <h2>SUSFS 隐藏路径</h2>
-      <p class="hint">对应 susfs_hide_paths。离开页面后调用 ksu_susfs 为这些路径注册 sus_path_loop。</p>
+      <p class="hint">对应 susfs_hide_paths。这些路径对普通应用隐藏；从列表中删除的路径在重启后恢复可见。</p>
       <div class="count" id="hide-count"></div>
       <textarea id="susfs_hide_paths" spellcheck="false" placeholder="每行一个路径"></textarea>
     </div>
 
     <div class="card">
       <h2>SUSFS 重定向路径</h2>
-      <p class="hint">对应 susfs_redir_paths。每项为 [目标路径, 实际路径]，离开页面后调用 ksu_susfs add_open_redirect 注册。</p>
+      <p class="hint">对应 susfs_redir_paths。普通应用打开目标路径时读取实际路径的内容；需要 SUSFS 2.4 或更新版本。</p>
       <div class="field-head redir"><span>目标路径</span><span>实际路径</span></div>
       <div id="redir-list" class="row-list"></div>
       <div class="actions">
         <button type="button" id="redir-add" class="tonal small">＋ 添加重定向路径</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>SUSFS 放行应用</h2>
+      <p class="hint">对应 susfs_visible_packages。这些应用可以看到所有模块隐藏的文件，包括 root 痕迹；预装应用与当前桌面会自动放行。</p>
+      <div class="count" id="visible-count"></div>
+      <textarea id="susfs_visible_packages" spellcheck="false" placeholder="每行一个包名"></textarea>
     </div>
     </section>
 
@@ -923,12 +945,16 @@
   const MODDIR = '/data/adb/modules/lineage_hide';
   const CONFIG_PATH = MODDIR + '/config.json';
   const EDITABLE_KEYS = [
+    'rom_names',
+    'susfs_visible_packages',
     'susfs_find_roots',
     'susfs_find_patterns',
     'susfs_hide_paths'
   ];
   const COUNT_IDS = {
     exclude_packages: 'exclude-count',
+    rom_names: 'names-count',
+    susfs_visible_packages: 'visible-count',
     susfs_find_roots: 'roots-count',
     susfs_find_patterns: 'patterns-count',
     susfs_hide_paths: 'hide-count'
@@ -1021,15 +1047,23 @@
 
   const STATIC_EN = {
     '配置管理': 'Configuration',
-    '修改后离开或关闭页面会自动保存配置，并调用 ksu_susfs 应用排除列表与 SUSFS 规则。': 'After changes, leaving or closing this page saves the configuration automatically and calls ksu_susfs to apply the exclusion list and SUSFS rules.',
+    '修改后离开或关闭页面会自动保存。新增的隐藏与重定向路径随即生效，其余修改在重启手机后生效。': 'Changes are saved when you leave or close this page. New hidden and redirected paths apply at once, everything else after a reboot.',
     '排除的三方应用': 'Excluded third-party apps',
-    '对应 exclude_packages。被排除的应用不注册钩子；离开页面后调用 ksu_susfs set_sus_path_uid_filter，重启应用后生效。': 'Maps to exclude_packages. Excluded apps do not get hooks registered; ksu_susfs set_sus_path_uid_filter is called when leaving the page, taking effect after restarting the app.',
+    '对应 exclude_packages。被排除的应用可以看到 ROM 的软件包与服务；重启手机后生效。': "Maps to exclude_packages. Excluded apps can see the ROM's packages and services; takes effect after a reboot.",
+    '运行状态': 'Status',
+    '正在读取...': 'Loading...',
+    'ROM 名称': 'Names of the ROM',
+    '对应 rom_names。模块会自动识别 ROM；仅当上方状态中没有你的 ROM 时才需要在此补充名称（至少 4 个字符），重启手机后生效。': 'Maps to rom_names. The module recognizes the ROM by itself; add a name of at least four characters only if the status above does not show your ROM. Takes effect after a reboot.',
+    '每行一个名称': 'One name per line',
+    'SUSFS 放行应用': 'Apps that SUSFS lets through',
+    '对应 susfs_visible_packages。这些应用可以看到所有模块隐藏的文件，包括 root 痕迹；预装应用与当前桌面会自动放行。': "Maps to susfs_visible_packages. These apps see the hidden files of all modules, traces of root included; preinstalled apps and the current launcher are let through anyway.",
+    '每行一个包名': 'One package name per line',
     '系统属性伪装': 'System property spoofing',
     '对应 prop_fix_switch、sync_props、contains_props，由开机脚本在启动时执行（重启后生效）。': 'Maps to prop_fix_switch, sync_props and contains_props; applied by the boot script at startup (takes effect after reboot).',
     '属性修正开关': 'Property fix switch',
     '对应 prop_fix_switch；开启后开机时批量修正 userdebug、机型、指纹、描述与补丁日期。': 'Maps to prop_fix_switch; when enabled, batch-fixes userdebug, model, fingerprint, description and patch date at boot.',
     '同步属性': 'Sync properties',
-    '对应 sync_props。开机时若当前值与目标值不一致，则设置该属性。': 'Maps to sync_props. At boot, sets the property when its current value differs from the target value.',
+    '对应 sync_props。开机时若当前值与目标值不一致，则设置该属性。自行添加的属性若不存在则会创建。': 'Maps to sync_props. At boot, sets the property when its current value differs from the target value. Properties that you add are created if they do not exist.',
     '包含匹配属性': 'Contains-match properties',
     '对应 contains_props。开机时若属性值包含匹配串，则把该属性设置为新值。': 'Maps to contains_props. At boot, sets the property to the new value when its value contains the match substring.',
     '属性名': 'Property name',
@@ -1039,14 +1073,14 @@
     '＋ 添加同步属性': '+ Add sync property',
     '＋ 添加包含匹配属性': '+ Add contains-match property',
     'SUSFS 路径扫描': 'SUSFS path scan',
-    '对应 susfs_find_roots 与 susfs_find_patterns。离开页面后按通配符扫描并调用 ksu_susfs 注册 sus_path_loop / sus_map。': 'Maps to susfs_find_roots and susfs_find_patterns. When leaving the page, scans with the wildcards and calls ksu_susfs to register sus_path_loop / sus_map.',
+    '对应 susfs_find_roots 与 susfs_find_patterns。模块会自行查找 ROM 文件；此处可添加其他通配符。': "Maps to susfs_find_roots and susfs_find_patterns. The module finds the ROM's files by itself; add other wildcards here.",
     '每行一个根目录': 'One root directory per line',
     '每行一个通配符，例如 *lineage*': 'One wildcard per line, e.g. *lineage*',
     'SUSFS 隐藏路径': 'SUSFS hidden paths',
-    '对应 susfs_hide_paths。离开页面后调用 ksu_susfs 为这些路径注册 sus_path_loop。': 'Maps to susfs_hide_paths. When leaving the page, calls ksu_susfs to register sus_path_loop for these paths.',
+    '对应 susfs_hide_paths。这些路径对普通应用隐藏；从列表中删除的路径在重启后恢复可见。': 'Maps to susfs_hide_paths. Hidden from ordinary apps; a path that you remove from the list is visible again after a reboot.',
     '每行一个路径': 'One path per line',
     'SUSFS 重定向路径': 'SUSFS redirect paths',
-    '对应 susfs_redir_paths。每项为 [目标路径, 实际路径]，离开页面后调用 ksu_susfs add_open_redirect 注册。': 'Maps to susfs_redir_paths. Each entry is [target path, actual path]; calls ksu_susfs add_open_redirect when leaving the page.',
+    '对应 susfs_redir_paths。普通应用打开目标路径时读取实际路径的内容；需要 SUSFS 2.4 或更新版本。': 'Maps to susfs_redir_paths. When an ordinary app opens the target path, it reads the actual path instead; needs SUSFS 2.4 or newer.',
     '目标路径': 'Target path',
     '实际路径': 'Actual path',
     '＋ 添加重定向路径': '+ Add redirect path',
@@ -1110,10 +1144,11 @@
     pendingApply: false,
     revision: 0,
     dirty: {
-      exclude: false,
+      names: false,
       scan: false,
       hide: false,
-      redir: false
+      redir: false,
+      visible: false
     },
     leaveSaveBusy: false
   };
@@ -1909,7 +1944,6 @@
       (pkg, checked) => {
         if (checked) state.excludeSelected.add(pkg);
         else state.excludeSelected.delete(pkg);
-        state.dirty.exclude = true;
         updateCount('exclude_packages');
         markConfigChanged();
       },
@@ -1971,6 +2005,8 @@
     });
     next.contains_props = containsProps;
 
+    next.rom_names = uniqueLines($('rom_names').value);
+    next.susfs_visible_packages = uniqueLines($('susfs_visible_packages').value);
     next.susfs_find_roots = uniqueLines($('susfs_find_roots').value);
     next.susfs_find_patterns = uniqueLines($('susfs_find_patterns').value);
     next.susfs_hide_paths = uniqueLines($('susfs_hide_paths').value);
@@ -1984,6 +2020,56 @@
     });
     next.susfs_redir_paths = redirPaths;
     return next;
+  }
+
+  const STATUS_SCRIPT = 'M=' + shellQuote(MODDIR) + `
+. "$M/common.sh"
+boot=$(cat /proc/sys/kernel/random/boot_id)
+kv() { printf '%s\\t%s\\n' "$1" "$2"; }
+kv names "$(while IFS= read -r name; do
+  cat "$M/hidden_packages.txt" "$M/hidden_services" "$M/framework_names" 2>/dev/null | grep -qiF -e "$name" && echo "$name"
+done < "$M/rom_names" | tr '\\n' ' ')"
+kv packages "$(grep -c . "$M/hidden_packages.txt")"
+kv zygisk "$(grep -c "^$boot " "$M/zygisk_in_use")"
+kv filter "$(head -n 1 "$M/system_filter")"
+kv checked "$(grep -cxF "$boot" "$M/system_filter_checked")"
+! susfs_is_available || kv susfs "$(susfs_version) "
+[ "$(head -n 1 "$M/.done")" != "$boot" ] || kv files "$(sed 1d "$M/.done" | grep -vc '^map')"
+`;
+
+  async function loadStatus() {
+    const box = $('status-list');
+    const kv = {};
+    const res = await ksuExec(STATUS_SCRIPT);
+    for (const line of res.stdout.split('\n')) {
+      const tab = line.indexOf('\t');
+      if (tab > 0) kv[line.slice(0, tab)] = line.slice(tab + 1).trim();
+    }
+    clear(box);
+    const add = (ok, text) => box.appendChild(h('p', ok ? '' : 'fail', text));
+    const hidden = Number(kv.packages) || 0;
+    add(hidden > 0, hidden > 0
+      ? T('已识别 ROM：', 'Recognized ROM: ') + (kv.names || '?') +
+        T('；隐藏 ' + hidden + ' 个软件包', '; ' + hidden + ' packages hidden')
+      : T('没有识别到 ROM 的软件包', 'No packages of a ROM recognized'));
+    const zygisk = Number(kv.zygisk) > 0;
+    add(zygisk, zygisk
+      ? T('Zygisk 已加载模块', 'Zygisk has loaded the module')
+      : T('Zygisk 本次启动未加载模块，应用未被过滤', 'Zygisk has not loaded the module in this boot, so apps are not filtered'));
+    const [filter, failures] = (kv.filter || '').split(' ');
+    if (Number(kv.checked) > 0) {
+      add(true, T('系统侧过滤已启用', 'The filter in system_server is on'));
+    } else if (filter === 'off') {
+      add(false, T(
+        '系统侧过滤在 ' + failures + ' 次启动失败后已暂停；由应用内的钩子过滤',
+        'The filter in system_server is paused after ' + failures + ' failed starts; the hooks in the apps filter instead'
+      ));
+    } else {
+      add(false, T('系统侧过滤未启用；由应用内的钩子过滤', 'The filter in system_server is not on; the hooks in the apps filter instead'));
+    }
+    add('susfs' in kv, 'susfs' in kv
+      ? ('SUSFS ' + kv.susfs).trim() + T('；本次启动已隐藏 ' + (kv.files || 0) + ' 个文件或目录', '; ' + (kv.files || 0) + ' files and directories hidden in this boot')
+      : T('SUSFS 无响应，ROM 文件保持可见', "SUSFS does not answer, so the ROM's files stay visible"));
   }
 
   async function loadConfig() {
@@ -2012,6 +2098,7 @@
     const tmp = CONFIG_PATH + '.webui.tmp';
     return 'printf %s ' + shellQuote(json) +
       ' > ' + shellQuote(tmp) +
+      ' && { sync ' + shellQuote(tmp) + ' 2>/dev/null || sync; }' +
       ' && mv ' + shellQuote(tmp) + ' ' + shellQuote(CONFIG_PATH);
   }
 
@@ -2026,76 +2113,46 @@
 
   function hasSusfsDirty() {
     const d = state.dirty;
-    return d.exclude || d.scan || d.hide || d.redir;
+    return d.names || d.scan || d.hide || d.redir || d.visible;
   }
 
   function clearDirtyFlags() {
-    state.dirty.exclude = false;
+    state.dirty.names = false;
     state.dirty.scan = false;
     state.dirty.hide = false;
     state.dirty.redir = false;
+    state.dirty.visible = false;
   }
 
   function markDirtyForTarget(target) {
     if (!target || typeof target.closest !== 'function') return;
-    if (target.closest('#exclude-list')) {
-      state.dirty.exclude = true;
+    if (target.id === 'rom_names') {
+      state.dirty.names = true;
     } else if (target.id === 'susfs_find_roots' || target.id === 'susfs_find_patterns') {
       state.dirty.scan = true;
     } else if (target.id === 'susfs_hide_paths') {
       state.dirty.hide = true;
+    } else if (target.id === 'susfs_visible_packages') {
+      state.dirty.visible = true;
     } else if (target.closest('#redir-list')) {
       state.dirty.redir = true;
     }
   }
 
+  // The search for the files takes longer than this page may live.
   function buildSusfsApplyCommand(flags) {
-    const lines = [
-      'M=' + shellQuote(MODDIR),
-      'CONFIG="$M/config.json"',
-      'JQ="$M/bin/jq"',
-      'PATH=/data/adb/ksu/bin:$PATH',
-      '. "$M/bin/ksu_susfs"',
-      'if ! type ksu_susfs >/dev/null 2>&1; then ksu_susfs() { /data/adb/ksu/bin/ksu_susfs "$@"; }; fi'
-    ];
-    if (flags.exclude) {
-      lines.push('ksu_susfs set_sus_path_uid_filter "$("$JQ" -r \'.exclude_packages | join(",")\' "$CONFIG")"');
-    }
-    if (flags.scan) {
-      lines.push('"$JQ" -r \'.susfs_find_roots[]?\' "$CONFIG" | while IFS= read -r root; do');
-      lines.push('  [ -n "$root" ] || continue');
-      lines.push('  "$JQ" -r \'.susfs_find_patterns[]?\' "$CONFIG" | while IFS= read -r pattern; do');
-      lines.push('    [ -n "$pattern" ] || continue');
-      lines.push('    find "$root" -iname "$pattern"');
-      lines.push('  done');
-      lines.push('done | sort -u | while IFS= read -r line; do');
-      lines.push('  ksu_susfs add_sus_path_loop "$line"');
-      lines.push('  [ -f "$line" ] && ksu_susfs add_sus_map "$line"');
-      lines.push('done');
-    }
-    if (flags.hide) {
-      lines.push('"$JQ" -r \'.susfs_hide_paths[]?\' "$CONFIG" | while IFS= read -r path; do');
-      lines.push('  [ -n "$path" ] || continue');
-      lines.push('  ksu_susfs add_sus_path_loop "$path"');
-      lines.push('done');
-    }
-    if (flags.redir) {
-      lines.push(`"$JQ" -r '.susfs_redir_paths[]? | @tsv' "$CONFIG" | while IFS=$'\\t' read -r target source; do`);
-      lines.push('  [ -n "$target" ] && [ -n "$source" ] || continue');
-      lines.push('  ksu_susfs add_open_redirect "$target" "$source" 3');
-      lines.push('done');
-    }
-    return lines.join('\n');
+    return 'setsid /system/bin/sh ' + shellQuote(MODDIR + '/hide-files.sh') +
+      (flags.names ? ' --names' : ' --now') + ' </dev/null >/dev/null 2>&1 &';
   }
 
   function autoSaveOnLeave() {
     if (!state.loaded || state.leaveSaveBusy || !state.pendingApply) return;
     const flags = Object.assign({}, state.dirty);
     const revision = state.revision;
-    const applySusfs = flags.exclude || flags.scan || flags.hide || flags.redir;
+    const applySusfs = flags.names || flags.scan || flags.hide || flags.redir || flags.visible;
     const config = collectConfig();
     let command = buildSaveConfigCommand(config);
-    if (applySusfs) command += ' && (\n' + buildSusfsApplyCommand(flags) + '\n)';
+    if (applySusfs) command += ' && { ' + buildSusfsApplyCommand(flags) + ' }';
     state.leaveSaveBusy = true;
     setSaveStatus(
       applySusfs
@@ -2211,6 +2268,7 @@
       notifyError(err);
     });
     loadThirdPartyApps();
+    loadStatus().catch(notifyError);
   }
 
   window.addEventListener('DOMContentLoaded', init);
