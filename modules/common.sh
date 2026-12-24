@@ -1224,6 +1224,14 @@ visible_app_ids() {
         ($1 in id) && id[$1] >= 10000 { print id[$1] }' "$PACKAGES_LIST" "$1/visible_packages" | sort -nu
 }
 
+# hidden_app_names DIR: the hidden packages that have an app ID of their own.
+hidden_app_names() {
+    awk '
+        FILENAME == ARGV[1] { hidden_id[$1] = 1; next }
+        FILENAME == ARGV[2] { if (($2 % 100000) in hidden_id) has_id[$1] = 1; next }
+        $1 in has_id' "$1/hidden_app_ids" "$PACKAGES_LIST" "$1/hidden_packages.txt"
+}
+
 # ordinary_uids LIST: the UID ranges of all apps, in every user and work
 # profile, except the packages in LIST.  Also covers apps that
 # get installed later.
