@@ -1,7 +1,7 @@
 id=lineage_hide
-name=lineage_hide
-version=v1.0.0
+name=Lineage Hide
+version=1.0
 versionCode=1
 author=GitHub@3515615107
-description=Hiding LineageOS features through Zygisk and SUSFS: intercepting services, resources, system characteristics, and protected broadcast queries, hiding or redirecting command hijacking string replacements, modifying system properties, and further hiding requires patching the kernel.
+description=Hide LineageOS features from third-party apps with Zygisk and SUSFS through Binder, resource, feature and reflection filtering, broadcast scrubbing, property spoofing, and optional kernel patches.
 updateJson=https://raw.githubusercontent.com/3515615107/Lineage_Hide/main/update.json

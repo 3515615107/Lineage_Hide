@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: lineage-hide-${{ github.workflow }}-${{ github.ref }}
@@ -144,6 +144,15 @@ jobs:
           path: out/Lineage_Hide.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub release for tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          name: Lineage Hide ${{ github.ref_name }}
+          body_path: changelog.md
+          files: out/Lineage_Hide.zip
+          fail_on_unmatched_files: true
 
       - name: Upload diagnostics on failure
         if: failure()
