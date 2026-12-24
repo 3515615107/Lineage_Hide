@@ -39,6 +39,12 @@ if [ -s "$MODDIR/fd_aliases" ]; then
     rm -f "$MODDIR/.fd_originals"
 fi
 remove_copies "$MODDIR/fd_aliases" "$CLEAN_COPIES"
+# Before Android 15, App Zygotes may not open the aliases; see zygisk/main/cpp/fd_alias.h.
+rm -f "$MODDIR/app_zygote_aliases"
+if policy_allows app_zygote resourcecache_data_file dir search &&
+    policy_allows app_zygote resourcecache_data_file file getattr open read; then
+    : > "$MODDIR/app_zygote_aliases"
+fi
 cat /proc/sys/kernel/random/boot_id > "$MODDIR/boot_id"
 rm -f "$MODDIR/system_filter_checked"
 

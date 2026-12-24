@@ -80,7 +80,7 @@ If an app does not start, exclude it in the WebUI, reboot, and open an issue wit
 - A newly chosen launcher shows the ROM's own apps after the second reboot.
 - After a change of one of the ROM's own settings, a property such as `sys.lineage_settings_system_version` exists until the next reboot.
 - An app that starts `app_process` itself, as Termux does for some of its tools, cannot load Android's resources there ("Failed to create system AssetManager"): LineageOS opens a file by its name that is hidden from the app. Add such an app to `susfs_visible_packages`.
-- After the first installation, and after an update of Zygisk, some of the ROM's overlays stay visible as files until an app with an App Zygote has run, such as Chrome. Before that, it is not known whether Zygisk covers these processes, and pages of a browser would crash if it does not.
+- Some of the ROM's overlays stay visible as files before Android 15, and with a Zygisk that does not run modules in `webview_zygote`, until an app with an App Zygote has run, such as Chrome. Pages of a browser would crash otherwise.
 - Since Android 17, apps can have native services, which start without Zygisk. The environment of these processes still names the ROM.
 - An app can find out which app IDs have a running process (`getpriority()`) or a certain permission. If the ROM's apps have such an ID, no package belongs to it, which on stock builds is only the case for instant apps. This does not tell which ROM it is.
 - An app that searches its whole memory can find names of the ROM, for example in what system libraries have copied before the app was started.
