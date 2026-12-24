@@ -1011,11 +1011,95 @@
       locales.push(Intl.DateTimeFormat().resolvedOptions().locale);
     } catch (_) {}
     const primary = locales.find((value) => typeof value === 'string' && value.length > 0) || '';
+    if (/^uk(?:$|[-_])/i.test(primary)) return 'uk';
     return /^zh(?:$|[-_])/i.test(primary) ? 'zh' : 'en';
   }
 
   const uiLang = detectUiLanguage();
-  function T(zh, en) {
+  const UK = {
+    "Configuration": "Налаштування",
+    "After changes, leaving or closing this page saves the configuration automatically and calls ksu_susfs to apply the exclusion list and SUSFS rules.": "Після змін, коли ви залишаєте або закриваєте сторінку, конфігурація зберігається автоматично, а ksu_susfs застосовує список винятків і правила SUSFS.",
+    "Excluded third-party apps": "Виключені сторонні додатки",
+    "Maps to exclude_packages. Excluded apps do not get hooks registered; ksu_susfs set_sus_path_uid_filter is called when leaving the page, taking effect after restarting the app.": "Відповідає exclude_packages. Для виключених додатків хуки не реєструються; після виходу зі сторінки викликається ksu_susfs set_sus_path_uid_filter, зміни діють після перезапуску додатка.",
+    "System property spoofing": "Підміна системних властивостей",
+    "Maps to prop_fix_switch, sync_props and contains_props; applied by the boot script at startup (takes effect after reboot).": "Відповідає prop_fix_switch, sync_props і contains_props; застосовується скриптом під час завантаження (діє після перезавантаження).",
+    "Property fix switch": "Виправлення властивостей",
+    "Maps to prop_fix_switch; when enabled, batch-fixes userdebug, model, fingerprint, description and patch date at boot.": "Відповідає prop_fix_switch; якщо увімкнено, під час завантаження виправляє userdebug, модель, відбиток (fingerprint), опис і дату патча.",
+    "Sync properties": "Синхронізація властивостей",
+    "Maps to sync_props. At boot, sets the property when its current value differs from the target value.": "Відповідає sync_props. Під час завантаження задає властивість, якщо поточне значення відрізняється від цільового.",
+    "Contains-match properties": "Властивості за частковим збігом",
+    "Maps to contains_props. At boot, sets the property to the new value when its value contains the match substring.": "Відповідає contains_props. Під час завантаження задає нове значення, якщо поточне містить шуканий підрядок.",
+    "Property name": "Назва властивості",
+    "Target value": "Цільове значення",
+    "Match substring": "Підрядок",
+    "New value": "Нове значення",
+    "+ Add sync property": "+ Додати властивість",
+    "+ Add contains-match property": "+ Додати правило збігу",
+    "SUSFS path scan": "Сканування шляхів SUSFS",
+    "Maps to susfs_find_roots and susfs_find_patterns. When leaving the page, scans with the wildcards and calls ksu_susfs to register sus_path_loop / sus_map.": "Відповідає susfs_find_roots і susfs_find_patterns. Після виходу зі сторінки сканує за шаблонами та реєструє sus_path_loop / sus_map через ksu_susfs.",
+    "One root directory per line": "Один кореневий каталог на рядок",
+    "One wildcard per line, e.g. *lineage*": "Один шаблон на рядок, напр. *lineage*",
+    "SUSFS hidden paths": "Приховані шляхи SUSFS",
+    "Maps to susfs_hide_paths. When leaving the page, calls ksu_susfs to register sus_path_loop for these paths.": "Відповідає susfs_hide_paths. Після виходу зі сторінки реєструє для цих шляхів sus_path_loop через ksu_susfs.",
+    "One path per line": "Один шлях на рядок",
+    "SUSFS redirect paths": "Перенаправлення шляхів SUSFS",
+    "Maps to susfs_redir_paths. Each entry is [target path, actual path]; calls ksu_susfs add_open_redirect when leaving the page.": "Відповідає susfs_redir_paths. Кожен запис: [цільовий шлях, фактичний шлях]; після виходу зі сторінки викликається ksu_susfs add_open_redirect.",
+    "Target path": "Цільовий шлях",
+    "Actual path": "Фактичний шлях",
+    "+ Add redirect path": "+ Додати перенаправлення",
+    "Appearance & colors": "Вигляд і кольори",
+    "Theme settings are stored in this WebView; a custom seed color generates the full Material palette in real time.": "Налаштування теми зберігаються в цьому WebView; власний базовий колір одразу створює повну палітру Material.",
+    "Appearance mode": "Режим теми",
+    "Follow system": "Як у системі",
+    "Light": "Світла",
+    "Dark": "Темна",
+    "Color source": "Джерело кольору",
+    "System Monet": "Системний Monet",
+    "Custom color": "Свій колір",
+    "Seed color": "Базовий колір",
+    "Contrast & corner radius": "Контраст і заокруглення",
+    "Contrast": "Контраст",
+    "Standard": "Стандартний",
+    "Medium": "Середній",
+    "High": "Високий",
+    "Corner scale": "Заокруглення кутів",
+    "Reset theme": "Скинути тему",
+    "Palette preview": "Перегляд палітри",
+    "Main color roles under the current theme (system Monet / custom seed / contrast applied).": "Основні кольори поточної теми (з урахуванням Monet, базового кольору та контрасту).",
+    "Config": "Конфіг",
+    "Theme": "Тема",
+    "Choose seed color": "Вибрати базовий колір",
+    "Seed color hex": "HEX базового кольору",
+    "Main navigation": "Головна навігація",
+    "Theme settings": "Налаштування теми",
+    "Back to configuration": "Назад до налаштувань",
+    "KernelSU/BakaSU WebUI bridge (window.ksu.exec) is unavailable": "Міст KernelSU/BakaSU WebUI (window.ksu.exec) недоступний",
+    "Command timed out": "Час виконання команди вичерпано",
+    "System dynamic palette (Monet) loaded; appearance follows the current system colors.": "Системну палітру Monet завантажено; вигляд відповідає кольорам системи.",
+    "System dynamic palette is unavailable or still loading; using fallback colors.": "Системна палітра недоступна або ще завантажується; використано запасні кольори.",
+    "Remove row": "Видалити рядок",
+    "Third-party app": "Сторонній додаток",
+    "No third-party apps": "Немає сторонніх додатків",
+    "Loading third-party apps...": "Читання списку додатків...",
+    "Failed to load third-party apps": "Не вдалося отримати список додатків",
+    "Failed to read config.json": "Не вдалося прочитати config.json",
+    "config.json must contain a top-level object": "Верхній рівень config.json має бути об’єктом",
+    "Modified; will save and apply when leaving": "Змінено; збережеться й застосується при виході",
+    "Modified; will save when leaving": "Змінено; збережеться при виході",
+    "Saving and applying…": "Збереження й застосування…",
+    "Saving…": "Збереження…",
+    "Failed to apply SUSFS rules": "Не вдалося застосувати правила SUSFS",
+    "Failed to save config.json": "Не вдалося зберегти config.json",
+    "Saved and applied": "Збережено й застосовано",
+    "Saved": "Збережено",
+    "Configuration saved and applied": "Конфігурацію збережено й застосовано",
+    "Saved; newer changes will apply when leaving": "Збережено; новіші зміни застосуються при виході",
+    "Apply failed": "Помилка застосування",
+    "Save failed": "Помилка збереження",
+    "Failed to load configuration": "Не вдалося завантажити конфігурацію"
+  };
+  function T(zh, en, uk) {
+    if (uiLang === 'uk') return uk || UK[en] || en;
     return uiLang === 'zh' ? zh : en;
   }
 
@@ -1079,21 +1163,21 @@
   };
 
   function applyStaticLanguage() {
-    document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : uiLang;
     if (uiLang === 'zh') return;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) {
       const raw = node.nodeValue || '';
       const key = raw.trim();
-      const translated = STATIC_EN[key];
+      const translated = T(key, STATIC_EN[key]);
       if (!key || !translated) continue;
       node.nodeValue = raw.replace(key, translated);
     }
     document.querySelectorAll('[placeholder],[title],[aria-label]').forEach((el) => {
       for (const attr of ['placeholder', 'title', 'aria-label']) {
         const value = el.getAttribute(attr);
-        const translated = value && STATIC_EN[value];
+        const translated = value && STATIC_EN[value] && T(value, STATIC_EN[value]);
         if (translated) el.setAttribute(attr, translated);
       }
     });
@@ -1504,7 +1588,7 @@
       btn.type = 'button';
       btn.style.background = color;
       btn.title = color;
-      btn.setAttribute('aria-label', T('使用种子颜色 ' + color, 'Use seed color ' + color));
+      btn.setAttribute('aria-label', T('使用种子颜色 ' + color, 'Use seed color ' + color, 'Використати колір ' + color));
       btn.dataset.seed = color;
       box.appendChild(btn);
     }
@@ -1552,7 +1636,7 @@
       } else {
         status.textContent = T(
           '使用自定义种子颜色 ' + theme.seed + ' 生成调色板。',
-          'Generating the palette from custom seed color ' + theme.seed + '.'
+          'Generating the palette from custom seed color ' + theme.seed + '.', 'Палітру створено з кольору ' + theme.seed + '.'
         );
       }
     }
@@ -1671,11 +1755,11 @@
     const countEl = $(COUNT_IDS[key]);
     if (!countEl) return;
     if (key === 'exclude_packages') {
-      countEl.textContent = T('共 ' + state.excludeSelected.size + ' 项', 'Total: ' + state.excludeSelected.size + ' items');
+      countEl.textContent = T('共 ' + state.excludeSelected.size + ' 项', 'Total: ' + state.excludeSelected.size + ' items', 'Усього: ' + state.excludeSelected.size);
       return;
     }
     const count = uniqueLines($(key).value).length;
-    countEl.textContent = T('共 ' + count + ' 项', 'Total: ' + count + ' items');
+    countEl.textContent = T('共 ' + count + ' 项', 'Total: ' + count + ' items', 'Усього: ' + count);
   }
 
   function updateAllCounts() {
@@ -1997,7 +2081,7 @@
     } catch (err) {
       throw new Error(T(
         'config.json 不是有效的 JSON：' + err.message,
-        'config.json is not valid JSON: ' + err.message
+        'config.json is not valid JSON: ' + err.message, 'config.json не є коректним JSON: ' + err.message
       ));
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
