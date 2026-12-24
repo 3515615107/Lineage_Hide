@@ -189,6 +189,26 @@ int main(int argc, char **argv) {
     CHECK(is_hidden_app("org.lineageos.etar", 1010171));
     CHECK(!is_hidden_app("org.lineageos.etar", 10172));
     CHECK(!is_hidden_app("com.example.app", 10171));
+    file = std::fopen(path.c_str(), "w");
+    CHECK(file);
+    std::fputs("9999\n10171\n10022\n", file);
+    std::fclose(file);
+    CHECK(!is_hidden_uid(10171));
+    load_hidden_app_ids(open(path.c_str(), O_RDONLY));
+    CHECK(is_hidden_uid(10171));
+    CHECK(is_hidden_uid(1010022));
+    CHECK(!is_hidden_uid(10172));
+    CHECK(!is_hidden_uid(9999));
+    CHECK(!is_hidden_uid(-1));
+    file = std::fopen(path.c_str(), "w");
+    CHECK(file);
+    // A certificate is longer than any other line.
+    std::fputs(("3082ff" + std::string(4000, '1') + "\n00\n").c_str(), file);
+    std::fclose(file);
+    load_rom_certificates(open(path.c_str(), O_RDONLY));
+    const auto certificates = rom_certificates();
+    CHECK(certificates.size() == 2 && certificates[0] == std::vector<std::uint8_t>{0x00});
+    CHECK(certificates[1].size() == 2003 && certificates[1][2] == 0xff && certificates[1][2002] == 0x11);
     // Neither does one with the name of a hidden app as its prefix.
     CHECK(hide_package_query("org.lineageos.etar.debug"));
     set_installed_check([](std::string_view name) { return name == "org.lineageos.etar.debug"; });

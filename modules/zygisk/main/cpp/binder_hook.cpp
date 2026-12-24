@@ -1,5 +1,6 @@
 #include "binder_hook.h"
 #include "caller.h"
+#include "cert_scrub.h"
 #include "log.h"
 #include "package_filter.h"
 #include "parcel_codec.h"
@@ -90,6 +91,8 @@ enum class Action {
     kFilterReply,    // the reply enumerates names
     kFilterObjects,  // the reply carries package data, see package_filter.h
     kProviderLookup, // like kScanRequest once access has been denied
+    kUidQuery,         // the request names an app by its UID
+    kCertificateQuery, // the request asks whether a certificate is that of an app
 };
 
 struct Rule {
@@ -106,6 +109,8 @@ struct Rule {
     // For the authority in a content URI, when a request may have one.
     NamePredicate hide_uri = nullptr;
 };
+
+constexpr const char *kHasUidCertificate = "hasUidSigningCertificate";
 
 constexpr Rule object_rule(const char *descriptor, const char *transaction, Reply objects) {
     return {descriptor, transaction, Action::kFilterObjects, nullptr, false, nullptr, 0, objects};
@@ -146,6 +151,15 @@ std::array g_rules = {
          nullptr, 0, Reply::kNone, hide_rom_authority},
     Rule{kIActivityManager, "checkContentUriPermissionFull", Action::kScanRequest, hide_authority,
          false, nullptr, 0, Reply::kNone, hide_authority},
+    // Android itself answers these for an app that the caller cannot see as if there were
+    // none.
+    Rule{kIPackageManager, "checkUidPermission", Action::kUidQuery, nullptr, false, nullptr, 0},
+    Rule{kIPackageManager, "checkUidSignatures", Action::kUidQuery, nullptr, false, nullptr, 0},
+    Rule{kIPackageManager, "getFlagsForUid", Action::kUidQuery, nullptr, false, nullptr, 0},
+    Rule{kIPackageManager, "getPrivateFlagsForUid", Action::kUidQuery, nullptr, false, nullptr, 0},
+    Rule{kIPackageManager, "isUidPrivileged", Action::kUidQuery, nullptr, false, nullptr, 0},
+    Rule{kIPackageManager, kHasUidCertificate, Action::kCertificateQuery, nullptr, false, nullptr, 0},
+    Rule{kIPackageManager, "hasSigningCertificate", Action::kCertificateQuery, nullptr, false, nullptr, 0},
     object_rule(kIPackageManager, "getPackageInfo", Reply::kPackageInfo),
     object_rule(kIPackageManager, "getPackageInfoVersioned", Reply::kPackageInfo),
     object_rule(kIPackageManager, "getApplicationInfo", Reply::kApplicationInfo),
@@ -186,6 +200,7 @@ std::array g_rules = {
     object_rule(kILauncherApps, "getApplicationInfo", Reply::kApplicationInfo),
     object_rule(kILauncherApps, "getShortcutConfigActivities", Reply::kSlice),
     object_rule(kILauncherApps, "getPreInstalledSystemPackages", Reply::kStringList),
+    Rule{kIPermissionManager, "checkUidPermission", Action::kUidQuery, nullptr, false, nullptr, 0},
     object_rule(kIPermissionManager, "queryPermissionsByGroup", Reply::kSlice),
     object_rule(kIAppWidgetService, "getInstalledProvidersForProfile", Reply::kSlice),
     object_rule(kIInputMethodManager, "getInputMethodList", Reply::kInputMethods),
@@ -198,6 +213,8 @@ std::array g_rules = {
     object_rule(kIDeviceIdleController, "getUserPowerWhitelist", Reply::kStringArray),
     object_rule(kIDeviceIdleController, "getRemovedSystemPowerWhitelistApps", Reply::kStringArray),
     object_rule(kIPackageManager, "getChangedPackages", Reply::kChangedPackages),
+    Rule{kIPackageManagerNative, "hasSha256SigningCertificate", Action::kCertificateQuery, nullptr, false,
+         nullptr, 0},
     object_rule(kIPackageManagerNative, "getPackageInfoWithSigningInfo", Reply::kNativePackage),
     object_rule(kIPackageManagerNative, "getPackageInfoWithSigningInfoForUid",
                 Reply::kNativePackages),
@@ -247,6 +264,8 @@ struct ParcelMethods {
     jmethodID write_int = nullptr;
     jmethodID write_long = nullptr;
     jmethodID set_data_size = nullptr;
+    jmethodID read_bytes = nullptr;
+    jmethodID write_bytes = nullptr;
     jmethodID has_binders = nullptr;
     jmethodID has_file_descriptors = nullptr;
 };
@@ -393,6 +412,9 @@ bool init_parcel_methods(JNIEnv *env) {
     methods.write_int = find_method("writeInt", "(I)V");
     methods.write_long = find_method("writeLong", "(J)V");
     methods.set_data_size = find_method("setDataSize", "(I)V");
+    clear_jni_exception(env);
+    methods.read_bytes = find_method("createByteArray", "()[B");
+    methods.write_bytes = find_method("writeByteArray", "([B)V");
     clear_jni_exception(env);
     methods.has_binders = find_method("hasBinders", "(II)Z");
     methods.has_file_descriptors = find_method("hasFileDescriptors", "(II)Z");
@@ -978,6 +1000,90 @@ jobject filtered_package_query(JNIEnv *env, jobject parcel) {
                : nullptr;
 }
 
+// Copies the first bytes of a request, for more to be written behind them.
+jobject copy_request(JNIEnv *env, jobject parcel, jint size) {
+    const ParcelMethods &m = g_parcel_methods;
+    jobject copy = m.obtain && m.append_from && m.recycle ? env->CallStaticObjectMethod(m.cls, m.obtain) : nullptr;
+    if (copy && !env->ExceptionCheck()) env->CallVoidMethod(copy, m.append_from, parcel, 0, size);
+    return copy;
+}
+
+// Returns a request without an error, and recycles any other.
+jobject finished_request(JNIEnv *env, jobject request) {
+    if (!env->ExceptionCheck()) return request;
+    clear_jni_exception(env);
+    if (request) recycle_request(env, request);
+    return nullptr;
+}
+
+// Asks about an ID without a package in place of a hidden app.
+jobject filtered_uid_request(JNIEnv *env, jobject parcel, jint position, jint caller) {
+    constexpr jint kUidsPerUser = 100000;
+    constexpr jint kUnusedAppId = 19999; // the last one that Android would give to an app
+    std::string bytes;
+    if (!g_parcel_methods.write_int || !read_request(env, parcel, bytes)) return nullptr;
+    jobject copy = nullptr;
+    for (std::size_t at = static_cast<std::size_t>(position); at + sizeof(jint) <= bytes.size(); at += sizeof(jint)) {
+        jint uid = 0;
+        std::memcpy(&uid, bytes.data() + at, sizeof(uid));
+        // An app knows about itself, whatever the list says.
+        if (uid == caller || !is_hidden_uid(uid)) continue;
+        if (!copy) copy = copy_request(env, parcel, static_cast<jint>(bytes.size()));
+        if (!copy || env->ExceptionCheck()) break;
+        env->CallVoidMethod(copy, g_parcel_methods.set_data_position, static_cast<jint>(at));
+        env->CallVoidMethod(copy, g_parcel_methods.write_int, uid - uid % kUidsPerUser + kUnusedAppId);
+    }
+    return finished_request(env, copy);
+}
+
+// Android compares with the ROM's own certificates, which this app never sees.
+jobject filtered_certificate_request(JNIEnv *env, jobject parcel, const Rule &rule, jint position) {
+    constexpr jint kRaw = 0, kSha256 = 1; // PackageManager.CERT_INPUT_*
+    const ParcelMethods &m = g_parcel_methods;
+    if (!m.read_bytes || !m.write_bytes || !m.write_int || env->PushLocalFrame(8) < 0) {
+        clear_jni_exception(env);
+        return nullptr;
+    }
+    const bool native = rule.descriptor == kIPackageManagerNative;
+    env->CallVoidMethod(parcel, m.set_data_position, position);
+    if (rule.transaction == kHasUidCertificate) {
+        env->CallIntMethod(parcel, m.read_int);
+    } else {
+        env->CallObjectMethod(parcel, m.read_string);
+    }
+    jobject request = nullptr;
+    if (!env->ExceptionCheck()) {
+        const jint begin = env->CallIntMethod(parcel, m.data_position);
+        auto raw = static_cast<jbyteArray>(env->CallObjectMethod(parcel, m.read_bytes));
+        const jint type = native || env->ExceptionCheck() ? kSha256 : env->CallIntMethod(parcel, m.read_int);
+        if (raw && !env->ExceptionCheck()) {
+            cert_scrub::Bytes bytes(static_cast<std::size_t>(env->GetArrayLength(raw)));
+            env->GetByteArrayRegion(raw, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte *>(bytes.data()));
+            cert_scrub::Digest digest{};
+            if (type == kRaw) {
+                digest = cert_scrub::sha256(bytes);
+            } else if (type == kSha256 && bytes.size() == digest.size()) {
+                std::copy(bytes.begin(), bytes.end(), digest.begin());
+            }
+            const auto exchanged = package_filter::exchange_digest(digest);
+            constexpr auto kSize = static_cast<jsize>(digest.size());
+            jbyteArray replacement = exchanged ? env->NewByteArray(kSize) : nullptr;
+            if (replacement) {
+                env->SetByteArrayRegion(replacement, 0, kSize, reinterpret_cast<const jbyte *>(exchanged->data()));
+                request = copy_request(env, parcel, begin);
+                if (request && !env->ExceptionCheck()) {
+                    env->CallVoidMethod(request, m.write_bytes, replacement);
+                    if (!native) env->CallVoidMethod(request, m.write_int, kSha256);
+                }
+            }
+        }
+    }
+    request = finished_request(env, request);
+    env->CallVoidMethod(parcel, m.set_data_position, 0);
+    clear_jni_exception(env);
+    return env->PopLocalFrame(request);
+}
+
 struct PackageCall {
     jobject target;
     jobject request;
@@ -1081,6 +1187,11 @@ const Rule *find_rule(JNIEnv *env, jint code, jobject data_obj, jint *name_posit
     return nullptr;
 }
 
+bool answers_package_query(const Rule &rule) {
+    return rule.action == Action::kFilterObjects || rule.action == Action::kUidQuery ||
+           rule.action == Action::kCertificateQuery;
+}
+
 // Sends request in place of original, and recycles it.
 jboolean transact_rewritten(JNIEnv *env, jobject target, jint code, jobject original,
                             jobject request, jobject reply, jint flags) {
@@ -1127,10 +1238,20 @@ jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, job
                 recycle_request(env, std::exchange(request, nullptr));
             }
         } else if (package_filter::ready() && g_filter_system_services &&
-                   (rule              ? rule->action == Action::kFilterObjects
+                   (rule              ? answers_package_query(*rule)
                     : package_queries ? *package_queries
                                       : is_package_interface(env, data_obj))) {
             request = filtered_package_query(env, data_obj);
+            if (rule && rule->action != Action::kFilterObjects) {
+                jobject query = request ? request : data_obj;
+                const bool by_uid = rule->action == Action::kUidQuery || rule->transaction == kHasUidCertificate;
+                jobject changed = by_uid ? filtered_uid_request(env, query, name_position, uid) : nullptr;
+                if (!changed && rule->action == Action::kCertificateQuery) {
+                    changed = filtered_certificate_request(env, query, *rule, name_position);
+                }
+                if (changed && request) recycle_request(env, request);
+                if (changed) request = changed;
+            }
         }
     } catch (...) {
         clear_jni_exception(env);

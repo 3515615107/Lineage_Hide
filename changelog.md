@@ -16,6 +16,8 @@
 - `boot-completed.sh` waited forever, with one CPU core busy, on devices without a 32-bit `zygote`, and never hid the library of the module.
 - Any app could find `/data/system/lineage_hide`. The folder is no longer used and gets removed.
 - `/proc/self/environ` and `getenv()` named `org.lineageos.platform.jar`, which every app inherits in `SYSTEMSERVERCLASSPATH`.
+- `hasSigningCertificate()` told every app whether the system has the certificate of a certain ROM.
+- An app that asked by app ID learned the permissions and flags of the ROM's apps.
 - The library could not be loaded on kernels with pages of 16 KiB.
 - An update from 4.0 emptied the lists of properties.
 - New users and work profiles got no default ringtone, because Android itself saw the changed `ro.config.ringtone`, too.

@@ -50,6 +50,8 @@ constexpr const char *kFrameworkNameListName = "framework_names";
 constexpr const char *kHiddenServiceListName = "hidden_services";
 constexpr const char *kHiddenPackageListName = "hidden_packages.txt";
 constexpr const char *kHiddenUidListName = "hidden_uids";
+constexpr const char *kHiddenAppIdListName = "hidden_app_ids";
+constexpr const char *kRomCertificateListName = "rom_certificates";
 constexpr const char *kHiddenPathListName = "hidden_paths.txt";
 constexpr const char *kFdAliasMapName = "fd_aliases";
 constexpr const char *kPropertyListName = "rom_properties";
@@ -167,6 +169,7 @@ void load_rom_lists(ModuleFiles &files) {
     load_hidden_packages(files.open_file(kHiddenPackageListName));
     load_hidden_paths(files.open_file(kHiddenPathListName));
     load_hidden_services(files.open_file(kHiddenServiceListName));
+    load_hidden_app_ids(files.open_file(kHiddenAppIdListName));
 }
 
 bool system_filter_is_active(ModuleFiles &files) {
@@ -262,7 +265,9 @@ public:
         // the native methods are hooked here.  Everything else that touches the
         // framework waits for postAppSpecialize; see prepare_binder_hook().
         try {
-            install_jni_hook(env_, api_, system_filter_is_active(files));
+            const bool system_filter_active = system_filter_is_active(files);
+            if (!system_filter_active) load_rom_certificates(files.open_file(kRomCertificateListName));
+            install_jni_hook(env_, api_, system_filter_active);
         } catch (...) {
             log_error("JNI hook setup failed; Binder filtering is skipped");
         }
@@ -328,6 +333,7 @@ public:
         bool installed = false;
         try {
             load_rom_lists(files);
+            load_rom_certificates(files.open_file(kRomCertificateListName));
             const int framework_names = files.open_file(kFrameworkNameListName);
             load_framework_names(framework_names);
             // After an OTA, nobody knows yet what the new framework needs.

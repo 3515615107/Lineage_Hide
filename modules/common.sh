@@ -755,12 +755,14 @@ find_rom_lists() {
     echo "$PRODUCT" | grep . > "$1/rom_products.new"
     rom_texts "$1/rom_names.new" "$1/rom_words.new" > "$1/rom_texts.new"
     echo "$FACTS" | values signer > "$1/rom_signers.new"
+    echo "$FACTS" | values certificate > "$1/rom_certificates.new"
     (
         ROM_NAME_LIST="$1/rom_names.new" ROM_WORD_LIST="$1/rom_words.new" ROM_PRODUCT_LIST="$1/rom_products.new"
         rom_property_types
     ) > "$1/rom_types.new"
     echo "$FACTS" | values hidden > "$1/hidden_packages.txt.new"
     echo "$FACTS" | values uid > "$1/hidden_uids.new"
+    echo "$FACTS" | values app_id > "$1/hidden_app_ids.new"
     echo "$FACTS" | values path > "$1/hidden_paths.txt.new"
     echo "$FACTS" | values needed > "$1/needed_files.new"
     echo "$FACTS" | values own > "$1/own_files.new"
@@ -787,7 +789,7 @@ find_rom_lists() {
     update_config "$1" --rawfile list "$1/.system_packages" \
         '.system_packages = ($list | split("\n") | map(select(length > 0)))' || return 1
     rm -f "$1/.system_packages"
-    for LIST in rom_names rom_words rom_products rom_texts rom_signers rom_types hidden_packages.txt hidden_uids hidden_paths.txt hidden_services \
+    for LIST in rom_names rom_words rom_products rom_texts rom_signers rom_certificates rom_types hidden_packages.txt hidden_uids hidden_app_ids hidden_paths.txt hidden_services \
         framework_names needed_files own_files property_readers names_used; do
         [ -f "$1/$LIST.new" ] || continue
         chmod 0644 "$1/$LIST.new"
