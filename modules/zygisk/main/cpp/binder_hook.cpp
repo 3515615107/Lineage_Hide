@@ -73,6 +73,7 @@ constexpr const char *kIInputMethodManager = "com.android.internal.view.IInputMe
 constexpr const char *kIAccessibilityManager = "android.view.accessibility.IAccessibilityManager";
 constexpr const char *kIContentService = "android.content.IContentService";
 constexpr const char *kIPermissionController = "android.os.IPermissionController";
+constexpr const char *kIPermissionChecker = "android.permission.IPermissionChecker";
 
 using package_filter::Reply;
 
@@ -107,6 +108,8 @@ struct Rule {
     Reply objects = Reply::kNone;
     // For the authority in a content URI, when a request may have one.
     NamePredicate hide_uri = nullptr;
+    // Bytes of the arguments before the name.
+    jint name_offset = 0;
 };
 
 constexpr const char *kHasUidCertificate = "hasUidSigningCertificate";
@@ -120,6 +123,8 @@ std::array g_rules = {
     Rule{kIServiceManager, "checkService", Action::kRewriteName, hide_service, true, nullptr, 0},
     Rule{kIServiceManager, "getService2", Action::kRewriteName, hide_service, true, nullptr, 0},
     Rule{kIServiceManager, "checkService2", Action::kRewriteName, hide_service, true, nullptr, 0},
+    // An interface that is declared, but out of reach, gives an exception.
+    Rule{kIServiceManager, "getDeclaredInstances", Action::kRewriteName, hide_service, true, nullptr, 0},
     Rule{kIServiceManager, "listServices", Action::kFilterReply, hide_service, false,
          parcel_codec::filter_string_list, 0},
     Rule{kIServiceManager, "getServiceDebugInfo", Action::kFilterReply, hide_service, false,
@@ -136,6 +141,19 @@ std::array g_rules = {
          nullptr, 0},
     Rule{kIPermissionManager, "getPermissionInfo", Action::kRewriteName, hide_rom_permission, false,
          nullptr, 0},
+    // Only the names: an app also asks about the ID of a hidden app that has called it, when
+    // the ROM's backup app opens its provider, for example.
+    Rule{kIActivityManager, "checkPermission", Action::kRewriteName, hide_rom_permission, false, nullptr, 0},
+    Rule{kIActivityManager, "checkPermissionForDevice", Action::kRewriteName, hide_rom_permission, false,
+         nullptr, 0},
+    Rule{kIActivityManager, "checkPermissionWithToken", Action::kRewriteName, hide_rom_permission, false,
+         nullptr, 0},
+    Rule{kIPermissionChecker, "checkPermission", Action::kRewriteName, hide_rom_permission, false, nullptr, 0},
+    // The exception for the package of somebody else contains its UID.
+    Rule{kIActivityManager, "getIntentSender", Action::kRewriteName, hide_package, false, nullptr, 0,
+         Reply::kNone, nullptr, sizeof(jint)},
+    Rule{kIActivityManager, "getIntentSenderWithFeature", Action::kRewriteName, hide_package, false, nullptr, 0,
+         Reply::kNone, nullptr, sizeof(jint)},
     Rule{kIActivityManager, "broadcastIntent", Action::kRewriteIntent, hide_action, false,
          nullptr, 0},
     Rule{kIActivityManager, "broadcastIntentWithFeature", Action::kRewriteIntent,
@@ -1224,7 +1242,7 @@ jboolean transact_filtered(JNIEnv *env, jobject target, jint uid, jint code, job
     try {
         rule = find_rule(env, code, data_obj, &name_position);
         if (rule && rule->action == Action::kRewriteName) {
-            request = filtered_name_request(env, data_obj, name_position, rule->hide,
+            request = filtered_name_request(env, data_obj, name_position + rule->name_offset, rule->hide,
                                             rule->app_caller_only);
         } else if (rule && (rule->action == Action::kScanRequest ||
                             (rule->action == Action::kRewriteIntent && !package_queries))) {

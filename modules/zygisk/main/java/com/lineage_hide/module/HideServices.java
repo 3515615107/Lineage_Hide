@@ -19,8 +19,8 @@ import java.util.Map;
  *
  * <p>The lists consist of the services whose dump priority matches the one that was asked for, so a
  * service registered without any is on none of them. Whoever knows its name still finds it, for
- * example the ROM's own apps; SELinux denies that to others. Only getServiceDebugInfo() ignores the
- * priority.
+ * example the ROM's own apps; SELinux denies that to others, see rom_service_rules in common.sh.
+ * Only getServiceDebugInfo() ignores the priority.
  *
  * <p>FilteredService does the same when system_server registers a service. This is for those of
  * other processes, and for when the filter in system_server is off.

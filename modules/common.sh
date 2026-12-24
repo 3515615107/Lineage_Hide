@@ -799,6 +799,11 @@ find_rom_lists() {
         [ ! -f "$1/$LIST.new" ] || replace_list "$1/$LIST"
     done
     write_visible_packages "$1"
+    # The root manager loads these rules at the next start.
+    {
+        grep -v '^deny untrusted_app_all ' "$1/sepolicy.rule" 2>/dev/null
+        rom_service_rules "$1/hidden_services"
+    } > "$1/sepolicy.rule.new" && replace_list "$1/sepolicy.rule"
 }
 
 # replace_list FILE: puts FILE.new in the place of FILE if it is different.
@@ -811,6 +816,19 @@ replace_list() {
     # Otherwise the file can be empty after a loss of power.
     sync "$1.new"
     mv -f "$1.new" "$1"
+}
+
+# rom_service_rules LIST: a ROM can let all apps find one of its services, as LineageOS does
+# with its profiles, and native code then gets it without passing any filter.  Covers the
+# SELinux types that only services in LIST have.
+rom_service_rules() {
+    cat "$TEST_ROOT"/system/etc/selinux/*service_contexts "$TEST_ROOT"/system_ext/etc/selinux/*service_contexts \
+        "$TEST_ROOT"/product/etc/selinux/*service_contexts "$TEST_ROOT"/vendor/etc/selinux/*service_contexts \
+        "$TEST_ROOT"/odm/etc/selinux/*service_contexts 2>/dev/null | awk '
+        FILENAME != "-" { hidden[$1] = 1; next }
+        /^[^#]/ && split($2, label, ":") >= 4 { if ($1 in hidden) own[label[3]] = 1; else other[label[3]] = 1 }
+        END { for (type in own) if (!(type in other)) print "deny untrusted_app_all " type " service_manager find" }
+    ' "$1" - | sort
 }
 
 # write_visible_packages DIR: the packages that get unfiltered answers.
