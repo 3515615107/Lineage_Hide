@@ -126,6 +126,10 @@ expect "an unchanged list is not written" "$BEFORE" "$(ls -i "$SEES_ALL/list")"
 echo two > "$SEES_ALL/list.new"
 replace_list "$SEES_ALL/list"
 expect "a changed one is" "two list" "$(cat "$SEES_ALL/list") $(cd "$SEES_ALL" && ls list*)"
+# com.z shares its ID with a package that is not hidden; the overlay is not in packages.list.
+printf 'com.b\ncom.z\norg.overlay\n' > "$SEES_ALL/hidden_packages.txt"
+printf '10005\n10022\n' > "$SEES_ALL/hidden_app_ids"
+expect "hidden packages with an ID of their own" com.b "$(hidden_app_names "$SEES_ALL")"
 expect "nobody without a configuration" "" "$(visible_app_ids "$WORK_DIR/missing" 2>/dev/null)"
 update_config "$CONFIG_DIR" --arg name com.d '.rom_names = [$name]'
 expect "one list changes" "com.d com.b com.c" "$(config_list "$CONFIG_DIR" rom_names exclude_packages | tr '\n' ' ' | sed 's/ $//')"

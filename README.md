@@ -83,7 +83,12 @@ If an app does not start, exclude it in the WebUI, reboot, and open an issue wit
 - An app that starts `app_process` itself, as Termux does for some of its tools, cannot load Android's resources there ("Failed to create system AssetManager"): LineageOS opens a file by its name that is hidden from the app. Add such an app to `susfs_visible_packages`.
 - Some of the ROM's overlays stay visible as files before Android 15, and with a Zygisk that does not run modules in `webview_zygote`, until an app with an App Zygote has run, such as Chrome. Pages of a browser would crash otherwise.
 - Since Android 17, apps can have native services, which start without Zygisk. The environment of these processes still names the ROM.
-- An app can find out which app IDs have a running process (`getpriority()`) or a certain permission. If the ROM's apps have such an ID, no package belongs to it, which on stock builds is only the case for instant apps. This does not tell which ROM it is.
+- An app can find out which app IDs have a certain permission, and which have a running process (`getpriority()`), unless SUSFS has `set_priority_uid_filter`. If the ROM's apps have such an ID, no package belongs to it, which on stock builds is only the case for instant apps. This does not tell which ROM it is.
+- Since Android 12, native code can ask `servicemanager` for the names of all services with `getServiceDebugInfo()`, and whether an interface of the ROM's vendor services is declared. Java code gets a filtered answer.
+- The system's own APKs and libraries still contain the ROM's certificate and some of its texts, for example `framework-res.apk` and `Settings.apk`. An app that opens these files itself can find them. Changed copies would no longer match their signatures.
+- LineageOS translates Android into a few languages that Google does not, such as Asturian, and adds files with ordinary names, such as `/system_ext/bin/htop`. Nothing on the device tells that they come from the ROM. Add such files to `susfs_hide_paths` if a detector looks for them.
+- The directories of the ROM's apps for a new user or work profile are visible to a few old apps until the next reboot.
+- On Android 10 to 12, the texts of some errors of the notification service tell whether a package exists.
 - An app that searches its whole memory can find names of the ROM, for example in what system libraries have copied before the app was started.
 - Without a UID filter in SUSFS, the files of the ROM's apps stay visible, because these apps could not start otherwise.
 - `/system/etc/security/otacerts.zip` still holds the key of the ROM, although without its name: the ROM's updater checks its updates with it.

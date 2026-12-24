@@ -52,6 +52,7 @@ planned= # for the modes that hide what the last search has found
 case "$mode" in --saved | --held) planned=1 ;; esac
 [ -z "$planned" ] || [ -s "$PLAN" ] || exit 0
 
+covered=$(foreign_mounts < /proc/self/mountinfo | tr '\n' ' ')
 uncover_rom_files || log "files that other modules have replaced may still mention the ROM"
 build=$(build_id)
 
@@ -149,7 +150,27 @@ else
     log "SUSFS has no UID filter; the ROM's packages stay visible as files"
 fi
 
+# getpriority() tells an app which IDs have a running process.  There is one list for all
+# modules, too, and those of the user are set later, in boot-completed.sh.
+[ "$mode" != --saved ] || ! susfs_knows set_priority_uid_filter ||
+    ksu_susfs set_priority_uid_filter "$(hidden_app_names "$MODDIR" | tr '\n' ',' | sed 's/,$//')" >/dev/null 2>&1
+
 # --- Search ----------------------------------------------------------------
+
+# existing < patterns of paths
+existing() {
+    local LINE FILE
+    while IFS= read -r LINE; do
+        for FILE in $LINE; do [ ! -e "$FILE" ] || echo "$FILE"; done
+    done
+}
+
+# The directories that Android keeps for the ROM's packages.
+package_data() {
+    # Android 10, and later versions for apps made for it, let everybody ask for these.
+    sed 's#.*#/data/user/*/&\n/data/user_de/*/&\n/data/misc/profiles/cur/*/&\n/data/misc/profiles/ref/&#' \
+        "$MODDIR/hidden_packages.txt"
+}
 
 # Files and directories that match the patterns in config.json.
 config_paths() {
@@ -169,10 +190,10 @@ EOF
 search() {
     local LINE APK
     if [ -n "$filter" ]; then
-        # With the idmap of each overlay.
-        sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap#' "$MODDIR/hidden_paths.txt"
-    fi | while IFS= read -r LINE; do [ ! -e "$LINE" ] || echo "$LINE"; done |
-        without_needed "$MODDIR/needed_files" > "$MODDIR/.packages"
+        # With the idmap of each overlay, and the compiled code of each app.
+        sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap\n/data/dalvik-cache/*/&@*classes.dex\n/data/dalvik-cache/*/&@*classes.vdex\n/data/dalvik-cache/*/&@*classes.art#' \
+            "$MODDIR/hidden_paths.txt"
+    fi | existing | without_needed "$MODDIR/needed_files" > "$MODDIR/.packages"
     {
         {
             config_paths
@@ -211,7 +232,8 @@ search() {
     # mount_libraries.
     media_libraries >> "$MODDIR/.shared"
 
-    sort -u "$MODDIR/.named" "$MODDIR/.packages" | while IFS= read -r LINE; do
+    # What lies in /data comes last.
+    sort -ru "$MODDIR/.named" "$MODDIR/.packages" | while IFS= read -r LINE; do
         APK="$LINE/${LINE##*/}.apk"
         if [ -f "$APK" ] && has_isolated_service "$APK"; then
             printf 'package\t%s\n' "$LINE"
@@ -237,6 +259,7 @@ search() {
         ' "$MODDIR/.named" "$MODDIR/.packages" -
         cat "$MODDIR/.rom_held"
     } | sort -u | sed "s/^/map$TAB/"
+    [ -z "$filter" ] || package_data | existing | sort -u | sed "s/^/data$TAB/"
     rm -f "$MODDIR/.named" "$MODDIR/.packages" "$MODDIR/.config" "$MODDIR/.shared" "$MODDIR/.in_use"
 }
 
@@ -317,17 +340,41 @@ redirect_file() {
 # kernel drops the file from its cache.  It keeps files that somebody watches;
 # this process sleeps until one of them is deleted.
 keep_in_memory() {
-    local TYPE FILE COPY ITEM
+    cat > "$MODDIR/.keep"
+    # It ends at once if one of them is missing, and these can go at any time.
+    watch_files data < "$MODDIR/.keep"
+    watch_files path map copy redirect < "$MODDIR/.keep"
+    rm -f "$MODDIR/.keep"
+}
+
+# watch_files TYPES < lines of a plan
+watch_files() {
+    local TYPE FILE COPY ITEM TYPES=" $* "
     set --
     while IFS="$TAB" read -r TYPE FILE COPY; do
-        case "$TYPE" in path | map | copy | redirect) ;; *) continue ;; esac
+        case "$TYPES" in *" $TYPE "*) ;; *) continue ;; esac
         for ITEM in "$FILE" "$COPY"; do
-            case "$ITEM" in *:*) continue ;; esac # precedes the event
+            case "$ITEM" in
+                *:*) continue ;; # precedes the event
+                # Android replaces the compiled code, and SUSFS looks it up again.
+                /data/dalvik-cache/*) continue ;;
+                # Android could not lock the storage of another user while a file is in use.
+                /data/user/[1-9]*) continue ;;
+            esac
             [ ! -e "$ITEM" ] || set -- "$@" "$ITEM:D"
         done
     done
     # The lock must not stay open.
     [ $# = 0 ] || setsid inotifyd /system/bin/true "$@" </dev/null >/dev/null 2>&1 9>&- &
+}
+
+# True if another module has mounted something over the file.
+is_covered() {
+    local MOUNT
+    for MOUNT in $covered; do
+        case "$1/" in "$MOUNT/"*) return 0 ;; esac
+    done
+    return 1
 }
 
 # hide < lines of a plan: notes in DONE what has worked.
@@ -340,7 +387,12 @@ hide() {
                 add_path "$FILE" || {
                     REFUSED=$((REFUSED + 1))
                     continue
-                } ;;
+                }
+                # SUSFS looks it up in the kernel's own view, where it is that of the other
+                # module, which apps do not see.
+                ! is_covered "$FILE" || [ -L "$FILE" ] || add_path "$FILE" add_sus_path ;;
+            # These are many, and SUSFS would look up each path at the start of every app.
+            data) add_path "$FILE" add_sus_path || continue ;;
             map) add_map "$FILE" || continue ;;
             package)
                 # Its isolated processes open the APK; SUSFS would hide it from them.

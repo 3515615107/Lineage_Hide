@@ -17,7 +17,11 @@
 - Any app could find `/data/system/lineage_hide`. The folder is no longer used and gets removed.
 - `/proc/self/environ` and `getenv()` named `org.lineageos.platform.jar`, which every app inherits in `SYSTEMSERVERCLASSPATH`.
 - `hasSigningCertificate()` told every app whether the system has the certificate of a certain ROM.
-- An app that asked by app ID learned the permissions and flags of the ROM's apps.
+- An app that asked by app ID learned the permissions and flags of the ROM's apps. `Context.checkPermission()` and `PermissionManager.checkPermissionForPreflight()` told whether a permission of the ROM exists.
+- LineageOS lets every app find its service `profile`, and native code got it. A generated rule for SELinux takes that right back.
+- The compiled code and, before Android 11 or for apps made for it, the data directories of the ROM's apps were visible as files.
+- With SUSFS 2.4, `getpriority()` no longer tells that the ROM's apps are running.
+- With official KernelSU and an overlay of another module, files below that overlay could stay visible.
 - The deleted properties of the ROM's services, such as `init.svc.adb_root`, left a gap in the memory of the properties, which apps can read.
 - On Android 17, the native services of all apps crashed on ROMs with an entry of their own in `seapp_contexts`. Files that ordinary apps cannot open are left alone now.
 - Before Android 15, App Zygotes are not allowed to open the copies of the ROM's overlays, so isolated services such as the pages of Chrome could not start.
