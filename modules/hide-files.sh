@@ -243,7 +243,7 @@ search() {
 # copies < files: brings the copies up to date.
 copies() {
     local FILES LINE COPY
-    FILES=$(cat)
+    FILES=$(readable_by_apps)
     echo "$FILES" | refresh_copies "$CLEAN_COPIES"
     echo "$FILES" | while IFS= read -r LINE; do
         COPY=$(awk -F '\t' -v file="$LINE" '$1 == file { print $2 }' "$CLEAN_COPIES")

@@ -1050,6 +1050,51 @@ label_of() {
     /system/bin/stat -c %C "$1"
 }
 
+SELINUX=/sys/fs/selinux
+
+# policy_allows DOMAIN TYPE CLASS PERMISSION...: asks the kernel.  Returns 1 if the SELinux
+# policy forbids it, and 2 if there is no such domain or type.
+policy_allows() {
+    local QUERY="u:r:$1:s0 u:object_r:$2:s0" CLASS="$SELINUX/class/$3" BITS=0 ANSWER
+    [ -e "$SELINUX/enforce" ] || return 0
+    shift 3
+    while [ $# -gt 0 ]; do
+        BITS=$((BITS | 1 << ($(cat "$CLASS/perms/$1") - 1)))
+        shift
+    done
+    # The answer is in the file that the question was written to, as long as it is open.
+    ANSWER=$({ echo "$QUERY $(cat "$CLASS/index") ffffffff" >&3 && cat <&3; } 3<> "$SELINUX/access" 2>/dev/null)
+    ANSWER=${ANSWER%% *}
+    case "$ANSWER" in ''|*[!0-9a-f]*) return 2 ;; esac
+    [ $((0x$ANSWER & BITS)) = "$BITS" ]
+}
+
+# readable_by_apps < files: those that ordinary apps may open.  The others need no copy, and
+# it could do harm: a process that has the UID of an app already, but not its domain yet,
+# may read the file, but not what is in RESOURCE_CACHE.
+readable_by_apps() {
+    local FILE TYPE YES=' ' NO=' '
+    while IFS= read -r FILE; do
+        TYPE=$(label_of "$FILE" 2>/dev/null | cut -d: -f3)
+        case "$YES$NO" in
+            *" $TYPE "*) ;;
+            *) if policy_allows untrusted_app "$TYPE" file open read; then YES="$YES$TYPE "; else NO="$NO$TYPE "; fi ;;
+        esac
+        case "$YES" in *" $TYPE "*) echo "$FILE" ;; esac
+    done
+}
+
+# True if a file can have a copy.  Since Android 17, native services of apps start in
+# zygote_next, which reads the seapp_contexts with the UID of the app to find its domain.
+# It crashes if one of these files is there but cannot be opened.
+can_have_copy() {
+    case "$1" in
+        *seapp_contexts)
+            policy_allows zygote_next resourcecache_data_file file open read
+            [ $? != 1 ] ;;
+    esac
+}
+
 # The copies must not fill up the storage.
 has_space_for() {
     local FREE
@@ -1073,7 +1118,8 @@ refresh_copies() {
     local MAP="$1" ORIGINAL COPY
     : > "$MAP.new"
     while IFS= read -r ORIGINAL; do
-        [ -f "$ORIGINAL" ] && ! names_rom_library "$ORIGINAL" && has_space_for "$ORIGINAL" || continue
+        [ -f "$ORIGINAL" ] && ! names_rom_library "$ORIGINAL" && can_have_copy "$ORIGINAL" &&
+            has_space_for "$ORIGINAL" || continue
         COPY=$(copy_path "$MAP" "$ORIGINAL")
         case "$ORIGINAL" in
             */libstagefright.so)
