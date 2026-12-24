@@ -11,6 +11,7 @@ add_library(lineage_hide SHARED
     reflection_filter.cpp
     feature_filter.cpp
     broadcast_filter.cpp
+    environment.cpp
     log.cpp
 )
 

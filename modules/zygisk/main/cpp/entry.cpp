@@ -1,5 +1,6 @@
 #include "binder_hook.h"
 #include "config.h"
+#include "environment.h"
 #include "log.h"
 #include "reflection_filter.h"
 #include "resource_hook.h"
@@ -176,6 +177,11 @@ public:
             install_field_hooks(env_, api_);
         } catch (...) {
             log_error("field hook setup failed; LINEAGE_APK_PATH stays visible");
+        }
+        try {
+            scrub_environment();
+        } catch (...) {
+            log_error("environment cleanup failed; SYSTEMSERVERCLASSPATH names the ROM");
         }
         log_info("enabled uid=%d process=%s", args->uid, g_process_name.data());
         // Close the companion socket before returning from preAppSpecialize;

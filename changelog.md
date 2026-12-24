@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removed `org.lineageos.platform.jar` from `SYSTEMSERVERCLASSPATH` in the environment of apps. `/proc/self/environ`, `getenv()` and child processes agree.
+
 ## 1.0
 
 Initial public release of Lineage Hide.
