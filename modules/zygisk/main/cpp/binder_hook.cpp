@@ -5,7 +5,6 @@
 #include "package_filter.h"
 #include "parcel_codec.h"
 #include "rom_packages.h"
-#include "service_cache.h"
 
 #include <algorithm>
 #include <array>

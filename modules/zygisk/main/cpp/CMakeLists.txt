@@ -7,8 +7,6 @@ add_link_options("-Wl,-z,max-page-size=16384")
 
 add_library(lineage_hide SHARED
     entry.cpp
-    config.cpp
-    service_cache.cpp
     binder_hook.cpp
     resource_hook.cpp
     reflection_filter.cpp

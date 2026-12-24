@@ -92,19 +92,48 @@ rm -f "$ROM_WORD_LIST" "$ROM_PRODUCT_LIST"
 JQ=${JQ:-jq}
 CONFIG_DIR="$WORK_DIR/config"
 mkdir "$CONFIG_DIR"
-echo '{"system_packages": ["com.a"], "exclude_packages": ["com.b", "com.c"], "build_hardware": "x"}' > "$CONFIG_DIR/config.json"
-expect "entries of several lists" "com.a com.b com.c" "$(config_list "$CONFIG_DIR" system_packages exclude_packages no_such_key | tr '\n' ' ' | sed 's/ $//')"
+echo '{"rom_names": ["com.a"], "exclude_packages": ["com.b", "com.c"], "build_hardware": "x"}' > "$CONFIG_DIR/config.json"
+expect "entries of several lists" "com.a com.b com.c" "$(config_list "$CONFIG_DIR" rom_names exclude_packages no_such_key | tr '\n' ' ' | sed 's/ $//')"
 PACKAGES_LIST="$WORK_DIR/packages.list"
 printf 'com.a 10007 0 /x\ncom.b 10005 0 /x\ncom.c 1000 0 /x\ncom.z 10009 0 /x\n' > "$PACKAGES_LIST"
-expect "apps that see everything" "10005 10007" "$(visible_app_ids "$CONFIG_DIR" | tr '\n' ' ' | sed 's/ $//')"
+SEES_ALL="$WORK_DIR/sees_all"
+mkdir "$SEES_ALL"
+cp "$CONFIG_DIR/config.json" "$SEES_ALL"
+printf 'android\ncom.a\ncom.b\n' > "$SEES_ALL/system_packages"
+write_visible_packages "$SEES_ALL"
+expect "packages that see everything" "android com.a com.b com.c" "$(tr '\n' ' ' < "$SEES_ALL/visible_packages" | sed 's/ $//')"
+expect "their app IDs" "10005 10007" "$(visible_app_ids "$SEES_ALL" | tr '\n' ' ' | sed 's/ $//')"
+echo damaged > "$SEES_ALL/config.json"
+write_visible_packages "$SEES_ALL"
+expect "with a damaged configuration" "android com.a com.b" "$(tr '\n' ' ' < "$SEES_ALL/visible_packages" | sed 's/ $//')"
+# After a loss of power the list can be empty, cut off or full of zeros.  An excluded app must
+# not become the only one that sees everything then.
+cp "$CONFIG_DIR/config.json" "$SEES_ALL"
+for DAMAGED in '' 'com.a' '\000\000\000\000'; do
+    # shellcheck disable=SC2059 # octal escapes
+    printf "$DAMAGED" > "$SEES_ALL/system_packages"
+    write_visible_packages "$SEES_ALL"
+    expect "with a damaged list ($DAMAGED)" "0 0" "$(wc -c < "$SEES_ALL/visible_packages" | tr -d ' ') $(visible_app_ids "$SEES_ALL" | wc -l | tr -d ' ')"
+done
+rm "$SEES_ALL/system_packages"
+write_visible_packages "$SEES_ALL"
+expect "without the list" "0" "$(wc -c < "$SEES_ALL/visible_packages" | tr -d ' ')"
+echo one > "$SEES_ALL/list"
+echo one > "$SEES_ALL/list.new"
+BEFORE=$(ls -i "$SEES_ALL/list")
+replace_list "$SEES_ALL/list"
+expect "an unchanged list is not written" "$BEFORE" "$(ls -i "$SEES_ALL/list")"
+echo two > "$SEES_ALL/list.new"
+replace_list "$SEES_ALL/list"
+expect "a changed one is" "two list" "$(cat "$SEES_ALL/list") $(cd "$SEES_ALL" && ls list*)"
 expect "nobody without a configuration" "" "$(visible_app_ids "$WORK_DIR/missing" 2>/dev/null)"
-update_config "$CONFIG_DIR" --arg name com.d '.system_packages = [$name]'
-expect "one list changes" "com.d com.b com.c" "$(config_list "$CONFIG_DIR" system_packages exclude_packages | tr '\n' ' ' | sed 's/ $//')"
+update_config "$CONFIG_DIR" --arg name com.d '.rom_names = [$name]'
+expect "one list changes" "com.d com.b com.c" "$(config_list "$CONFIG_DIR" rom_names exclude_packages | tr '\n' ' ' | sed 's/ $//')"
 update_config "$CONFIG_DIR" 'error("x")' 2>/dev/null
 expect "a failure is reported" 1 $?
-expect "a failure changes nothing" "com.d config.json" "$(config_list "$CONFIG_DIR" system_packages) $(ls "$CONFIG_DIR")"
+expect "a failure changes nothing" "com.d config.json" "$(config_list "$CONFIG_DIR" rom_names) $(ls "$CONFIG_DIR")"
 
-# merged OLD DEFAULTS NEW: the configuration after an update, without system_packages.
+# merged OLD DEFAULTS NEW: the configuration after an update.
 merged() {
     rm -rf "$WORK_DIR/new_config"
     mkdir "$WORK_DIR/new_config"
@@ -112,7 +141,7 @@ merged() {
     echo "$2" > "$WORK_DIR/defaults.json"
     echo "$3" > "$WORK_DIR/new_config/config.json"
     merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$WORK_DIR/defaults.json" || expect "merge" 0 1
-    "$JQ" -cS 'del(.system_packages)' "$WORK_DIR/new_config/config.json"
+    "$JQ" -cS . "$WORK_DIR/new_config/config.json"
 }
 # The user has added "mine" and removed "b"; "gone" is no default any more, and "new" is.
 expect "lists after an update" \
@@ -121,8 +150,7 @@ expect "lists after an update" \
         "susfs_hide_paths": ["/data/storage_area", "/x/libstagefright.so", "/y"],
         "susfs_redir_paths": [["/a", "/b"], [null, 1], "x", ["/system/bin/cmd", "/data/system/lineage_hide/system/bin/cmd.hijack"]]}' \
         '{"rom_names": ["a", "b", "gone"], "susfs_hide_paths": ["/data/storage_area", "/y"]}' \
-        '{"system_packages": [], "exclude_packages": [], "rom_names": ["a", "b", "new"], "susfs_hide_paths": ["/y", "/z"], "susfs_redir_paths": [], "susfs_visible_packages": []}')"
-expect "nothing of the old list of system packages" "" "$(config_list "$WORK_DIR/new_config" system_packages)"
+        '{"exclude_packages": [], "rom_names": ["a", "b", "new"], "susfs_hide_paths": ["/y", "/z"], "susfs_redir_paths": [], "susfs_visible_packages": []}')"
 # The same for tables: "a" has another value, "b" is gone, "own" is new.
 DEFAULT_TABLE='{"prop_fix_switch": false, "sync_props": {"a": "1", "b": "1", "old": "1"}, "susfs_hide_paths": [], "susfs_redir_paths": [], "susfs_visible_packages": []}'
 NEW_TABLE='{"prop_fix_switch": true, "sync_props": {"a": "1", "b": "1", "new": "1"}, "susfs_hide_paths": [], "susfs_redir_paths": [], "susfs_visible_packages": []}'
@@ -550,15 +578,16 @@ No activity found
 EOF
 )"
 home_apps() { echo com.launcher; }
-ANSWER="system	com.android.settings
+ANSWER="system	android
+system	com.android.settings
 name	lineage
 framework	lineagesettings"
 rom_facts() { echo "$ANSWER"; }
 framework() { sed 1d "$LISTS/framework_names" 2>/dev/null; }
 write_rom_lists "$LISTS" || expect "the search was cut off" 0 1
 expect "an incomplete list is not used" "" "$(framework)"
-expect "the others are" "com.android.settings com.launcher" \
-    "$("$JQ" -r '.system_packages | join(" ")' "$LISTS/config.json")"
+expect "the others are" "android com.android.settings com.launcher" \
+    "$(tr '\n' ' ' < "$LISTS/visible_packages" | sed 's/ $//')"
 expect "nor one of apps" "" "$(cat "$LISTS/property_readers" 2>/dev/null)"
 ANSWER="$ANSWER
 done	framework
@@ -567,7 +596,8 @@ done	readers"
 write_rom_lists "$LISTS" || expect "complete lists" 0 1
 expect "what the framework needs" lineagesettings "$(framework)"
 expect "who shows the properties" com.android.settings "$(cat "$LISTS/property_readers")"
-ANSWER="system	com.android.settings"
+ANSWER="system	android
+system	com.android.settings"
 write_rom_lists "$LISTS" || expect "cut off later" 0 1
 expect "the last complete list stays" lineagesettings "$(framework)"
 expect "that of the apps, too" com.android.settings "$(cat "$LISTS/property_readers")"

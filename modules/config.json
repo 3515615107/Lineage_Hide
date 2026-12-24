@@ -1,5 +1,4 @@
 {
-  "system_packages": [],
   "exclude_packages": [],
   "rom_names": [
     "adb_root",
