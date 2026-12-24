@@ -55,7 +55,8 @@ constexpr const char *kVisibleUidListName = "visible_uids";
 constexpr const char *kDexName = "classes.dex";
 // Of the running system, written by post-fs-data.sh.
 constexpr const char *kBootIdName = "boot_id";
-// Holds the ID of a boot in which an ordinary app got filtered answers.
+// Holds the ID of a boot in which an ordinary app got filtered answers, or "no" if its answers
+// were not filtered.
 constexpr const char *kFilterCheckedName = "system_filter_checked";
 // Holds the ID of a boot in which the kernel hides these files from maps.
 constexpr const char *kHiddenLibraryName = "hidden_library";
@@ -146,11 +147,20 @@ void load_rom_lists(ModuleFiles &files) {
     load_hidden_app_ids(files.open_file(kHiddenAppIdListName));
 }
 
-bool system_filter_is_active(ModuleFiles &files) {
+struct SystemFilter {
+    bool runs = false;    // Answers may be filtered.
+    bool checked = false; // An ordinary app has got filtered answers in this boot.
+};
+
+SystemFilter system_filter(ModuleFiles &files) {
     const std::vector<std::string> state = read_list(files.open_file(start_guard::kStateName));
     const std::vector<std::string> boot = read_list(files.open_file(kBootIdName));
-    return !state.empty() && !boot.empty() && boot == read_list(files.open_file(kFilterCheckedName)) &&
-           start_guard::is_active(start_guard::parse(state.front()), boot.front());
+    if (state.empty() || boot.empty() || !start_guard::is_active(start_guard::parse(state.front()), boot.front())) {
+        return {};
+    }
+    const std::vector<std::string> checked = read_list(files.open_file(kFilterCheckedName));
+    if (!checked.empty() && checked.front() == "no") return {};
+    return {true, boot == checked};
 }
 
 bool library_is_hidden(ModuleFiles &files) {
@@ -248,9 +258,10 @@ public:
         // the native methods are hooked here.  Everything else that touches the
         // framework waits for postAppSpecialize; see prepare_binder_hook().
         try {
-            const bool system_filter_active = system_filter_is_active(files);
-            if (!system_filter_active) load_rom_certificates(files.open_file(kRomCertificateListName));
-            install_jni_hook(env_, api_, system_filter_active);
+            const SystemFilter filter = system_filter(files);
+            // Two filters would exchange the certificates twice.
+            if (!filter.runs) load_rom_certificates(files.open_file(kRomCertificateListName));
+            install_jni_hook(env_, api_, filter.checked);
         } catch (...) {
             log_error("JNI hook setup failed; Binder filtering is skipped");
         }
