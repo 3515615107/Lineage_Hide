@@ -1,16 +1,16 @@
 #include "environment.h"
 
+#include "rom_packages.h"
+
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <string>
+#include <string_view>
 
 extern "C" char **environ;
 
 namespace {
-bool names_lineage(const char *text) { return strcasestr(text, "lineage") != nullptr; }
-
 // The strings that the kernel has put on the stack and shows as /proc/self/environ.
 bool find_initial_environment(char *&begin, char *&end) {
     std::FILE *file = std::fopen("/proc/self/stat", "re");
@@ -32,7 +32,7 @@ bool find_initial_environment(char *&begin, char *&end) {
 
 void scrub_value(char *string) {
     char *value = std::strchr(string, '=');
-    if (value && names_lineage(value)) scrub_path_list(value + 1);
+    if (value && contains_rom_name(value)) scrub_path_list(value + 1);
 }
 } // namespace
 
@@ -43,7 +43,7 @@ void scrub_path_list(char *list) {
         char *end = std::strchr(item, ':');
         if (!end) end = list + length;
         const auto size = static_cast<std::size_t>(end - item);
-        if (!names_lineage(std::string(item, size).c_str())) {
+        if (!contains_rom_name({item, size})) {
             if (out != list) *out++ = ':';
             std::memmove(out, item, size);
             out += size;
