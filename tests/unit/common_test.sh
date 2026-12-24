@@ -609,6 +609,101 @@ rename_label "$WORK_DIR/index" ab && expect "no name fits" 1 0
 printf 'adb\000adb_rooz\000adb_root\000init.svc.adb_root\000ada\n\000' > "$WORK_DIR/index"
 rename_label "$WORK_DIR/index" adb_root area || expect "rename in an area" 0 1
 expect "area" "adb adb_rooz ada_root init.svc.ada_root ada+" "$(index)"
+# --- one entry in place of another
+# An area as bionic writes it: each entry of the tree and each property gets its place at the end.
+# area_with PROPERTY... > FILE
+area_with() {
+    # shellcheck disable=SC2059 # octal escapes
+    printf "$(printf '%s\n' "$@" | LC_ALL=C awk '
+        function put(at, value,    i) { for (i = 0; i < 4; i++) { byte[at + i] = value % 256; value = int(value / 256) } }
+        function get(at) { return byte[at] + 256 * byte[at + 1] + 65536 * byte[at + 2] }
+        function add(header, name,    at, i) {
+            at = end
+            for (i = 1; i <= length(name); i++) byte[at + header + i - 1] = code[substr(name, i, 1)]
+            end += int((header + length(name) + 4) / 4) * 4
+            return at
+        }
+        BEGIN { for (i = 1; i < 128; i++) code[sprintf("%c", i)] = i; end = 116 }
+        {
+            count = split($0, part, ".")
+            parent = 0
+            for (i = 1; i <= count; i++) {
+                for (at = parent + 16; get(at); at = node + (length(part[i]) < length(name[node]) ||
+                    (length(part[i]) == length(name[node]) && part[i] "" < name[node] "") ? 8 : 12)) {
+                    node = get(at)
+                    if (name[node] == part[i]) break
+                }
+                if (!get(at)) {
+                    node = add(20, part[i])
+                    name[node] = part[i]
+                    put(node, length(part[i]))
+                    put(at, node)
+                }
+                parent = node
+            }
+            property = add(96, $0)
+            byte[property + 4] = code["1"]
+            put(node + 4, property)
+        }
+        END {
+            for (i = 0; i < 128; i++) printf "\\%03o", i < 4 ? int(end / 256 ^ i) % 256 : 0
+            for (i = 0; i < end + 8; i++) printf "\\%03o", byte[i]
+        }')"
+}
+# in_area FILE: the properties in the order of the tree, and how many bytes belong to nothing.
+in_area() {
+    od -An -v -tu1 "$1" | tr -s ' ' '\n' | LC_ALL=C awk '
+        /./ { byte[count++ - 128] = $1 }
+        function get(at) { return byte[at] + 256 * byte[at + 1] + 65536 * byte[at + 2] }
+        function text(at,    out) { for (; byte[at]; at++) out = out sprintf("%c", byte[at]); return out }
+        function visit(node,    name, property) {
+            if (get(node + 8)) visit(get(node + 8))
+            name = text(node + 20)
+            used += int((20 + length(name) + 4) / 4) * 4
+            if (get(node) != length(name)) print "length of " name
+            property = get(node + 4)
+            if (property) {
+                print text(property + 96)
+                used += int((96 + length(text(property + 96)) + 4) / 4) * 4
+            }
+            if (get(node + 16)) visit(get(node + 16))
+            if (get(node + 12)) visit(get(node + 12))
+        }
+        END { visit(0); print "gaps:", get(-128) - used - 92 }' | tr '\n' ' ' | sed 's/ $//'
+}
+AREA="$WORK_DIR/area"
+area_with init.svc.mmmmmmmm init.svc.adb_root init.svc.adbd init.svc.aaaaaaaa init.svc.bbbbbbbb init.svc.zygote \
+    init.svc.bbbbbbba init.svc.cc.x > "$AREA"
+expect "area" "init.svc.adbd init.svc.zygote init.svc.aaaaaaaa init.svc.adb_root init.svc.bbbbbbba init.svc.bbbbbbbb \
+init.svc.mmmmmmmm init.svc.cc.x gaps: 0" "$(in_area "$AREA" | sed 's/init.svc.cc.x \(.*\) gaps/\1 init.svc.cc.x gaps/')"
+cp "$AREA" "$AREA.old"
+for NEW in init.svc.bbbbbbbb init.svc.adb init.svc.cc.adb_root init.xvc.adb_boot; do
+    ! rename_property "$AREA" init.svc.adb_root "$NEW" || expect "$NEW does not fit" 1 0
+done
+! rename_property "$AREA" init.svc.cc init.svc.dd || expect "an entry without a property" 1 0
+! rename_property "$AREA" init.svc.none init.svc.some || expect "an unknown property" 1 0
+cmp "$AREA" "$AREA.old" || expect "nothing changes after a failure" 0 1
+rename_property "$AREA" init.svc.adb_root init.svc.dumpstate || expect "longer, with neighbours on both sides" 0 1
+expect "an entry moves" "$(in_area "$AREA.old" | sed 's/init.svc.adb_root \(.*\) gaps/\1 init.svc.dumpstate gaps/')" "$(in_area "$AREA")"
+rename_property "$AREA" init.svc.dumpstate init.svc.adb_root || expect "and back" 0 1
+expect "as before" "$(in_area "$AREA.old")" "$(in_area "$AREA")"
+rename_property "$AREA" init.svc.mmmmmmmm init.svc.aaaaaaab || expect "the first entry" 0 1
+expect "the first entry moves" "$(in_area "$AREA.old" | sed -e 's/init.svc.mmmmmmmm //' -e 's/init.svc.aaaaaaaa /&init.svc.aaaaaaab /')" \
+    "$(in_area "$AREA")"
+mkdir -p "$TEST_ROOT/system/etc/init" "$TEST_ROOT/vendor/etc/init/hw"
+cat > "$TEST_ROOT/system/etc/init/a.rc" <<'EOF'
+service adb_root /system_ext/bin/adb_root
+service dumpstate /system/bin/dumpstate -s
+service bugreportd /system/bin/dumpstate -w
+service watched_x /system/bin/x
+service ab /system/bin/x
+    class main
+on property:init.svc.watched_x=stopped && property:init.svc.other=running
+EOF
+echo 'service vendor.charge /vendor/bin/x' > "$TEST_ROOT/vendor/etc/init/hw/b.rc"
+expect "other services" "init.svc.dumpstate init.svc.bugreportd" "$(substitutes init.svc.adb_root | tr '\n' ' ' | sed 's/ $//')"
+expect "of the vendor" init.svc.vendor.charge "$(substitutes init.svc.vendor.lhealt)"
+expect "not for other properties" "" "$(substitutes ro.lineage.version)"
 sed -i '$d' "$ROM_NAME_LIST"
 rm -f "$ROM_WORD_LIST"
 mkdir -p "$TEST_ROOT/system/etc/selinux" "$TEST_ROOT/vendor/etc/selinux"
