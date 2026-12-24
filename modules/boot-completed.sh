@@ -4,10 +4,35 @@ MODDIR=${0%/*}
 
 check_config "$MODDIR"
 
+# --- The filter in system_server --------------------------------------------
+
+boot=$(cat "$MODDIR/boot_id" 2>/dev/null)
+case "$(cat "$MODDIR/system_filter" 2>/dev/null) " in
+    "off "[0-9]*" $boot "*) log "system_server did not finish a start with the filter; apps filter for themselves in this boot" ;;
+    "unsupported "[0-9]*" $boot "*) log "system_server cannot filter on this version of Android; apps filter for themselves" ;;
+esac
+
+# The apps stop filtering for themselves only if an ordinary app really gets
+# filtered answers, whatever the reason might be.  Every app that starts before this is
+# known filters twice, so it comes first.
+check_system_filter() {
+    # shellcheck disable=SC2046 # numbers
+    rom_facts "$MODDIR" --check $(cat "$MODDIR/visible_uids")
+    case $? in
+        0) cp "$MODDIR/boot_id" "$MODDIR/system_filter_checked" ;;
+        1) echo no > "$MODDIR/system_filter_checked" ;;
+    esac
+    [ -s "$MODDIR/system_filter_checked" ] && [ "$(cat "$MODDIR/system_filter_checked")" != no ] ||
+        log "the answers of system_server are not known to be filtered; apps filter for themselves"
+    rm -f "$MODDIR/.errors"
+}
+check_system_filter < "$MODDIR/hidden_packages.txt" &
+
 # --- Properties and package lists --------------------------------------------
 
 # Refreshed on every boot, because an OTA can add system apps.
 update_lists() {
+    wait # for the check, which uses the same files
     resetprop -w sys.user.0.ce_available "false" # until the unlock
     write_rom_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
 }
@@ -24,22 +49,6 @@ else
 fi
 
 # --- Services ---------------------------------------------------------------
-
-boot=$(cat "$MODDIR/boot_id" 2>/dev/null)
-case "$(cat "$MODDIR/system_filter" 2>/dev/null) " in
-    "off "[0-9]*" $boot "*) log "system_server did not finish a start with the filter; apps filter for themselves in this boot" ;;
-    "unsupported "[0-9]*" $boot "*) log "system_server cannot filter on this version of Android; apps filter for themselves" ;;
-esac
-
-# The apps stop filtering for themselves only if an ordinary app really gets
-# filtered answers, whatever the reason might be.
-# shellcheck disable=SC2046 # numbers
-if rom_facts "$MODDIR" --check $(cat "$MODDIR/visible_uids") < "$MODDIR/hidden_packages.txt"; then
-    cp "$MODDIR/boot_id" "$MODDIR/system_filter_checked"
-else
-    log "the answers of system_server are not known to be filtered; apps filter for themselves"
-fi
-rm -f "$MODDIR/.errors"
 
 hide_services 0 || log "the ROM's services stay on the list of services"
 
