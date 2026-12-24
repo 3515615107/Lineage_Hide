@@ -8,14 +8,24 @@ add_link_options("-Wl,-z,max-page-size=16384")
 add_library(lineage_hide SHARED
     entry.cpp
     config.cpp
-    service_filter.cpp
     service_cache.cpp
     binder_hook.cpp
     resource_hook.cpp
     reflection_filter.cpp
-    feature_filter.cpp
-    broadcast_filter.cpp
+    parcel_codec.cpp
+    fd_alias.cpp
+    build_fields.cpp
+    caller.cpp
+    cert_scrub.cpp
+    code_mapping.cpp
     environment.cpp
+    package_filter.cpp
+    property_restore.cpp
+    rom_packages.cpp
+    server_filter.cpp
+    shell_filter.cpp
+    start_guard.cpp
+    zygisk_record.cpp
     log.cpp
 )
 
@@ -27,6 +37,8 @@ target_compile_options(lineage_hide PRIVATE
     -ffunction-sections
     -fdata-sections
     -fvisibility=hidden
+    # Other threads of an app that calls exit() still use the lists.
+    -fno-c++-static-destructors
 )
 
 target_link_libraries(lineage_hide
