@@ -136,6 +136,10 @@ jobs:
           fi
           for abi in arm64-v8a armeabi-v7a; do
             unzip -p out/Lineage_Hide.zip "zygisk/$abi.so" > "/tmp/lineage_hide_$abi.so"
+            if readelf --wide -l "/tmp/lineage_hide_$abi.so" | awk '$1 == "LOAD" && $NF != "0x4000"' | grep -q .; then
+              echo "[verify] $abi.so cannot be loaded with pages of 16 KiB" >&2
+              exit 1
+            fi
             symbols="$(readelf --wide -Ws "/tmp/lineage_hide_$abi.so")"
             if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_module_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
               echo "[verify] zygisk_module_entry missing in $abi" >&2

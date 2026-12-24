@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Removed `org.lineageos.platform.jar` from `SYSTEMSERVERCLASSPATH` in the environment of apps. `/proc/self/environ`, `getenv()` and child processes agree.
+- The library can be loaded on kernels with pages of 16 KiB.
 
 ## 1.0
 
