@@ -18,7 +18,9 @@
 #
 # Blocked contexts: ksu/ksu_file, magisk/magisk_file, lsposed_file,
 # droidspacesd, msd_app/msd_daemon, xposed_data/xposed_file, adbroot,
-# zygisk_file, yukizygisk_file, kp.
+# zygisk_file, yukizygisk_file, kp, and every type whose name contains
+# "lineage", "livedisplay" or "adbroot", as well as custom_version_prop: an
+# App Zygote could otherwise recognize the ROM by its own policy.
 #
 # The feature is controlled by CONFIG_KSU_SELINUX_HIDE_EXPAND, added under the
 # "KernelSU" menu in KernelSU/kernel/Kconfig (depends on KSU, default y).  It
@@ -155,6 +157,26 @@ static const char *const ksu_selinux_hide_blocked_contexts[] = {
     "u:r:kp:s0",
 };
 
+// Types that LineageOS and the ROMs based on it add to the policy, for example
+// u:object_r:lineage_hardware_service:s0.  No stock policy contains them.
+static const char *const ksu_selinux_hide_rom_types[] = {
+    "lineage",
+    "livedisplay",
+    "adbroot",
+    ":custom_version_prop:",
+};
+
+static bool ksu_selinux_hide_names_rom(const char *text, size_t size)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof(ksu_selinux_hide_rom_types) / sizeof(ksu_selinux_hide_rom_types[0]); i++) {
+        if (strnstr(text, ksu_selinux_hide_rom_types[i], size))
+            return true;
+    }
+    return false;
+}
+
 static bool ksu_selinux_hide_blocked_context(const void *value, size_t size)
 {
     const char *context = (const char *)value;
@@ -172,7 +194,7 @@ static bool ksu_selinux_hide_blocked_context(const void *value, size_t size)
             (context_len == blocked_len || context[blocked_len] == ':'))
             return true;
     }
-    return false;
+    return ksu_selinux_hide_names_rom(context, context_len);
 }
 
 static bool ksu_selinux_hide_blocked_context_text(const char *text, size_t size)
@@ -186,7 +208,7 @@ static bool ksu_selinux_hide_blocked_context_text(const char *text, size_t size)
         if (strnstr(text, ksu_selinux_hide_blocked_contexts[i], size))
             return true;
     }
-    return false;
+    return ksu_selinux_hide_names_rom(text, size);
 }
 #endif /* CONFIG_KSU_SELINUX_HIDE_EXPAND */
 """
@@ -289,11 +311,29 @@ def plan_kbuild_revert(text):
     return text, "not applied"
 
 
+def replace_old_helpers(text):
+    """Brings the helpers that an earlier version of this script added up to date."""
+    if HELPERS_BLOCK in text:
+        return text
+    return re.sub(
+        r"#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND\nstatic const char \*const ksu_selinux_hide_blocked_contexts"
+        r".*?#endif /\* CONFIG_KSU_SELINUX_HIDE_EXPAND \*/\n",
+        lambda match: HELPERS_BLOCK,
+        text,
+        count=1,
+        flags=re.DOTALL,
+    )
+
+
 def plan_auto_apply(text):
     changed = False
     if "CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND" in text:
         text = text.replace("CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND", "CONFIG_KSU_SELINUX_HIDE_EXPAND")
         changed = True
+
+    updated = replace_old_helpers(text)
+    changed = changed or updated != text
+    text = updated
 
     helper_anchor = (
         "// clang-format on\n\n"
@@ -362,6 +402,7 @@ def plan_auto_revert(text):
     changed = False
     if "CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND" in text:
         text = text.replace("CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND", "CONFIG_KSU_SELINUX_HIDE_EXPAND")
+    text = replace_old_helpers(text)
     helper_patched = (
         "// clang-format on\n\n" + HELPERS_BLOCK + "\n"
         "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"

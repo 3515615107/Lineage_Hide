@@ -15,6 +15,10 @@ struct Api;
 void log_attach(zygisk::Api *api);
 void log_detach();
 
+// Tells the companion that this App Zygote has none of the ROM's files open; see
+// zygisk_record.h.  Uses the connection of log_attach().
+void log_report_app_zygote();
+
 // Companion process entry point: receives formatted log lines from
 // log_attach() and forwards them to Android logcat.
 void log_handle_companion(int client_fd);
