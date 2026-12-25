@@ -192,10 +192,18 @@ susfs_has() {
     ksu_susfs show enabled_features 2>/dev/null | grep -q "$1"
 }
 
-# susfs_is_available: the tool answers for the kernel, or a loadable version of
-# SUSFS offers its files in /proc.
+# susfs_takes_paths: the kernel answers, and the tool can hide something.  "ksud susfs" of
+# KernelSU Next only tells the version, also of the loadable SUSFS that it comes with.
+susfs_takes_paths() {
+    [ -n "$(susfs_version)" ] && susfs_knows add_sus_path
+}
+
+SUSFS_PROC="${SUSFS_PROC:-/proc/susfs}"
+
+# susfs_is_available: there is a way to hide files, with the tool or with the files that
+# a loadable SUSFS has in /proc.
 susfs_is_available() {
-    [ -n "$(susfs_version)" ] || [ -w /proc/susfs_path ]
+    susfs_takes_paths || [ -w "${SUSFS_PROC}_path" ]
 }
 
 HYBRID_MOUNT=/data/adb/metamodule/hybrid-mount

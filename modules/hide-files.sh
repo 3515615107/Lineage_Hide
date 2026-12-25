@@ -58,7 +58,7 @@ build=$(build_id)
 
 # --- SUSFS -----------------------------------------------------------------
 
-if [ -n "$(susfs_version)" ]; then
+if susfs_takes_paths; then
     path_command=add_sus_path_loop
     susfs_knows "$path_command" || path_command=add_sus_path
     maps=
@@ -73,12 +73,12 @@ if [ -n "$(susfs_version)" ]; then
     redirects=
     ! susfs_is_from 2 4 || ! susfs_reports_errors || redirects=1
 else
-    # A loadable version that no tool can talk to.
-    add_path() { [ -w /proc/susfs_path ] && echo "add $1" > /proc/susfs_path; }
-    add_map() { [ -w /proc/susfs_map ] && echo "add $1" > /proc/susfs_map; }
-    add_redirect() { echo "add_open_redirect $1 $2 3" > /proc/susfs_open_redirect; }
+    # A loadable version without a tool that hides something.
+    add_path() { [ -w "${SUSFS_PROC}_path" ] && echo "add $1" > "${SUSFS_PROC}_path"; }
+    add_map() { [ -w "${SUSFS_PROC}_map" ] && echo "add $1" > "${SUSFS_PROC}_map"; }
+    add_redirect() { echo "add_open_redirect $1 $2 3" > "${SUSFS_PROC}_open_redirect"; }
     redirects=
-    [ ! -w /proc/susfs_open_redirect ] || redirects=1
+    [ ! -w "${SUSFS_PROC}_open_redirect" ] || redirects=1
 fi
 
 # --- Who sees the files ----------------------------------------------------
