@@ -96,9 +96,13 @@ fi
 
 KDIR=$(cd "$KDIR" && pwd -P)
 KSU_ROOT=
-for candidate in "$KDIR" "$KDIR/KernelSU"; do
-    if [ -f "$candidate/kernel/Kbuild" ] &&
-       [ -f "$candidate/kernel/feature/selinux_hide/selinux_hide_auto.c" ]; then
+# ReSukiSU has selinux_hide_auto.c; KernelSU, KernelSU Next and SukiSU have selinux_hide.c.
+is_ksu_root() {
+    [ -f "$1/kernel/Kbuild" ] || return 1
+    [ -f "$1/kernel/feature/selinux_hide/selinux_hide_auto.c" ] || [ -f "$1/kernel/feature/selinux_hide.c" ]
+}
+for candidate in "$KDIR" "$KDIR/KernelSU" "$KDIR/KernelSU-Next"; do
+    if is_ksu_root "$candidate"; then
         KSU_ROOT=$candidate
         break
     fi
@@ -106,14 +110,13 @@ done
 if [ -z "$KSU_ROOT" ] && [ -e "$KDIR/drivers/kernelsu" ]; then
     # drivers/kernelsu -> KernelSU/kernel
     candidate=$(dirname "$(realpath "$KDIR/drivers/kernelsu")")
-    if [ -f "$candidate/kernel/Kbuild" ] &&
-       [ -f "$candidate/kernel/feature/selinux_hide/selinux_hide_auto.c" ]; then
+    if is_ksu_root "$candidate"; then
         KSU_ROOT=$candidate
     fi
 fi
 if [ -z "$KSU_ROOT" ]; then
     echo "error: KernelSU tree not found under '$KDIR'" >&2
-    echo "       expected kernel/feature/selinux_hide/selinux_hide_auto.c" >&2
+    echo "       expected kernel/feature/selinux_hide.c or kernel/feature/selinux_hide/selinux_hide_auto.c" >&2
     exit 1
 fi
 
@@ -127,7 +130,10 @@ MODE = sys.argv[1]
 KSU_ROOT = sys.argv[2].rstrip("/")
 
 KBUILD = os.path.join(KSU_ROOT, "kernel/Kbuild")
-AUTO = os.path.join(KSU_ROOT, "kernel/feature/selinux_hide/selinux_hide_auto.c")
+AUTO_NAME = "kernel/feature/selinux_hide/selinux_hide_auto.c"
+if not os.path.isfile(os.path.join(KSU_ROOT, AUTO_NAME)):
+    AUTO_NAME = "kernel/feature/selinux_hide.c"
+AUTO = os.path.join(KSU_ROOT, AUTO_NAME)
 KCONFIG = os.path.join(KSU_ROOT, "kernel/Kconfig")
 KCONFIG_SYMBOL = "KSU_SELINUX_HIDE_EXPAND"
 KCONFIG_BLOCK = """config KSU_SELINUX_HIDE_EXPAND
@@ -250,6 +256,26 @@ INODE_CALL_BLOCK = """#ifdef CONFIG_KSU_SELINUX_HIDE_EXPAND
 #endif
 """
 
+HELPER_ANCHOR = "static ssize_t my_write_context(struct file *file, char *buf, size_t size)\n{"
+
+CONTEXT_ANCHORS = (
+    "    length = security_sid_to_context_with_policy(backup_sepolicy, sid, &canon, &len);",
+    "    length = ksu_security_sid_to_context(backup_policydb, backup_sidtab, sid, &canon, &len);",
+)
+
+# What comes before the guard in my_setprocattr() of the different variants.
+SETPROC_PREFIXES = (
+    "        error = security_context_to_sid_live(value, size, &sid);\n"
+    "        if (error) {\n"
+    "            return error;\n"
+    "        }\n",
+    "            if (error2 || error)\n"
+    "                return error2 ?: error;\n"
+    "        } else if (error) {\n"
+    "            return error;\n"
+    "        }\n",
+)
+
 
 def read(path):
     with open(path, "r", encoding="utf-8", errors="surrogateescape") as fh:
@@ -282,7 +308,8 @@ def plan_kbuild_apply(text):
             dirty_idx = i
             break
     if dirty_idx is None:
-        if "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND" in text:
+        # Only some variants add "-dirty" to their version.
+        if "-dirty" not in text or "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND" in text:
             return text, "already applied"
         raise RuntimeError("cannot find KSU_COMMIT_SHA dirty block in kernel/Kbuild")
     if dirty_idx > 0 and lines[dirty_idx - 1].strip() == "ifndef CONFIG_KSU_SELINUX_HIDE_EXPAND":
@@ -335,34 +362,25 @@ def plan_auto_apply(text):
     changed = changed or updated != text
     text = updated
 
-    helper_anchor = (
-        "// clang-format on\n\n"
-        "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"
-    )
     if HELPERS_BLOCK not in text:
-        if text.count(helper_anchor) != 1:
-            raise RuntimeError("cannot find my_write_context insertion point in selinux_hide_auto.c")
-        text = text.replace(
-            helper_anchor,
-            "// clang-format on\n\n" + HELPERS_BLOCK + "\n"
-            "static ssize_t my_write_context(struct file *file, char *buf, size_t size)",
-            1,
-        )
+        if text.count(HELPER_ANCHOR) != 1:
+            raise RuntimeError("cannot find my_write_context insertion point in " + AUTO_NAME)
+        text = text.replace(HELPER_ANCHOR, HELPERS_BLOCK + "\n" + HELPER_ANCHOR, 1)
         changed = True
 
+    # The second one is for kernels before 5.10, which not every variant supports.
+    context_anchors = [anchor for anchor in CONTEXT_ANCHORS if anchor in text]
     context_count = text.count(CONTEXT_CALL_BLOCK)
     if context_count == 0:
-        context_anchors = (
-            "    length = security_sid_to_context_with_policy(backup_sepolicy, sid, &canon, &len);",
-            "    length = ksu_security_sid_to_context(backup_policydb, backup_sidtab, sid, &canon, &len);",
-        )
+        if CONTEXT_ANCHORS[0] not in context_anchors:
+            raise RuntimeError("cannot find my_write_context guard insertion point")
         for anchor in context_anchors:
             if text.count(anchor) != 1:
                 raise RuntimeError("cannot find my_write_context guard insertion point")
             text = text.replace(anchor, CONTEXT_CALL_BLOCK + "\n" + anchor, 1)
         changed = True
-    elif context_count != 2:
-        raise RuntimeError("selinux_hide_auto.c looks partially patched (write_context guards)")
+    elif context_count != len(context_anchors):
+        raise RuntimeError(AUTO_NAME + " looks partially patched (write_context guards)")
 
     if ACCESS_CALL_BLOCK not in text:
         access_anchor = (
@@ -374,18 +392,11 @@ def plan_auto_apply(text):
         text = text.replace(access_anchor, ACCESS_CALL_BLOCK + "\n" + access_anchor, 1)
         changed = True
 
-    setproc_prefix = (
-        "        error = security_context_to_sid_live(value, size, &sid);\n"
-        "        if (error) {\n"
-        "            return error;\n"
-        "        }\n"
-    )
-    setproc_patched = setproc_prefix + SETPROC_CALL_BLOCK + "    }\n"
     if SETPROC_CALL_BLOCK not in text:
-        original = setproc_prefix + "    }\n"
-        if text.count(original) != 1:
+        found = [prefix for prefix in SETPROC_PREFIXES if text.count(prefix + "    }\n") == 1]
+        if len(found) != 1:
             raise RuntimeError("cannot find setprocattr guard insertion point")
-        text = text.replace(original, setproc_patched, 1)
+        text = text.replace(found[0] + "    }\n", found[0] + SETPROC_CALL_BLOCK + "    }\n", 1)
         changed = True
 
     inode_anchor = "    sbsec = ksu_selinux_superblock(inode->i_sb);"
@@ -403,16 +414,8 @@ def plan_auto_revert(text):
     if "CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND" in text:
         text = text.replace("CONFIG_KSU_SUSFS_SELINUX_HIDE_EXPAND", "CONFIG_KSU_SELINUX_HIDE_EXPAND")
     text = replace_old_helpers(text)
-    helper_patched = (
-        "// clang-format on\n\n" + HELPERS_BLOCK + "\n"
-        "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"
-    )
-    helper_original = (
-        "// clang-format on\n\n"
-        "static ssize_t my_write_context(struct file *file, char *buf, size_t size)"
-    )
-    if helper_patched in text:
-        text = text.replace(helper_patched, helper_original, 1)
+    if HELPERS_BLOCK + "\n" + HELPER_ANCHOR in text:
+        text = text.replace(HELPERS_BLOCK + "\n" + HELPER_ANCHOR, HELPER_ANCHOR, 1)
         changed = True
     if CONTEXT_CALL_BLOCK in text:
         text = text.replace(CONTEXT_CALL_BLOCK + "\n", "")
@@ -420,14 +423,8 @@ def plan_auto_revert(text):
     if ACCESS_CALL_BLOCK in text:
         text = text.replace(ACCESS_CALL_BLOCK + "\n", "", 1)
         changed = True
-    setproc_prefix = (
-        "        error = security_context_to_sid_live(value, size, &sid);\n"
-        "        if (error) {\n"
-        "            return error;\n"
-        "        }\n"
-    )
     if SETPROC_CALL_BLOCK in text:
-        text = text.replace(setproc_prefix + SETPROC_CALL_BLOCK + "    }\n", setproc_prefix + "    }\n", 1)
+        text = text.replace(SETPROC_CALL_BLOCK, "", 1)
         changed = True
     if INODE_CALL_BLOCK in text:
         text = text.replace(INODE_CALL_BLOCK + "\n", "", 1)
@@ -481,13 +478,14 @@ def plan_kconfig_apply(text):
             break
     if menu_idx is None:
         raise RuntimeError('menu "KernelSU" not found in kernel/Kconfig')
+    # Before the choice between the hooks, or at the end if there is none.
     insert_idx = None
     for i in range(menu_idx + 1, len(lines)):
-        if lines[i].strip() == "choice":
+        if lines[i].strip() in ("choice", "endmenu"):
             insert_idx = i
             break
     if insert_idx is None:
-        raise RuntimeError('choice section not found in KernelSU menu')
+        raise RuntimeError('end of the KernelSU menu not found')
     insertion = block_lines + ["\n"]
     if insert_idx > 0 and lines[insert_idx - 1].strip():
         insertion = ["\n"] + insertion
@@ -532,7 +530,7 @@ try:
             write(KCONFIG, new_kconfig)
         results = [
             ("kernel/Kbuild", status_kbuild),
-            ("kernel/feature/selinux_hide/selinux_hide_auto.c", status_auto),
+            (AUTO_NAME, status_auto),
             ("kernel/Kconfig", status_kconfig),
         ]
     elif MODE == "revert":
@@ -554,7 +552,7 @@ try:
             write(KCONFIG, new_kconfig)
         results = [
             ("kernel/Kbuild", status_kbuild),
-            ("kernel/feature/selinux_hide/selinux_hide_auto.c", status_auto),
+            (AUTO_NAME, status_auto),
             ("kernel/Kconfig", status_kconfig),
         ]
     elif MODE == "check":
@@ -563,7 +561,7 @@ try:
         _, status_kconfig = plan_kconfig_apply(kconfig_text)
         results = [
             ("kernel/Kbuild", status_kbuild),
-            ("kernel/feature/selinux_hide/selinux_hide_auto.c", status_auto),
+            (AUTO_NAME, status_auto),
             ("kernel/Kconfig", status_kconfig),
         ]
         print("check %s" % KSU_ROOT)

@@ -30,6 +30,7 @@
 - An app that was opened right after the unlock found some of the ROM's services and properties for a few seconds.
 - The library could not be loaded on kernels with pages of 16 KiB.
 - `patchs/add_sus_lineage_hide.sh` stopped on Linux 5.15 and later.
+- `patchs/selinux_hide_expand.sh` only fitted ReSukiSU. It now also patches KernelSU, KernelSU Next and SukiSU.
 - An update from 4.0 emptied the lists of properties.
 - `ro.vendor.build.security_patch` is left alone. No app can read it, but the keystore does, and could refuse keys after a restart.
 - New users and work profiles got no default ringtone, because Android itself saw the changed `ro.config.ringtone`, too.
