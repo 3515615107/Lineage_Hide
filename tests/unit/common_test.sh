@@ -1032,4 +1032,34 @@ expect "a loadable SUSFS that nothing shows" proc "$(way - ksud_none proc)"
 expect "a kernel without a tool" "none 2.3.0" "$(way - ksud none)"
 expect "no SUSFS" "none " "$(way - ksud_none none)"
 
+# --- Who has disabled the browser --------------------------------------------
+
+# disabled_app STATE CALLER [USER]
+disabled_app() {
+    (dumpsys() { printf 'Packages:\n    User %s: ceDataInode=1 installed=true enabled=%s instant=false\n      lastDisabledCaller: %s\n    User 10: ceDataInode=2 enabled=0 instant=false\n' "$ANSWER_USER" "$ANSWER_STATE" "$ANSWER_CALLER"; }
+        ANSWER_STATE=$1 ANSWER_CALLER=$2 ANSWER_USER=${3:-0}
+        disabled_by_shell com.x && echo yes || echo no)
+}
+expect "disabled by an earlier version" yes "$(disabled_app 2 shell:0)"
+expect "disabled in the settings" no "$(disabled_app 3 com.android.settings)"
+expect "disabled by the system" no "$(disabled_app 2 android)"
+expect "enabled again" no "$(disabled_app 1 shell:1000)"
+expect "disabled for another user" no "$(disabled_app 2 shell:0 11)"
+
+# switched_off VERSION_CODE [FILE...]: with an old module of this version, and other traces
+OLD="$WORK_DIR/browser"
+switched_off() {
+    rm -rf "$OLD"
+    mkdir -p "$OLD/module" "$OLD/data/system"
+    [ -z "$1" ] || printf 'id=lineage_hide\nversionCode=%s\n' "$1" > "$OLD/module/module.prop"
+    [ -z "$2" ] || mkdir -p "$OLD/$2"
+    (TEST_ROOT="$OLD" && switched_browser_off "$OLD/module" && echo yes || echo no)
+}
+expect "the browser and 1.0" yes "$(switched_off 1)"
+expect "the browser and 4.0" yes "$(switched_off 21)"
+expect "the browser after 1.0 was removed" yes "$(switched_off "" data/system/lineage_hide)"
+expect "the browser and 3.x, which left it alone" no "$(switched_off 20)"
+expect "the browser and a version with a filter" no "$(switched_off 21 module/hide-files.sh)"
+expect "the browser on a new installation" no "$(switched_off "")"
+
 echo "common.sh, properties.sh and leftovers: ok"
