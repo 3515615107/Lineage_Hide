@@ -206,6 +206,21 @@ susfs_is_available() {
     susfs_takes_paths || [ -w "${SUSFS_PROC}_path" ]
 }
 
+# switched_browser_off OLD_MODULE: true if 4.0 or 1.0 is installed there, which disabled the
+# ROM's browser, or if 1.0 was removed.  It has no uninstall.sh, so its folder is still there.
+switched_browser_off() {
+    [ ! -d "$TEST_ROOT/data/system/lineage_hide" ] || return 0
+    [ ! -e "$1/hide-files.sh" ] && grep -qsE '^versionCode=(1|21)[[:space:]]*$' "$1/module.prop"
+}
+
+# disabled_by_shell PACKAGE: true if "pm disable" has done it, not the user in the settings.
+disabled_by_shell() {
+    dumpsys package "$1" | awk '
+        /^ *User [0-9]+:/ { found = / User 0:/ && / enabled=2( |$)/ }
+        found && /lastDisabledCaller: shell:/ { result = 1 }
+        END { exit !result }'
+}
+
 HYBRID_MOUNT=/data/adb/metamodule/hybrid-mount
 NOMOUNT=/data/adb/metamodule/bin/nm
 

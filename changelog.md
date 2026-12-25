@@ -38,7 +38,7 @@
 - Placeholders such as `_______` in lists of services and features gave the ROM away; the entries are now missing.
 - Rebuilding all property areas could make running processes read wrong values. Only empty areas are rebuilt.
 - Users of versions 2.0 to 4.0 were not offered the update, because the version code had started again at 1.
-- `org.lineageos.jelly` is no longer disabled.
+- `org.lineageos.jelly` is no longer disabled. If 1.0 or 4.0 has done so, the installation enables it again, also after 1.0 was removed. If you have disabled it yourself, it stays disabled.
 
 ## 1.0
 

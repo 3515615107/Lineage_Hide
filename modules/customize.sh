@@ -107,8 +107,13 @@ if [ -f "$dex" ]; then
     fi
 fi
 
-# Earlier versions disabled the ROM's browser.  Apps cannot see it any more.
-[ ! -f "$old_module/module.prop" ] || [ -f "$old_module/hide-files.sh" ] || pm enable org.lineageos.jelly >/dev/null 2>&1
+# Ordinary apps cannot see the ROM's browser any more.  If no earlier version of this module has
+# disabled it, the user has, and it stays so.
+browser=org.lineageos.jelly
+if switched_browser_off "$old_module" && disabled_by_shell "$browser" && pm enable "$browser" >/dev/null 2>&1; then
+    say "* The browser of LineageOS is on again.  An earlier version of this module had switched it off." \
+        "* 已重新启用 LineageOS 浏览器；此前由本模块的旧版本停用。"
+fi
 
 # --- Files of the ROM --------------------------------------------------------
 
