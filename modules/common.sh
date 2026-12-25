@@ -200,6 +200,16 @@ susfs_takes_paths() {
 
 SUSFS_PROC="${SUSFS_PROC:-/proc/susfs}"
 
+# susfs_quiet: SUSFS writes each of its false answers to the kernel log, with the real path,
+# and an app can read the lines about itself.
+susfs_quiet() {
+    if susfs_takes_paths; then
+        ! susfs_knows enable_log || ksu_susfs enable_log 0 >/dev/null 2>&1
+    elif [ -w "${SUSFS_PROC}_enable_log" ]; then
+        echo 0 > "${SUSFS_PROC}_enable_log"
+    fi
+}
+
 # susfs_is_available: there is a way to hide files, with the tool or with the files that
 # a loadable SUSFS has in /proc.
 susfs_is_available() {

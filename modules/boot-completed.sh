@@ -3,6 +3,7 @@ MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
 check_config "$MODDIR"
+susfs_quiet # the service.sh of the SUSFS module switches the log on
 
 # --- The filter in system_server --------------------------------------------
 
