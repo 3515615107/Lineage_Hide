@@ -2033,6 +2033,7 @@ kv packages "$(grep -c . "$M/hidden_packages.txt")"
 kv zygisk "$(grep -c "^$boot " "$M/zygisk_in_use")"
 kv filter "$(head -n 1 "$M/system_filter")"
 kv checked "$(grep -cxF "$boot" "$M/system_filter_checked")"
+kv version "$(susfs_version)"
 ! susfs_is_available || kv susfs "$(susfs_version) "
 [ "$(head -n 1 "$M/.done")" != "$boot" ] || kv files "$(sed 1d "$M/.done" | grep -vc '^map')"
 `;
@@ -2069,7 +2070,11 @@ kv checked "$(grep -cxF "$boot" "$M/system_filter_checked")"
     }
     add('susfs' in kv, 'susfs' in kv
       ? ('SUSFS ' + kv.susfs).trim() + T('；本次启动已隐藏 ' + (kv.files || 0) + ' 个文件或目录', '; ' + (kv.files || 0) + ' files and directories hidden in this boot')
-      : T('SUSFS 无响应，ROM 文件保持可见', "SUSFS does not answer, so the ROM's files stay visible"));
+      : kv.version
+        ? T('内核中有 SUSFS ' + kv.version + '，但缺少 ksu_susfs 工具，ROM 文件保持可见；请安装 SUSFS 模块',
+            'The kernel has SUSFS ' + kv.version + ", but the tool ksu_susfs is missing, so the ROM's files stay visible. The module of SUSFS installs it")
+        : T('SUSFS 无响应，ROM 文件保持可见。需要内核集成 SUSFS，并安装 SUSFS 模块',
+            "SUSFS does not answer, so the ROM's files stay visible. The kernel has to include it, and its module has to be installed"));
   }
 
   async function loadConfig() {

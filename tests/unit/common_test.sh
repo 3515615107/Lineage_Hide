@@ -1008,4 +1008,28 @@ expect "an unknown product" y "$(PREFIX=unheard_y FLAVOR=unheard_y-userdebug pro
 unset -f getprop resetprop
 unset MODDIR
 
+# --- Ways to reach SUSFS -----------------------------------------------------
+
+WAYS="$WORK_DIR/susfs"
+mkdir -p "$WAYS"
+printf '#!/bin/sh\n[ $# = 0 ] && echo "add_sus_path </path>"\n[ "$1 $2" != "show version" ] || echo v2.4.0\n' > "$WAYS/tool"
+# "ksud susfs" of KernelSU Next, which hides nothing itself, and one that does.
+printf '#!/bin/sh\ncase "$2" in version) echo v2.3.0 ;; --help) echo "  load  autoload  version  features" ;; *) exit 2 ;; esac\n' > "$WAYS/ksud"
+printf '#!/bin/sh\ncase "$2" in version) echo v2.1.0 ;; --help) echo "  add-sus-path  version" ;; esac\n' > "$WAYS/ksud_full"
+printf '#!/bin/sh\nexit 1\n' > "$WAYS/ksud_none"
+chmod 0755 "$WAYS"/*
+way() { # TOOL KSUD PROC
+    (SUSFS_TOOL="$WAYS/$1" KSUD="$WAYS/$2" SUSFS_PROC="$WAYS/$3"
+        susfs_takes_paths && echo tool && exit
+        susfs_is_available && echo proc && exit
+        echo "none $(susfs_version)")
+}
+: > "$WAYS/proc_path"
+expect "the tool of SUSFS" tool "$(way tool ksud none)"
+expect "a root manager that hides paths" tool "$(way - ksud_full none)"
+expect "a loadable SUSFS that ksud only shows" proc "$(way - ksud proc)"
+expect "a loadable SUSFS that nothing shows" proc "$(way - ksud_none proc)"
+expect "a kernel without a tool" "none 2.3.0" "$(way - ksud none)"
+expect "no SUSFS" "none " "$(way - ksud_none none)"
+
 echo "common.sh, properties.sh and leftovers: ok"
