@@ -22,7 +22,7 @@
 - The compiled code and, before Android 11 or for apps made for it, the data directories of the ROM's apps were visible as files.
 - With SUSFS 2.4, `getpriority()` no longer tells that the ROM's apps are running.
 - With official KernelSU and an overlay of another module, files below that overlay could stay visible.
-- The deleted properties of the ROM's services, such as `init.svc.adb_root`, left a gap in the memory of the properties, which apps can read.
+- Deleted properties left gaps in the memory of the properties, which apps can read. Entries that share an area with others now get another name and no value instead.
 - On Android 17, the native services of all apps crashed on ROMs with an entry of their own in `seapp_contexts`. Files that ordinary apps cannot open are left alone now.
 - Before Android 15, App Zygotes are not allowed to open the copies of the ROM's overlays, so isolated services such as the pages of Chrome could not start.
 - The ROM's overlays stayed visible in the first boot after the installation, until an app with an App Zygote had run.

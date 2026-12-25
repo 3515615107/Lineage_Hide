@@ -34,10 +34,30 @@ removed=$({
 # What init notes about services has to wait; see rename_service().
 services=$(echo "$removed" | grep -E '^(init[.]svc|init[.]svc_debug_pid|ro[.]boottime)[.]')
 removed=$(echo "$removed" | grep -vxF -e "$services")
-for prop in $removed; do resetprop -d "$prop"; done
-# A deleted entry leaves a gap that no stock device has.  Rebuilding an area
-# moves its entries, and processes keep pointers to them, so only an area without
-# other entries is rebuilt.  Tools without this option print their usage and
+getprop -Z | awk -F '[][]' -v list="$removed $services" '
+    BEGIN {
+        count = split(list, name, /[ \n]+/)
+        for (i = 1; i <= count; i++) rom[name[i]] = 1
+    }
+    !($2 in rom) { print $4 }' | sort -u > "$MODDIR/.shared_types"
+: > "$MODDIR/.renamed"
+
+# remove_property NAME VALUE: a deleted entry leaves a gap that no stock device has.  So if
+# others share its area, the entry stays, with this value, and clean_area() takes the ROM
+# out of its name.
+remove_property() {
+    local TYPE
+    TYPE=$(getprop -Z "$1")
+    if [ -f "$TEST_ROOT/dev/__properties__/$TYPE" ] && grep -qxF -- "$TYPE" "$MODDIR/.shared_types" &&
+        set_prop "$1" "$2" && [ "$(getprop "$1")" = "$2" ]; then
+        echo "$1" >> "$MODDIR/.renamed"
+    else
+        resetprop -d "$1"
+    fi
+}
+for prop in $removed; do remove_property "$prop" ""; done
+# Rebuilding an area moves its entries, and processes keep pointers to them, so only an
+# area without other entries is rebuilt.  Tools without this option print their usage and
 # change nothing.
 for prop in $removed; do
     getprop -Z | grep -qF "]: [$(getprop -Z "$prop")]" || resetprop -Z -c "$prop" >/dev/null 2>&1
@@ -175,9 +195,8 @@ keep_times() {
     return "$STATUS"
 }
 
-# Many properties share the area of those about the ROM's services, so deleting them would
-# leave a gap that no stock device has.  They become properties of another service of the
-# device that has not run yet.  If init starts it one day, it finds them and updates them.
+# Those about the ROM's services become properties of another service of the device that has
+# not run yet.  If init starts it one day, it finds them and updates them.
 rename_service() {
     local NAME TYPE DIRECTORY
     TYPE=$(getprop -Z "$1")
@@ -234,10 +253,18 @@ clean_area() {
 }
 
 : > "$MODDIR/.edited"
-for prop in $services; do rename_service "$prop" || resetprop -d "$prop"; done
+for prop in $services; do
+    rename_service "$prop" || case "$prop" in
+        init.svc.*) remove_property "$prop" stopped ;;
+        init.svc_debug_pid.*) remove_property "$prop" "" ;;
+        *) remove_property "$prop" "$(getprop "$prop")" ;;
+    esac
+done
 shared_labels > "$MODDIR/.shared_labels"
 getprop | rom_traces | sed -n 's/^name\t//p' > "$MODDIR/.unreachable"
-if [ -s "$MODDIR/.shared_labels" ] && ! any_exists < "$MODDIR/.unreachable"; then
+if [ -s "$MODDIR/.shared_labels" ] && ! awk '
+    FILENAME == ARGV[1] { renamed[$0] = 1; next }
+    !($0 in renamed)' "$MODDIR/.renamed" "$MODDIR/.unreachable" | any_exists; then
     getprop | awk -F '[][]' -v list="$MODDIR/.unreachable" '
         BEGIN { while ((getline line < list) > 0) unreachable[line] = 1 }
         !($2 in unreachable)' > "$MODDIR/.live"
@@ -255,5 +282,9 @@ if [ -s "$MODDIR/.shared_labels" ] && ! any_exists < "$MODDIR/.unreachable"; the
         done
     done
 fi
+# A gap says less than the name of the ROM.
+while IFS= read -r prop; do
+    ! resetprop "$prop" >/dev/null 2>&1 || resetprop -d "$prop"
+done < "$MODDIR/.renamed"
 rm -f "$MODDIR/.unreachable" "$MODDIR/.live" "$MODDIR/.shared_labels" "$MODDIR/.live_labels" \
-    "$MODDIR/.rom_labels" "$MODDIR/.labels"
+    "$MODDIR/.rom_labels" "$MODDIR/.labels" "$MODDIR/.shared_types" "$MODDIR/.renamed"
