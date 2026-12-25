@@ -1005,7 +1005,28 @@ ro.build.fingerprint=x/y/y:16/ID/1:userdebug/test-keys
 ro.build.flavor=y-userdebug" "$(properties_after '.prop_fix_switch = false' | head -n 9)"
 # The name of the product shows a ROM whose name nobody knows, and the user has changed it.
 expect "an unknown product" y "$(PREFIX=unheard_y FLAVOR=unheard_y-userdebug properties_after '.sync_props += {"ro.build.flavor": "y-user"}' | sed -n 's/^ro.product.vendor.name=//p')"
-unset -f getprop resetprop
+
+# An entry that shares its area with others must not leave a gap there.
+eval "$(sed -n '/^remove_property() {$/,/^}$/p' "$ROOT_DIR/modules/properties.sh")"
+set_prop() { [ "$1" = ro.lineage.stubborn ] || resetprop -n "$1" "$2"; }
+TEST_ROOT="$WORK_DIR/areas_root"
+mkdir -p "$TEST_ROOT/dev/__properties__"
+: > "$TEST_ROOT/dev/__properties__/u:object_r:other_prop:s0"
+# removal NAME SHARED_TYPE: what remains of the property, and whether its name has to change
+removal() {
+    echo "$2" > "$MODDIR/.shared_types"
+    : > "$MODDIR/.renamed"
+    echo NIGHTLY > "$PROPERTIES/$1"
+    remove_property "$1" ""
+    [ -e "$PROPERTIES/$1" ] && echo "entry '$(cat "$PROPERTIES/$1")' $(cat "$MODDIR/.renamed")" || echo gone
+}
+expect "a property among others" "entry '' ro.lineage.x" "$(removal ro.lineage.x u:object_r:other_prop:s0)"
+expect "a property on its own" gone "$(removal ro.lineage.x u:object_r:third_prop:s0)"
+expect "a value that cannot change" gone "$(removal ro.lineage.stubborn u:object_r:other_prop:s0)"
+rm "$TEST_ROOT/dev/__properties__/u:object_r:other_prop:s0"
+expect "a property without a known area" gone "$(removal ro.lineage.x u:object_r:other_prop:s0)"
+TEST_ROOT=
+unset -f getprop resetprop set_prop remove_property
 unset MODDIR
 
 # --- Ways to reach SUSFS -----------------------------------------------------
