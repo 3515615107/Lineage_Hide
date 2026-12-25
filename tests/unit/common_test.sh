@@ -1053,6 +1053,21 @@ expect "a loadable SUSFS that nothing shows" proc "$(way - ksud_none proc)"
 expect "a kernel without a tool" "none 2.3.0" "$(way - ksud none)"
 expect "no SUSFS" "none " "$(way - ksud_none none)"
 
+# quiet TOOL PROC: what susfs_quiet does
+printf '#!/bin/sh\n[ $# = 0 ] && echo "add_sus_path </path> enable_log <0|1>"\n[ "$1 $2" != "show version" ] || echo v2.4.0\n[ "$1" != enable_log ] || echo "$*" > "%s"\n' \
+    "$WAYS/told" > "$WAYS/tool_with_log"
+chmod 0755 "$WAYS/tool_with_log"
+quiet() {
+    rm -f "$WAYS/told"
+    (SUSFS_TOOL="$WAYS/$1" KSUD="$WAYS/ksud" SUSFS_PROC="$WAYS/$2" && susfs_quiet)
+    echo "$? $(cat "$WAYS/told" "$WAYS/$2_enable_log" 2>/dev/null)"
+}
+echo 1 > "$WAYS/proc_enable_log"
+expect "the log of SUSFS" "0 enable_log 0" "$(quiet tool_with_log none)"
+expect "a tool without a switch for it" "0 " "$(quiet tool none)"
+expect "the log of a loadable SUSFS" "0 0" "$(quiet - proc)"
+expect "no SUSFS and no log" "0 " "$(quiet - none)"
+
 # --- Who has disabled the browser --------------------------------------------
 
 # disabled_app STATE CALLER [USER]

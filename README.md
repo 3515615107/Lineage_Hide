@@ -74,6 +74,8 @@ su -c 'logcat -d -s lineage_hide'
 
 If an app does not start, exclude it in the WebUI, reboot, and open an issue with the output of this command and of `su -c 'logcat -d -b crash'`.
 
+SUSFS writes to the kernel log which files it hides or redirects for an app, and the app can read these lines. The module therefore switches this log off at every boot, also if "SUSFS Logs" is on in the module of SUSFS. To look into a problem, switch it on again until the next boot with `su -c '/data/adb/ksu/bin/ksu_susfs enable_log 1'`.
+
 ### Known gaps
 
 - Without the kernel patches, native code can still find the SELinux types of the ROM and the text of the kernel version.
