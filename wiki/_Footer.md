@@ -1,0 +1,1 @@
+Lineage Hide — Zygisk + SUSFS module for hiding LineageOS / custom ROM fingerprints. · 隐藏 LineageOS / 自定义 ROM 特征的 Zygisk + SUSFS 模块。 · [Repository / 仓库](https://github.com/3515615107/Lineage_Hide) · [Releases / 发布](https://github.com/3515615107/Lineage_Hide/releases)
