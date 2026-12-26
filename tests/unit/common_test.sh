@@ -714,7 +714,12 @@ area_with() {
             put(node + 4, property)
         }
         END {
-            for (i = 0; i < 128; i++) printf "\\%03o", i < 4 ? int(end / 256 ^ i) % 256 : 0
+            value = end
+            for (i = 0; i < 4; i++) {
+                printf "\\%03o", value % 256
+                value = int(value / 256)
+            }
+            for (i = 4; i < 128; i++) printf "\\%03o", 0
             for (i = 0; i < end + 8; i++) printf "\\%03o", byte[i]
         }')"
 }
