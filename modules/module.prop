@@ -1,6 +1,6 @@
 id=lineage_hide
 name=Lineage Hide
-version=1.1
+version=4.1
 versionCode=22
 author=GitHub@3515615107
 description=Hide LineageOS and other custom ROMs from third-party apps, with Zygisk and SUSFS.

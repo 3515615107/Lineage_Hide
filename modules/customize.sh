@@ -42,7 +42,7 @@ esac
 [ "$API" -ge 35 ] ||
     say "W The module is untested on versions before Android 15." "W 此模块未在 Android 15 之前的版本上测试。"
 
-extract "$MODPATH" module.prop common.sh config.json defaults_1.0.json post-fs-data.sh post-mount.sh \
+extract "$MODPATH" module.prop common.sh config.json defaults_legacy.json post-fs-data.sh post-mount.sh \
     service.sh boot-completed.sh properties.sh hide-files.sh uninstall.sh sepolicy.rule classes.dex \
     webroot/index.html zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
 . "$MODPATH/common.sh"
@@ -59,9 +59,9 @@ extract_tool "$MODPATH" rename_symbol
 old_module=/data/adb/modules/$MODID
 cp "$MODPATH/config.json" "$MODPATH/config_defaults.json"
 if [ -f "$old_module/config.json" ]; then
-    # Versions up to 1.0 did not keep their defaults.
+    # Older versions did not keep their defaults.
     old_defaults=$old_module/config_defaults.json
-    [ -f "$old_defaults" ] || old_defaults=$MODPATH/defaults_1.0.json
+    [ -f "$old_defaults" ] || old_defaults=$MODPATH/defaults_legacy.json
     [ ! -f "$old_module/config.json.invalid" ] || cp "$old_module/config.json.invalid" "$MODPATH"
     merge_config "$MODPATH" "$old_module/config.json" "$old_defaults" || {
         cp "$old_module/config.json" "$MODPATH/config.json.invalid"
@@ -69,7 +69,7 @@ if [ -f "$old_module/config.json" ]; then
             "W 已安装版本的配置无效，已保留为 config.json.invalid，并使用默认配置。"
     }
 fi
-rm -f "$MODPATH/defaults_1.0.json"
+rm -f "$MODPATH/defaults_legacy.json"
 
 # --- What belongs to the ROM ------------------------------------------------
 

@@ -207,14 +207,14 @@ The resulting module ZIP is written to `out/Lineage_Hide.zip`.
 
 ```json
 {
-  "version": "1.1",
+  "version": "4.1",
   "versionCode": 22,
-  "zipUrl": "https://github.com/3515615107/Lineage_Hide/releases/download/v1.1/Lineage_Hide.zip",
+  "zipUrl": "https://github.com/3515615107/Lineage_Hide/releases/download/v4.1/Lineage_Hide.zip",
   "changelog": "https://raw.githubusercontent.com/3515615107/Lineage_Hide/main/changelog.md"
 }
 ```
 
-`versionCode` has to grow with every release. Versions 2.0 to 4.0 went up to 21, and their users are not offered anything lower.
+`versionCode` has to grow with every release. Version 4.0 used 21, and 4.1 uses 22.
 
 ## Notes
 

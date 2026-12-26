@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1
+## 4.1
 
 ### New
 
@@ -42,22 +42,9 @@
 - `ro.boot.vbmeta.avb_version`, `hash_alg` and `size` replaced the real values of the device, and properties that a stock build lacks were created.
 - Placeholders such as `_______` in lists of services and features gave the ROM away; the entries are now missing.
 - Rebuilding all property areas could make running processes read wrong values. Only empty areas are rebuilt.
-- Users of versions 2.0 to 4.0 were not offered the update, because the version code had started again at 1.
-- `org.lineageos.jelly` is no longer disabled. If 1.0 or 4.0 has done so, the installation enables it again, also after 1.0 was removed. If you have disabled it yourself, it stays disabled.
+- Users of versions 2.0 to 4.0 are offered this update, since versionCode 22 follows their versionCode 21.
+- `org.lineageos.jelly` is no longer disabled. If an earlier version or 4.0 has done so, the installation enables it again, also after that version was removed. If you have disabled it yourself, it stays disabled.
 
 ### Contributors
 
 - [@ciroprogamer](https://github.com/ciroprogamer) for pull requests [#6](https://github.com/3515615107/Lineage_Hide/pull/6) and [#7](https://github.com/3515615107/Lineage_Hide/pull/7).
-
-## 1.0
-
-Initial public release of Lineage Hide.
-
-### Highlights
-
-- Zygisk native library with Binder service filtering, AssetManager resource hiding, system feature filtering, protected broadcast scrubbing, and reflection hiding.
-- Boot scripts for system property spoofing, package detection, command wrapping, and install-time library patching.
-- SUSFS integration for path scanning, hidden paths, UID filters, and open redirects.
-- Built-in WebUI with configuration editor, automatic save/apply on page leave, and Monet dynamic theme support.
-- Optional kernel patchers for procfs path scrubbing (`add_sus_lineage_hide.sh`) and expanded SELinux context hiding (`selinux_hide_expand.sh`).
-- GitHub Actions workflow that builds both Zygisk ABIs, fetches `jq-linux-arm64` from the upstream release, and packages `Lineage_Hide.zip`.

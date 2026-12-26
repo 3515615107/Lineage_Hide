@@ -161,8 +161,8 @@ NEW_TABLE='{"prop_fix_switch": true, "sync_props": {"a": "1", "b": "1", "new": "
 NO_FILES='"susfs_hide_paths":[],"susfs_redir_paths":[],"susfs_visible_packages":[]'
 expect "tables after an update" "{\"prop_fix_switch\":true,$NO_FILES,\"sync_props\":{\"a\":\"2\",\"new\":\"1\",\"own\":\"x\"}}" \
     "$(merged '{"prop_fix_switch": false, "sync_props": {"a": "2", "old": "1", "own": "x"}}' "$DEFAULT_TABLE" "$NEW_TABLE")"
-# 1.0 left them empty when it replaced 4.0.
-expect "tables that 1.0 has emptied" "{\"prop_fix_switch\":true,$NO_FILES,\"sync_props\":{\"a\":\"1\",\"b\":\"1\",\"new\":\"1\"}}" \
+# versionCode 1 left them empty when it replaced 4.0.
+expect "tables that the old version has emptied" "{\"prop_fix_switch\":true,$NO_FILES,\"sync_props\":{\"a\":\"1\",\"b\":\"1\",\"new\":\"1\"}}" \
     "$(merged '{"prop_fix_switch": false, "sync_props": {}}' "$DEFAULT_TABLE" "$NEW_TABLE")"
 expect "tables that the user has emptied" "{\"prop_fix_switch\":false,\"rom_names\":[],$NO_FILES,\"sync_props\":{}}" \
     "$(merged '{"rom_names": [], "prop_fix_switch": false, "sync_props": {}}' "$DEFAULT_TABLE" \
@@ -170,15 +170,15 @@ expect "tables that the user has emptied" "{\"prop_fix_switch\":false,\"rom_name
 expect "an entry of the wrong type is dropped" '["com.x"] ["/a"]' \
     "$(merged '{"exclude_packages": ["com.x"], "rom_names": [], "susfs_hide_paths": [5, "/a", null]}' "$DEFAULT_TABLE" "$(echo "$NEW_TABLE" | "$JQ" '.exclude_packages = []')" |
         "$JQ" -rc '"\(.exclude_packages) \(.susfs_hide_paths)"')"
-expect "SUSFS showed everything to excluded apps in 1.0" '["com.x"] ["com.x"]' \
+expect "SUSFS showed everything to excluded apps before" '["com.x"] ["com.x"]' \
     "$(merged '{"exclude_packages": ["com.x"]}' "$DEFAULT_TABLE" "$(echo "$NEW_TABLE" | "$JQ" '.exclude_packages = []')" |
         "$JQ" -rc '"\(.exclude_packages) \(.susfs_visible_packages)"')"
-# An update from 1.0 and 4.0, which had no rom_names, by a user who wants sqlite3 to stay.
+# An update from versionCode 1 and 4.0, which had no rom_names, by a user who wants sqlite3 to stay.
 "$JQ" '.susfs_hide_paths = (.susfs_hide_paths - ["/system/bin/sqlite3"] + ["/data/mine"])' \
-    "$ROOT_DIR/modules/defaults_1.0.json" > "$WORK_DIR/old.json"
+    "$ROOT_DIR/modules/defaults_legacy.json" > "$WORK_DIR/old.json"
 cp "$ROOT_DIR/modules/config.json" "$WORK_DIR/new_config/config.json"
-merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$ROOT_DIR/modules/defaults_1.0.json" || expect "merge" 0 1
-expect "an update from 1.0" "/data/adbroot /data/lineageos_updates /data/mine /data/ssh /system/addon.d" \
+merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$ROOT_DIR/modules/defaults_legacy.json" || expect "merge" 0 1
+expect "an update from versionCode 1" "/data/adbroot /data/lineageos_updates /data/mine /data/ssh /system/addon.d" \
     "$(config_list "$WORK_DIR/new_config" susfs_hide_paths | tr '\n' ' ' | sed 's/ $//')"
 expect "everything else is that of the new version" "$("$JQ" -S 'del(.susfs_hide_paths) | map_values(if type == "array" then sort else . end)' "$ROOT_DIR/modules/config.json")" \
     "$("$JQ" -S 'del(.susfs_hide_paths)' "$WORK_DIR/new_config/config.json")"
@@ -929,7 +929,7 @@ printf '#!/system/bin/sh\n[ $(exec /system/bin/id -u) -lt 10000 ] && exec cmd\n'
 echo other > "$TEST_ROOT/data/system/service"
 touch "$TEST_ROOT/data/system/pm_" "$TEST_ROOT/data/system/service_"
 remove_old_files
-expect "only files of 1.0 and 2.1 are removed" "service service_" "$(ls "$TEST_ROOT/data/system" | tr '\n' ' ' | sed 's/ $//')"
+expect "only files of the old version and 2.1 are removed" "service service_" "$(ls "$TEST_ROOT/data/system" | tr '\n' ' ' | sed 's/ $//')"
 TEST_ROOT=
 
 # --- properties.sh
@@ -1119,9 +1119,9 @@ switched_off() {
     [ -z "$2" ] || mkdir -p "$OLD/$2"
     (TEST_ROOT="$OLD" && switched_browser_off "$OLD/module" && echo yes || echo no)
 }
-expect "the browser and 1.0" yes "$(switched_off 1)"
+expect "the browser and versionCode 1" yes "$(switched_off 1)"
 expect "the browser and 4.0" yes "$(switched_off 21)"
-expect "the browser after 1.0 was removed" yes "$(switched_off "" data/system/lineage_hide)"
+expect "the browser after versionCode 1 was removed" yes "$(switched_off "" data/system/lineage_hide)"
 expect "the browser and 3.x, which left it alone" no "$(switched_off 20)"
 expect "the browser and a version with a filter" no "$(switched_off 21 module/hide-files.sh)"
 expect "the browser on a new installation" no "$(switched_off "")"

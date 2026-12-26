@@ -139,7 +139,7 @@ jobs:
           for required in \
             module.prop customize.sh common.sh post-fs-data.sh post-mount.sh service.sh \
             boot-completed.sh properties.sh hide-files.sh uninstall.sh sepolicy.rule \
-            config.json defaults_1.0.json webroot/index.html classes.dex \
+            config.json defaults_legacy.json webroot/index.html classes.dex \
             bin/jq_arm64 bin/jq_arm bin/rename_symbol_arm64 bin/rename_symbol_arm \
             bin/patch_osversion_arm64 bin/patch_osversion_arm \
             zygisk/arm64-v8a.so zygisk/armeabi-v7a.so

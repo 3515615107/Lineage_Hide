@@ -41,7 +41,7 @@ chmod 0755 "$STAGE/zygisk/"*.so
 for entry in \
     module.prop customize.sh common.sh post-fs-data.sh post-mount.sh service.sh \
     boot-completed.sh properties.sh hide-files.sh uninstall.sh sepolicy.rule \
-    config.json defaults_1.0.json webroot/index.html classes.dex \
+    config.json defaults_legacy.json webroot/index.html classes.dex \
     zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
 do
     [ -f "$STAGE/$entry" ] || { echo "staged module is missing $entry" >&2; exit 1; }

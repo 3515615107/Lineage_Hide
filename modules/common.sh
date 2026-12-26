@@ -94,7 +94,7 @@ update_config() {
 # removed since DEFAULTS, which that version came with, and follow the new defaults
 # otherwise.
 merge_config() {
-    # 1.0 emptied the tables of 4.0, and added entries of its own to the redirections.
+    # versionCode 1 emptied the tables of 4.0, and added entries of its own to the redirections.
     # Both versions could list libstagefright.so, which must stay visible.
     update_config "$1" --slurpfile old "$2" --slurpfile was "$3" '
         def list: if type == "array" then . else [] end;
@@ -216,8 +216,9 @@ susfs_is_available() {
     susfs_takes_paths || [ -w "${SUSFS_PROC}_path" ]
 }
 
-# switched_browser_off OLD_MODULE: true if 4.0 or 1.0 is installed there, which disabled the
-# ROM's browser, or if 1.0 was removed.  It has no uninstall.sh, so its folder is still there.
+# switched_browser_off OLD_MODULE: true if a versionCode 1 or 21 module is installed there,
+# which disabled the ROM's browser, or if the versionCode 1 module was removed.  It has no
+# uninstall.sh, so its folder is still there.
 switched_browser_off() {
     [ ! -d "$TEST_ROOT/data/system/lineage_hide" ] || return 0
     [ ! -e "$1/hide-files.sh" ] && grep -qsE '^versionCode=(1|21)[[:space:]]*$' "$1/module.prop"
@@ -362,7 +363,7 @@ mount_libraries() {
 
 # --- Earlier versions ------------------------------------------------------
 
-# Versions 1.0, 2.0 and 2.1 kept files in /data/system, where any app can look for them.
+# Earlier versions kept files in /data/system, where any app can look for them.
 remove_old_files() {
     local FILE
     rm -rf "$TEST_ROOT/data/system/lineage_hide"
