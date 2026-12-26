@@ -107,6 +107,13 @@ std::string resolve_package(JNIEnv *env, const zygisk::AppSpecializeArgs *args) 
     return slash == std::string::npos ? std::string() : data_dir.substr(slash + 1);
 }
 
+// webview_zygote and App Zygotes.  Android 10 and later start each of them with a label of its
+// own, such as "app_zygote", while those of apps end in their target SDK.  is_child_zygote
+// tells the same, but only if Zygisk passes the optional arguments in the right order.
+bool is_child_zygote(JNIEnv *env, const zygisk::AppSpecializeArgs *args) {
+    return jstr_to_str(env, args->se_info).ends_with("_zygote");
+}
+
 // The files of the module.  Zygisk's daemon opens their directory for each call of
 // getModuleDir(), so one descriptor serves the whole callback.
 class ModuleFiles {
@@ -192,7 +199,7 @@ public:
 
         ModuleFiles files(api_);
         const std::string package = resolve_package(env_, args);
-        const bool child_zygote = args->is_child_zygote && *args->is_child_zygote;
+        const bool child_zygote = is_child_zygote(env_, args);
         if (args->uid % kUidsPerUser < kAppUidStart) {
             // webview_zygote, which starts in every boot before the first app
             if (child_zygote) {
