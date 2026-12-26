@@ -27,6 +27,7 @@
 - On Android 17, the native services of all apps crashed on ROMs with an entry of their own in `seapp_contexts`. Files that ordinary apps cannot open are left alone now.
 - Before Android 15, App Zygotes are not allowed to open the copies of the ROM's overlays, so isolated services such as the pages of Chrome could not start.
 - The ROM's overlays stayed visible in the first boot after the installation, until an app with an App Zygote had run.
+- `Build.PRODUCT` kept the name of the ROM's product, such as `lineage_tegu`, in apps that Zygisk leaves out. Zygote gets the clean name now.
 - An app that was opened right after the unlock found some of the ROM's services and properties for a few seconds.
 - The library could not be loaded on kernels with pages of 16 KiB.
 - `patchs/add_sus_lineage_hide.sh` stopped on Linux 5.15 and later.

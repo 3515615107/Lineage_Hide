@@ -32,6 +32,12 @@ newline='
     case "$value" in ''|*"$newline"*) ;; *) echo "$name=$value" ;; esac
 done > "$MODDIR/rom_properties"
 
+# Zygote reads the name of the product now, for Build.PRODUCT in every app, also in those
+# that Zygisk leaves out.  The rest waits for properties.sh: with the fingerprint and the
+# incremental, for example, Android notices an OTA.
+prefix=$(rom_product_prefix)
+[ -z "$prefix" ] || rename_product '^ro[.]product[.](.*[.])?name(_for_attestation)?$' "$prefix" "$(rom_device)"
+
 # An OTA replaces the originals, so check the copies before zygote starts.
 # boot-completed.sh hides an original only if this ran in the same boot.
 if [ -s "$MODDIR/fd_aliases" ]; then
