@@ -45,6 +45,10 @@
 - Users of versions 2.0 to 4.0 were not offered the update, because the version code had started again at 1.
 - `org.lineageos.jelly` is no longer disabled. If 1.0 or 4.0 has done so, the installation enables it again, also after 1.0 was removed. If you have disabled it yourself, it stays disabled.
 
+### Contributors
+
+- [@ciroprogamer](https://github.com/ciroprogamer) for pull requests [#6](https://github.com/3515615107/Lineage_Hide/pull/6) and [#7](https://github.com/3515615107/Lineage_Hide/pull/7).
+
 ## 1.0
 
 Initial public release of Lineage Hide.
