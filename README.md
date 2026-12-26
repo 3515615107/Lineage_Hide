@@ -19,7 +19,7 @@ It combines a filter in `system_server`, an in-process native library, boot-time
 ## Requirements
 
 - KernelSU or APatch, or one of their forks. Magisk does not run the boot scripts that this module needs.
-- A Zygisk implementation such as NeoZygisk, ReZygisk or Zygisk Next
+- A Zygisk implementation such as NeoZygisk, ReZygisk or Zygisk Next. It has to load the module into the apps, too, so turn off its "Enforce DenyList", or choose "Unmount only", and do not exclude apps from modules. Apps that are left out still find the files of a few overlays, for example, and the pages of a browser among them can crash.
 - SUSFS for hiding files: in the kernel, together with the module of SUSFS, which installs the tool `ksu_susfs`, or as a loadable kernel module. Version 2.4 or newer hides all of them, older ones and the loadable one a part. Without SUSFS these files stay visible; the WebUI tells.
 - NoMount or Hybrid Mount: optional, see `libstagefright.so` above
 - An `arm64-v8a` or `armeabi-v7a` device. The module was used on Android 16 and compared with the framework classes of Android 10 to 17. On Android 10, `system_server` is not filtered, only the apps.
