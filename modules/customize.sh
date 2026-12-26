@@ -47,8 +47,8 @@ extract "$MODPATH" module.prop common.sh config.json defaults_1.0.json post-fs-d
     webroot/index.html zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
 . "$MODPATH/common.sh"
 susfs_is_available ||
-    say "W SUSFS does not answer, so the ROM's files stay visible.  Does the kernel include it, and is it switched on in the root manager?" \
-        "W SUSFS 无响应，ROM 文件将保持可见。请确认内核已集成 SUSFS，且已在 root 管理器中启用。"
+    say "W SUSFS does not answer, so the ROM's files stay visible.  Does the kernel include it, and is the module of SUSFS installed, which brings the tool ksu_susfs?" \
+        "W SUSFS 无响应，ROM 文件将保持可见。请确认内核已集成 SUSFS，并已安装提供 ksu_susfs 工具的 SUSFS 模块。"
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/hide-files.sh" 0 0 0755 # inotifyd runs it
 extract_tool "$MODPATH" jq
@@ -107,8 +107,13 @@ if [ -f "$dex" ]; then
     fi
 fi
 
-# Earlier versions disabled the ROM's browser.  Apps cannot see it any more.
-[ ! -f "$old_module/module.prop" ] || [ -f "$old_module/hide-files.sh" ] || pm enable org.lineageos.jelly >/dev/null 2>&1
+# Ordinary apps cannot see the ROM's browser any more.  If no earlier version of this module has
+# disabled it, the user has, and it stays so.
+browser=org.lineageos.jelly
+if switched_browser_off "$old_module" && disabled_by_shell "$browser" && pm enable "$browser" >/dev/null 2>&1; then
+    say "* The browser of LineageOS is on again.  An earlier version of this module had switched it off." \
+        "* 已重新启用 LineageOS 浏览器；此前由本模块的旧版本停用。"
+fi
 
 # --- Files of the ROM --------------------------------------------------------
 

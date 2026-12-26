@@ -102,7 +102,7 @@ merge_config() {
         . as $new | $old[0] as $old | $was[0] as $was | ($old | has("rom_names")) as $chosen |
         reduce keys[] as $key (.;
             $new[$key] as $now | $was[$key] as $before | $old[$key] as $current |
-            if ($old | has($key) | not) or $key == "system_packages" then .
+            if ($old | has($key) | not) then .
             elif $key == "exclude_packages" then .[$key] = ($current | list)
             elif ($now | type) == "array" then
                 .[$key] = (($current | list) - (($before | list) - $now) + ($now - ($before | list)) | unique)
@@ -118,6 +118,14 @@ merge_config() {
             (.[1] | startswith("/data/system/lineage_hide/") | not))) |
         # In these versions, SUSFS hid nothing from excluded apps.
         if $chosen then . else .susfs_visible_packages = (.susfs_visible_packages + .exclude_packages | unique) end'
+}
+
+# hide_services SECONDS: see zygisk/main/java/com/lineage_hide/module/HideServices.java.
+hide_services() {
+    # shellcheck disable=SC2046 # names without spaces
+    set -- "$1" $(cat "$MODDIR/hidden_services")
+    [ $# -eq 1 ] || CLASSPATH="$MODDIR/classes.dex" /system/bin/app_process /system/bin \
+        com.lineage_hide.module.HideServices "$@" >/dev/null 2>&1
 }
 
 # check_config DIR: replaces a DIR/config.json that is damaged, by an edit for example.
@@ -184,10 +192,43 @@ susfs_has() {
     ksu_susfs show enabled_features 2>/dev/null | grep -q "$1"
 }
 
-# susfs_is_available: the tool answers for the kernel, or a loadable version of
-# SUSFS offers its files in /proc.
+# susfs_takes_paths: the kernel answers, and the tool can hide something.  "ksud susfs" of
+# KernelSU Next only tells the version, also of the loadable SUSFS that it comes with.
+susfs_takes_paths() {
+    [ -n "$(susfs_version)" ] && susfs_knows add_sus_path
+}
+
+SUSFS_PROC="${SUSFS_PROC:-/proc/susfs}"
+
+# susfs_quiet: SUSFS writes each of its false answers to the kernel log, with the real path,
+# and an app can read the lines about itself.
+susfs_quiet() {
+    if susfs_takes_paths; then
+        ! susfs_knows enable_log || ksu_susfs enable_log 0 >/dev/null 2>&1
+    elif [ -w "${SUSFS_PROC}_enable_log" ]; then
+        echo 0 > "${SUSFS_PROC}_enable_log"
+    fi
+}
+
+# susfs_is_available: there is a way to hide files, with the tool or with the files that
+# a loadable SUSFS has in /proc.
 susfs_is_available() {
-    [ -n "$(susfs_version)" ] || [ -w /proc/susfs_path ]
+    susfs_takes_paths || [ -w "${SUSFS_PROC}_path" ]
+}
+
+# switched_browser_off OLD_MODULE: true if 4.0 or 1.0 is installed there, which disabled the
+# ROM's browser, or if 1.0 was removed.  It has no uninstall.sh, so its folder is still there.
+switched_browser_off() {
+    [ ! -d "$TEST_ROOT/data/system/lineage_hide" ] || return 0
+    [ ! -e "$1/hide-files.sh" ] && grep -qsE '^versionCode=(1|21)[[:space:]]*$' "$1/module.prop"
+}
+
+# disabled_by_shell PACKAGE: true if "pm disable" has done it, not the user in the settings.
+disabled_by_shell() {
+    dumpsys package "$1" | awk '
+        /^ *User [0-9]+:/ { found = / User 0:/ && / enabled=2( |$)/ }
+        found && /lastDisabledCaller: shell:/ { result = 1 }
+        END { exit !result }'
 }
 
 HYBRID_MOUNT=/data/adb/metamodule/hybrid-mount
@@ -623,6 +664,17 @@ rom_product_prefix() {
     product_prefix "$(sed -n 's/^ro[.]build[.]flavor=//p' "$TEST_ROOT/system/build.prop" 2>/dev/null)" "$(rom_device)"
 }
 
+# rename_product PATTERN PREFIX DEVICE: lineage_tegu becomes tegu in the values of the
+# properties whose name matches.
+rename_product() {
+    local NAME
+    getprop | awk -F '[][]' -v pattern="$1" -v product="$2$3" '
+        $2 ~ pattern && match($0, /: \[/) && index(substr($0, RSTART), product) { print $2 }
+    ' | while IFS= read -r NAME; do
+        resetprop -n "$NAME" "$(getprop "$NAME" | sed "s/$2$3/$3/g")"
+    done
+}
+
 # The device by the name that the ROM uses: ro.lineage.device, for example.
 rom_device() {
     local NAME DEVICE=
@@ -721,7 +773,7 @@ home_packages() {
 
 # Writes what belongs to the ROM to directory $1, for the Zygisk part and for
 # hide-files.sh.  Fails, and keeps the previous lists, if PackageManager does not
-# answer.  The list of system packages is part of config.json.
+# answer.
 write_rom_lists() {
     # The WebUI can ask for new lists while boot-completed.sh still writes them.
     mkdir -p "$STATE_DIR"
@@ -755,12 +807,14 @@ find_rom_lists() {
     echo "$PRODUCT" | grep . > "$1/rom_products.new"
     rom_texts "$1/rom_names.new" "$1/rom_words.new" > "$1/rom_texts.new"
     echo "$FACTS" | values signer > "$1/rom_signers.new"
+    echo "$FACTS" | values certificate > "$1/rom_certificates.new"
     (
         ROM_NAME_LIST="$1/rom_names.new" ROM_WORD_LIST="$1/rom_words.new" ROM_PRODUCT_LIST="$1/rom_products.new"
         rom_property_types
     ) > "$1/rom_types.new"
     echo "$FACTS" | values hidden > "$1/hidden_packages.txt.new"
     echo "$FACTS" | values uid > "$1/hidden_uids.new"
+    echo "$FACTS" | values app_id > "$1/hidden_app_ids.new"
     echo "$FACTS" | values path > "$1/hidden_paths.txt.new"
     echo "$FACTS" | values needed > "$1/needed_files.new"
     echo "$FACTS" | values own > "$1/own_files.new"
@@ -783,16 +837,55 @@ find_rom_lists() {
     {
         echo "$FACTS" | values system
         echo "$HOME_APPS"
-    } | grep . | sort -u > "$1/.system_packages" || return 1
-    update_config "$1" --rawfile list "$1/.system_packages" \
-        '.system_packages = ($list | split("\n") | map(select(length > 0)))' || return 1
-    rm -f "$1/.system_packages"
-    for LIST in rom_names rom_words rom_products rom_texts rom_signers rom_types hidden_packages.txt hidden_uids hidden_paths.txt hidden_services \
+    } | grep . | sort -u > "$1/system_packages.new" || return 1
+    for LIST in system_packages rom_names rom_words rom_products rom_texts rom_signers rom_certificates rom_types hidden_packages.txt hidden_uids hidden_app_ids hidden_paths.txt hidden_services \
         framework_names needed_files own_files property_readers names_used; do
-        [ -f "$1/$LIST.new" ] || continue
-        chmod 0644 "$1/$LIST.new"
-        mv -f "$1/$LIST.new" "$1/$LIST"
+        [ ! -f "$1/$LIST.new" ] || replace_list "$1/$LIST"
     done
+    write_visible_packages "$1"
+    # The root manager loads these rules at the next start.
+    {
+        grep -v '^deny untrusted_app_all ' "$1/sepolicy.rule" 2>/dev/null
+        rom_service_rules "$1/hidden_services"
+    } > "$1/sepolicy.rule.new" && replace_list "$1/sepolicy.rule"
+}
+
+# replace_list FILE: puts FILE.new in the place of FILE if it is different.
+replace_list() {
+    if cmp -s "$1.new" "$1"; then
+        rm -f "$1.new"
+        return
+    fi
+    chmod 0644 "$1.new"
+    # Otherwise the file can be empty after a loss of power.
+    sync "$1.new"
+    mv -f "$1.new" "$1"
+}
+
+# rom_service_rules LIST: a ROM can let all apps find one of its services, as LineageOS does
+# with its profiles, and native code then gets it without passing any filter.  Covers the
+# SELinux types that only services in LIST have.
+rom_service_rules() {
+    cat "$TEST_ROOT"/system/etc/selinux/*service_contexts "$TEST_ROOT"/system_ext/etc/selinux/*service_contexts \
+        "$TEST_ROOT"/product/etc/selinux/*service_contexts "$TEST_ROOT"/vendor/etc/selinux/*service_contexts \
+        "$TEST_ROOT"/odm/etc/selinux/*service_contexts 2>/dev/null | awk '
+        FILENAME != "-" { hidden[$1] = 1; next }
+        /^[^#]/ && split($2, label, ":") >= 4 { if ($1 in hidden) own[label[3]] = 1; else other[label[3]] = 1 }
+        END { for (type in own) if (!(type in other)) print "deny untrusted_app_all " type " service_manager find" }
+    ' "$1" - | sort
+}
+
+# write_visible_packages DIR: the packages that get unfiltered answers.
+write_visible_packages() {
+    preinstalled_and "$1" exclude_packages > "$1/visible_packages.new" && replace_list "$1/visible_packages"
+}
+
+# preinstalled_and DIR KEY: the preinstalled packages, and those that the user has listed under
+# KEY.  Nothing if the first list is damaged: without it, the module would treat the ROM's own
+# apps like all others, so it has to leave everybody alone.  Android itself is always in it.
+preinstalled_and() {
+    ! grep -qsx android "$1/system_packages" ||
+        { cat "$1/system_packages"; config_list "$1" "$2"; } 2>/dev/null | sort -u
 }
 
 # Changes with every build of the ROM.  The files of the framework would not do: other
@@ -1048,6 +1141,51 @@ label_of() {
     /system/bin/stat -c %C "$1"
 }
 
+SELINUX=/sys/fs/selinux
+
+# policy_allows DOMAIN TYPE CLASS PERMISSION...: asks the kernel.  Returns 1 if the SELinux
+# policy forbids it, and 2 if there is no such domain or type.
+policy_allows() {
+    local QUERY="u:r:$1:s0 u:object_r:$2:s0" CLASS="$SELINUX/class/$3" BITS=0 ANSWER
+    [ -e "$SELINUX/enforce" ] || return 0
+    shift 3
+    while [ $# -gt 0 ]; do
+        BITS=$((BITS | 1 << ($(cat "$CLASS/perms/$1") - 1)))
+        shift
+    done
+    # The answer is in the file that the question was written to, as long as it is open.
+    ANSWER=$({ echo "$QUERY $(cat "$CLASS/index") ffffffff" >&3 && cat <&3; } 3<> "$SELINUX/access" 2>/dev/null)
+    ANSWER=${ANSWER%% *}
+    case "$ANSWER" in ''|*[!0-9a-f]*) return 2 ;; esac
+    [ $((0x$ANSWER & BITS)) = "$BITS" ]
+}
+
+# readable_by_apps < files: those that ordinary apps may open.  The others need no copy, and
+# it could do harm: a process that has the UID of an app already, but not its domain yet,
+# may read the file, but not what is in RESOURCE_CACHE.
+readable_by_apps() {
+    local FILE TYPE YES=' ' NO=' '
+    while IFS= read -r FILE; do
+        TYPE=$(label_of "$FILE" 2>/dev/null | cut -d: -f3)
+        case "$YES$NO" in
+            *" $TYPE "*) ;;
+            *) if policy_allows untrusted_app "$TYPE" file open read; then YES="$YES$TYPE "; else NO="$NO$TYPE "; fi ;;
+        esac
+        case "$YES" in *" $TYPE "*) echo "$FILE" ;; esac
+    done
+}
+
+# True if a file can have a copy.  Since Android 17, native services of apps start in
+# zygote_next, which reads the seapp_contexts with the UID of the app to find its domain.
+# It crashes if one of these files is there but cannot be opened.
+can_have_copy() {
+    case "$1" in
+        *seapp_contexts)
+            policy_allows zygote_next resourcecache_data_file file open read
+            [ $? != 1 ] ;;
+    esac
+}
+
 # The copies must not fill up the storage.
 has_space_for() {
     local FREE
@@ -1071,7 +1209,8 @@ refresh_copies() {
     local MAP="$1" ORIGINAL COPY
     : > "$MAP.new"
     while IFS= read -r ORIGINAL; do
-        [ -f "$ORIGINAL" ] && ! names_rom_library "$ORIGINAL" && has_space_for "$ORIGINAL" || continue
+        [ -f "$ORIGINAL" ] && ! names_rom_library "$ORIGINAL" && can_have_copy "$ORIGINAL" &&
+            has_space_for "$ORIGINAL" || continue
         COPY=$(copy_path "$MAP" "$ORIGINAL")
         case "$ORIGINAL" in
             */libstagefright.so)
@@ -1088,7 +1227,8 @@ refresh_copies() {
             rm -f "$COPY.tmp"
             continue
         fi
-        if cmp -s "$COPY.tmp" "$COPY"; then
+        # Android can give the copies other labels after an OTA.
+        if cmp -s "$COPY.tmp" "$COPY" && [ "$(label_of "$COPY")" = "$(label_of "$ORIGINAL")" ]; then
             rm -f "$COPY.tmp"
         elif ! { chown "$(stat -c %u:%g "$ORIGINAL")" "$COPY.tmp" &&
             chmod "$(stat -c %a "$ORIGINAL")" "$COPY.tmp" &&
@@ -1122,11 +1262,19 @@ uid_gaps() {
         END { if (next_uid <= 19999) print next_uid "-19999" }'
 }
 
-# The app ids of the packages that system_server gives unfiltered answers to.
+# visible_app_ids DIR: the app IDs of these packages.
 visible_app_ids() {
-    config_list "$1" system_packages exclude_packages | awk '
-        FILENAME != "-" { id[$1] = $2 % 100000; next }
-        ($1 in id) && id[$1] >= 10000 { print id[$1] }' "$PACKAGES_LIST" - | sort -nu
+    awk '
+        NR == FNR { id[$1] = $2 % 100000; next }
+        ($1 in id) && id[$1] >= 10000 { print id[$1] }' "$PACKAGES_LIST" "$1/visible_packages" | sort -nu
+}
+
+# hidden_app_names DIR: the hidden packages that have an app ID of their own.
+hidden_app_names() {
+    awk '
+        FILENAME == ARGV[1] { hidden_id[$1] = 1; next }
+        FILENAME == ARGV[2] { if (($2 % 100000) in hidden_id) has_id[$1] = 1; next }
+        $1 in has_id' "$1/hidden_app_ids" "$PACKAGES_LIST" "$1/hidden_packages.txt"
 }
 
 # ordinary_uids LIST: the UID ranges of all apps, in every user and work
@@ -1204,6 +1352,131 @@ replace_in_index() {
     rm -f "$WORDS"
 }
 
+# rename_property AREA OLD NEW: gives a property another name, in place, so that no gap
+# stays behind and no pointer into the area goes wrong.  Only the last parts of the names
+# may differ, and both need the same space.  Bionic searches the entries below the same
+# parent as a binary tree, shorter names first, so the entry moves to another place in it.
+# Everything that a process could be reading is a single write of four bytes, and init may
+# add an entry at any time, so nothing is written if the area is no longer the same.
+rename_property() {
+    local WORDS AT BYTES COPY="$MODDIR/.area"
+    for _ in 1 2 3 4 5; do
+        cp "$1" "$COPY"
+        WORDS=$(moved_property "$2" "$3" < "$COPY")
+        [ -n "$WORDS" ] || break
+        cmp -s "$1" "$COPY" || continue
+        rm -f "$COPY"
+        echo "$WORDS" | while read -r AT BYTES; do
+            # shellcheck disable=SC2059 # octal escapes
+            printf "$BYTES" | dd of="$1" bs=4 seek="$AT" conv=notrunc 2>/dev/null
+        done
+        return 0
+    done
+    rm -f "$COPY"
+    return 1
+}
+
+# moved_property OLD NEW < area: what rename_property has to write, in this order, as the
+# number of a word and its four bytes.
+moved_property() {
+    cmp -l - /dev/zero 2>/dev/null | LC_ALL=C awk -v old="$1" -v new="$2" '
+        function octal(digits,    i, value) {
+            for (i = 1; i <= length(digits); i++) value = value * 8 + substr(digits, i, 1)
+            return value
+        }
+        function word(at) { return byte[at] + 256 * (byte[at + 1] + 256 * (byte[at + 2] + 256 * byte[at + 3])) }
+        function text(at,    out) {
+            for (; byte[at]; at++) out = out sprintf("%c", byte[at])
+            return out
+        }
+        function space(header, name) { return int((header + length(name) + 4) / 4) }
+        function comes_first(a, b) { return length(a) == length(b) ? (a "") < (b "") : length(a) < length(b) }
+        # Where the offset of the entry with this name is, or would have to be.
+        function place(parent, name,    at, node, other) {
+            for (at = parent + 16; word(at); at = node + (comes_first(name, other) ? 8 : 12)) {
+                node = start + word(at)
+                other = text(node + 20)
+                if (other == name) break
+            }
+            return at
+        }
+        function write_bytes(at,    i, out) {
+            for (i = 0; i < 4; i++) out = out sprintf("\\%03o", byte[at + i])
+            print at / 4, out
+        }
+        function write_word(at, value,    i) {
+            for (i = 0; i < 4; i++) { byte[at + i] = value % 256; value = int(value / 256) }
+            write_bytes(at)
+        }
+        function write_text(at, value,    i) {
+            for (i = 0; i < 4 * space(0, value); i++) byte[at + i] = code[substr(value, i + 1, 1)] + 0
+            for (i = 0; i < 4 * space(0, value); i += 4) write_bytes(at + i)
+        }
+        { byte[$1 - 1] = octal($2) }
+        END {
+            for (i = 1; i < 128; i++) code[sprintf("%c", i)] = i
+            start = 128 # the header of the area
+            count = split(old, from, ".")
+            if (split(new, to, ".") != count || space(96, old) != space(96, new) ||
+                space(20, from[count]) != space(20, to[count])) exit
+            parent = start
+            for (i = 1; i < count; i++) {
+                at = place(parent, from[i])
+                if (from[i] != to[i] || !word(at)) exit
+                parent = start + word(at)
+            }
+            at = place(parent, from[count])
+            entry = word(at)
+            node = start + entry
+            property = word(node + 4)
+            if (!entry || !property || word(node + 16) || text(start + property + 96) != old ||
+                word(place(parent, to[count]))) exit
+            left = word(node + 8)
+            right = word(node + 12)
+            if (left && right) {
+                for (last = start + right; word(last + 8); last = start + word(last + 8)) continue
+                write_word(last + 8, left)
+            }
+            write_word(at, right ? right : left)
+            write_word(node + 8, 0)
+            write_word(node + 12, 0)
+            write_text(node + 20, to[count])
+            write_word(node, length(to[count]))
+            write_text(start + property + 96, new)
+            write_word(place(parent, to[count]), entry)
+        }'
+}
+
+# substitutes PROPERTY: if it is one that init keeps about a service, prints those that it
+# would keep about others and that need the same space.  Leaves out the services with a
+# state that something in the configuration of init waits for.
+substitutes() {
+    local PREFIX
+    case "$1" in
+        init.svc.*) PREFIX=init.svc. ;;
+        init.svc_debug_pid.*) PREFIX=init.svc_debug_pid. ;;
+        ro.boottime.*) PREFIX=ro.boottime. ;;
+        *) return 0 ;;
+    esac
+    cat "$TEST_ROOT"/system/etc/init/*.rc "$TEST_ROOT"/*/etc/init/*.rc "$TEST_ROOT"/*/etc/init/hw/*.rc \
+        2>/dev/null | awk -v prefix="$PREFIX" -v old="$1" '
+        function space(header, name) { return int((header + length(name) + 4) / 4) }
+        function last(name) { sub(/.*[.]/, "", name); return name }
+        function fits(name) {
+            return space(96, name) == space(96, old) && space(20, last(name)) == space(20, last(old)) &&
+                substr(name, 1, length(name) - length(last(name))) == substr(old, 1, length(old) - length(last(old)))
+        }
+        $1 == "service" && !seen[$2]++ { names[++count] = $2 }
+        {
+            while (match($0, /init[.]svc[.][A-Za-z0-9_.-]+/)) {
+                used[substr($0, RSTART + 9, RLENGTH - 9)] = 1
+                $0 = substr($0, RSTART + RLENGTH)
+            }
+        }
+        END { for (i = 1; i <= count; i++) if (!(names[i] in used) && fits(prefix names[i])) print prefix names[i] }' |
+        grep -viE "$(rom_property_pattern)"
+}
+
 # drop_property_type DIR TYPE: makes the index name another type of the same
 # length instead of TYPE, and removes the area of TYPE, which must be empty.  A
 # made-up type would not match the SELinux label of its file.
@@ -1211,8 +1484,13 @@ drop_property_type() {
     local TYPE
     [ -f "$1/u:object_r:$2:s0" ] || return 0
     TYPE=$(tr '\000' '\n' < "$1/property_info" | sed -n 's/^u:object_r:\([a-z_]*\):s0$/\1/p' |
-        awk -v type="$2" 'length($0) == length(type) && $0 != type { print; exit }')
-    [ -n "$TYPE" ] && [ -f "$1/u:object_r:$TYPE:s0" ] || return 1
+        awk -v type="$2" 'length($0) == length(type) && $0 != type' | while IFS= read -r TYPE; do
+            [ -f "$1/u:object_r:$TYPE:s0" ] || continue
+            echo "$TYPE"
+            # Apps would find the properties of this one twice.
+            policy_allows untrusted_app "$TYPE" file open || break
+        done | tail -n 1)
+    [ -n "$TYPE" ] || return 1
     replace_in_index "$1/property_info" "^u:object_r:$2:s0\$" "u:object_r:$TYPE:s0"
     ! mentions "u:object_r:$2:s0" "$1/property_info" && rm "$1/u:object_r:$2:s0"
 }

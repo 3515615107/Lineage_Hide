@@ -16,6 +16,7 @@ build_id > "$MODDIR/framework_build"
 system_overlays < /proc/self/mountinfo > "$MODDIR/system_overlays"
 
 # Who gets unfiltered answers from system_server; see zygisk/main/cpp/server_filter.h.
+write_visible_packages "$MODDIR"
 visible_app_ids "$MODDIR" > "$MODDIR/visible_uids"
 
 # Some apps of the system get these values back; see zygisk/main/cpp/property_restore.h.
@@ -31,6 +32,12 @@ newline='
     case "$value" in ''|*"$newline"*) ;; *) echo "$name=$value" ;; esac
 done > "$MODDIR/rom_properties"
 
+# Zygote reads the name of the product now, for Build.PRODUCT in every app, also in those
+# that Zygisk leaves out.  The rest waits for properties.sh: with the fingerprint and the
+# incremental, for example, Android notices an OTA.
+prefix=$(rom_product_prefix)
+[ -z "$prefix" ] || rename_product '^ro[.]product[.](.*[.])?name(_for_attestation)?$' "$prefix" "$(rom_device)"
+
 # An OTA replaces the originals, so check the copies before zygote starts.
 # boot-completed.sh hides an original only if this ran in the same boot.
 if [ -s "$MODDIR/fd_aliases" ]; then
@@ -39,6 +46,12 @@ if [ -s "$MODDIR/fd_aliases" ]; then
     rm -f "$MODDIR/.fd_originals"
 fi
 remove_copies "$MODDIR/fd_aliases" "$CLEAN_COPIES"
+# Before Android 15, App Zygotes may not open the aliases; see zygisk/main/cpp/fd_alias.h.
+rm -f "$MODDIR/app_zygote_aliases"
+if policy_allows app_zygote resourcecache_data_file dir search &&
+    policy_allows app_zygote resourcecache_data_file file getattr open read; then
+    : > "$MODDIR/app_zygote_aliases"
+fi
 cat /proc/sys/kernel/random/boot_id > "$MODDIR/boot_id"
 rm -f "$MODDIR/system_filter_checked"
 

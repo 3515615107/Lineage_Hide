@@ -3,7 +3,9 @@
 #include "rom_packages.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
+#include <pthread.h>
 #include <string>
 #include <string_view>
 
@@ -14,7 +16,15 @@ struct {
     jmethodID current_thread, get_stack_trace, get_class_name, for_name, get_class_loader;
 } g{};
 bool g_ready = false;
-thread_local bool g_checking = false;
+// Set while a thread looks at its callers.  Not thread_local: for versions before Android 10
+// the compiler makes that a key with a destructor in this library, which SUSFS hides from
+// the memory map, so an app would find a pointer into memory that seems not to exist.
+pthread_key_t g_checking;
+
+bool is_checking() { return pthread_getspecific(g_checking) != nullptr; }
+void set_checking(bool checking) {
+    pthread_setspecific(g_checking, reinterpret_cast<void *>(static_cast<std::uintptr_t>(checking)));
+}
 
 void clear_exception(JNIEnv *env) {
     if (env->ExceptionCheck()) env->ExceptionClear();
@@ -59,11 +69,11 @@ enum class Answer { kContinue, kYes, kNo };
 // Asks about each caller, the innermost first.
 template <typename Visitor>
 bool walk(JNIEnv *env, Visitor visit, bool at_end) {
-    if (!g_ready || g_checking || env->ExceptionCheck() || env->PushLocalFrame(8) < 0) {
-        if (!g_ready || !g_checking) clear_exception(env);
+    if (!g_ready || is_checking() || env->ExceptionCheck() || env->PushLocalFrame(8) < 0) {
+        if (!g_ready || !is_checking()) clear_exception(env);
         return false;
     }
-    g_checking = true;
+    set_checking(true);
     jobject thread = env->CallStaticObjectMethod(g.thread, g.current_thread);
     auto stack = thread && !env->ExceptionCheck()
                      ? static_cast<jobjectArray>(env->CallObjectMethod(thread, g.get_stack_trace))
@@ -83,7 +93,7 @@ bool walk(JNIEnv *env, Visitor visit, bool at_end) {
     }
     clear_exception(env);
     env->PopLocalFrame(nullptr);
-    g_checking = false;
+    set_checking(false);
     return answer == Answer::kContinue ? at_end : answer == Answer::kYes;
 }
 } // namespace
@@ -117,7 +127,8 @@ bool prepare_caller_check(JNIEnv *env) {
             g.framework_loader = loader ? env->NewGlobalRef(loader) : nullptr;
             g.thread = static_cast<jclass>(env->NewGlobalRef(thread));
             g.class_class = static_cast<jclass>(env->NewGlobalRef(class_class));
-            g_ready = !env->ExceptionCheck() && g.framework_loader && g.thread && g.class_class;
+            g_ready = !env->ExceptionCheck() && g.framework_loader && g.thread && g.class_class &&
+                      pthread_key_create(&g_checking, nullptr) == 0;
         }
     }
     clear_exception(env);
@@ -150,4 +161,4 @@ bool is_framework_class(JNIEnv *env, jclass clazz) {
     return same;
 }
 
-bool checking_caller() { return g_checking; }
+bool checking_caller() { return g_ready && is_checking(); }

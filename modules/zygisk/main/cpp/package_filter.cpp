@@ -819,6 +819,10 @@ bool init(JNIEnv *env) {
 
 bool ready() { return g_ready; }
 
+std::optional<cert_scrub::Digest> exchange_digest(const cert_scrub::Digest &asked) {
+    return cert_scrub::exchange_digest(asked, rom_certificates(), rom_signers(), g_manufacturer);
+}
+
 jobject read_activity(JNIEnv *env, jobject reply) {
     env->CallVoidMethod(reply, g.set_data_position, 0);
     const jint exception = env->CallIntMethod(reply, g.read_exception);

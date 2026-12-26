@@ -52,12 +52,13 @@ planned= # for the modes that hide what the last search has found
 case "$mode" in --saved | --held) planned=1 ;; esac
 [ -z "$planned" ] || [ -s "$PLAN" ] || exit 0
 
+covered=$(foreign_mounts < /proc/self/mountinfo | tr '\n' ' ')
 uncover_rom_files || log "files that other modules have replaced may still mention the ROM"
 build=$(build_id)
 
 # --- SUSFS -----------------------------------------------------------------
 
-if [ -n "$(susfs_version)" ]; then
+if susfs_takes_paths; then
     path_command=add_sus_path_loop
     susfs_knows "$path_command" || path_command=add_sus_path
     maps=
@@ -72,12 +73,12 @@ if [ -n "$(susfs_version)" ]; then
     redirects=
     ! susfs_is_from 2 4 || ! susfs_reports_errors || redirects=1
 else
-    # A loadable version that no tool can talk to.
-    add_path() { [ -w /proc/susfs_path ] && echo "add $1" > /proc/susfs_path; }
-    add_map() { [ -w /proc/susfs_map ] && echo "add $1" > /proc/susfs_map; }
-    add_redirect() { echo "add_open_redirect $1 $2 3" > /proc/susfs_open_redirect; }
+    # A loadable version without a tool that hides something.
+    add_path() { [ -w "${SUSFS_PROC}_path" ] && echo "add $1" > "${SUSFS_PROC}_path"; }
+    add_map() { [ -w "${SUSFS_PROC}_map" ] && echo "add $1" > "${SUSFS_PROC}_map"; }
+    add_redirect() { echo "add_open_redirect $1 $2 3" > "${SUSFS_PROC}_open_redirect"; }
     redirects=
-    [ ! -w /proc/susfs_open_redirect ] || redirects=1
+    [ ! -w "${SUSFS_PROC}_open_redirect" ] || redirects=1
 fi
 
 # --- Who sees the files ----------------------------------------------------
@@ -93,7 +94,7 @@ else
     # The apps that are told about the ROM's packages have to be able to read their
     # files, and so do those that the user has chosen.  Those with the user ID of the
     # system see everything anyway.
-    config_list "$MODDIR" system_packages susfs_visible_packages | sort -u | awk '
+    preinstalled_and "$MODDIR" susfs_visible_packages | awk '
         FILENAME != "-" { if ($2 % 100000 >= 10000) app[$1] = 1; next }
         $1 in app' "$PACKAGES_LIST" -
 fi > "$MODDIR/.viewers"
@@ -133,7 +134,7 @@ filter_works() {
 }
 
 set_filter() {
-    ksu_susfs set_sus_path_uid_filter "$viewers" >/dev/null 2>&1 && filter_works
+    [ -n "$viewers" ] && ksu_susfs set_sus_path_uid_filter "$viewers" >/dev/null 2>&1 && filter_works
 }
 
 filter=
@@ -144,12 +145,35 @@ elif set_filter; then
     filter=1
 elif [ -n "$planned" ]; then
     # Without the filter, only a plan for this case is safe.
-    grep -qx unfiltered "$PLAN" || exit 0
+    grep -qx unfiltered "$PLAN" || {
+        log "the UID filter of SUSFS does not work yet; the files stay visible for now"
+        exit 0
+    }
 else
     log "SUSFS has no UID filter; the ROM's packages stay visible as files"
 fi
 
+# getpriority() tells an app which IDs have a running process.  There is one list for all
+# modules, too, and those of the user are set later, in boot-completed.sh.
+[ "$mode" != --saved ] || ! susfs_knows set_priority_uid_filter ||
+    ksu_susfs set_priority_uid_filter "$(hidden_app_names "$MODDIR" | tr '\n' ',' | sed 's/,$//')" >/dev/null 2>&1
+
 # --- Search ----------------------------------------------------------------
+
+# existing < patterns of paths
+existing() {
+    local LINE FILE
+    while IFS= read -r LINE; do
+        for FILE in $LINE; do [ ! -e "$FILE" ] || echo "$FILE"; done
+    done
+}
+
+# The directories that Android keeps for the ROM's packages.
+package_data() {
+    # Android 10, and later versions for apps made for it, let everybody ask for these.
+    sed 's#.*#/data/user/*/&\n/data/user_de/*/&\n/data/misc/profiles/cur/*/&\n/data/misc/profiles/ref/&#' \
+        "$MODDIR/hidden_packages.txt"
+}
 
 # Files and directories that match the patterns in config.json.
 config_paths() {
@@ -169,10 +193,10 @@ EOF
 search() {
     local LINE APK
     if [ -n "$filter" ]; then
-        # With the idmap of each overlay.
-        sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap#' "$MODDIR/hidden_paths.txt"
-    fi | while IFS= read -r LINE; do [ ! -e "$LINE" ] || echo "$LINE"; done |
-        without_needed "$MODDIR/needed_files" > "$MODDIR/.packages"
+        # With the idmap of each overlay, and the compiled code of each app.
+        sed 'p; s#^/##; s#/#@#g; s#.*#/data/resource-cache/&@idmap\n/data/dalvik-cache/*/&@*classes.dex\n/data/dalvik-cache/*/&@*classes.vdex\n/data/dalvik-cache/*/&@*classes.art#' \
+            "$MODDIR/hidden_paths.txt"
+    fi | existing | without_needed "$MODDIR/needed_files" > "$MODDIR/.packages"
     {
         {
             config_paths
@@ -211,7 +235,8 @@ search() {
     # mount_libraries.
     media_libraries >> "$MODDIR/.shared"
 
-    sort -u "$MODDIR/.named" "$MODDIR/.packages" | while IFS= read -r LINE; do
+    # What lies in /data comes last.
+    sort -ru "$MODDIR/.named" "$MODDIR/.packages" | while IFS= read -r LINE; do
         APK="$LINE/${LINE##*/}.apk"
         if [ -f "$APK" ] && has_isolated_service "$APK"; then
             printf 'package\t%s\n' "$LINE"
@@ -237,13 +262,14 @@ search() {
         ' "$MODDIR/.named" "$MODDIR/.packages" -
         cat "$MODDIR/.rom_held"
     } | sort -u | sed "s/^/map$TAB/"
+    [ -z "$filter" ] || package_data | existing | sort -u | sed "s/^/data$TAB/"
     rm -f "$MODDIR/.named" "$MODDIR/.packages" "$MODDIR/.config" "$MODDIR/.shared" "$MODDIR/.in_use"
 }
 
 # copies < files: brings the copies up to date.
 copies() {
     local FILES LINE COPY
-    FILES=$(cat)
+    FILES=$(readable_by_apps)
     echo "$FILES" | refresh_copies "$CLEAN_COPIES"
     echo "$FILES" | while IFS= read -r LINE; do
         COPY=$(awk -F '\t' -v file="$LINE" '$1 == file { print $2 }' "$CLEAN_COPIES")
@@ -317,17 +343,41 @@ redirect_file() {
 # kernel drops the file from its cache.  It keeps files that somebody watches;
 # this process sleeps until one of them is deleted.
 keep_in_memory() {
-    local TYPE FILE COPY ITEM
+    cat > "$MODDIR/.keep"
+    # It ends at once if one of them is missing, and these can go at any time.
+    watch_files data < "$MODDIR/.keep"
+    watch_files path map copy redirect < "$MODDIR/.keep"
+    rm -f "$MODDIR/.keep"
+}
+
+# watch_files TYPES < lines of a plan
+watch_files() {
+    local TYPE FILE COPY ITEM TYPES=" $* "
     set --
     while IFS="$TAB" read -r TYPE FILE COPY; do
-        case "$TYPE" in path | map | copy | redirect) ;; *) continue ;; esac
+        case "$TYPES" in *" $TYPE "*) ;; *) continue ;; esac
         for ITEM in "$FILE" "$COPY"; do
-            case "$ITEM" in *:*) continue ;; esac # precedes the event
+            case "$ITEM" in
+                *:*) continue ;; # precedes the event
+                # Android replaces the compiled code, and SUSFS looks it up again.
+                /data/dalvik-cache/*) continue ;;
+                # Android could not lock the storage of another user while a file is in use.
+                /data/user/[1-9]*) continue ;;
+            esac
             [ ! -e "$ITEM" ] || set -- "$@" "$ITEM:D"
         done
     done
     # The lock must not stay open.
     [ $# = 0 ] || setsid inotifyd /system/bin/true "$@" </dev/null >/dev/null 2>&1 9>&- &
+}
+
+# True if another module has mounted something over the file.
+is_covered() {
+    local MOUNT
+    for MOUNT in $covered; do
+        case "$1/" in "$MOUNT/"*) return 0 ;; esac
+    done
+    return 1
 }
 
 # hide < lines of a plan: notes in DONE what has worked.
@@ -340,7 +390,12 @@ hide() {
                 add_path "$FILE" || {
                     REFUSED=$((REFUSED + 1))
                     continue
-                } ;;
+                }
+                # SUSFS looks it up in the kernel's own view, where it is that of the other
+                # module, which apps do not see.
+                ! is_covered "$FILE" || [ -L "$FILE" ] || add_path "$FILE" add_sus_path ;;
+            # These are many, and SUSFS would look up each path at the start of every app.
+            data) add_path "$FILE" add_sus_path || continue ;;
             map) add_map "$FILE" || continue ;;
             package)
                 # Its isolated processes open the APK; SUSFS would hide it from them.
@@ -390,7 +445,7 @@ aliases_in_use() {
     apps | descriptors | grep -qF -- "-> $(head -n 1 "$MODDIR/fd_aliases" | cut -f2)"
 }
 
-# True if the Zygisk of this boot is known to run the module in App Zygotes, which
+# True if the Zygisk of this boot is known to run the module in child zygotes, which
 # not every one does; see zygisk/main/cpp/zygisk_record.h.
 app_zygotes_are_covered() {
     [ -s "$APP_ZYGOTES" ] &&
@@ -408,6 +463,11 @@ original_in_use() {
         descriptors | file_targets | grep -qxF -f "$MODDIR/.rom_held"
 }
 
+# With an enforced denylist, for example, or because the user has excluded an app.
+note_left_out() {
+    set_note "$MODDIR" "Zygisk leaves out some apps, so they see the ROM: check its denylist and exclusions / Zygisk 未在部分应用中加载模块，请检查其排除列表"
+}
+
 # An App Zygote starts its children with the user ID of an app, and each child opens
 # every inherited file once more, by its path.  If that path is hidden, the child
 # aborts, and with it an isolated service of the app: the tabs of a browser, for
@@ -417,11 +477,16 @@ held_files_can_go() {
     if ! { [ -s "$MODDIR/fd_aliases" ] && [ "$(cat "$MODDIR/boot_id" 2>/dev/null)" = "$boot" ] &&
         wait_until aliases_in_use; }; then
         log "files held by zygote stay visible: no process uses the aliases; is Zygisk active?"
+        [ ! -s "$MODDIR/fd_aliases" ] || ! original_in_use || note_left_out
+    elif [ ! -e "$MODDIR/app_zygote_aliases" ]; then
+        log "files held by zygote stay visible: this Android does not let App Zygotes open the aliases"
     elif ! app_zygotes_are_covered; then
-        log "files held by zygote stay visible until the module has run in an App Zygote"
+        log "files held by zygote stay visible until the module has run in webview_zygote or an App Zygote"
+        ! original_in_use || note_left_out
         [ -n "$mode" ] || wait_for_app_zygote
     elif original_in_use; then
         log "files held by zygote stay visible: an app runs without the module"
+        note_left_out
     else
         return 0
     fi

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <unistd.h>
 
 namespace {
@@ -11,6 +12,8 @@ std::vector<std::string> g_packages;
 std::vector<std::string> g_paths;
 std::vector<std::string> g_services;
 std::vector<std::string> g_signers;
+std::vector<std::string> g_certificates;
+std::vector<std::string> g_hidden_app_ids;
 std::vector<std::string> g_framework_names;
 // "org.lineageos." for the package org.lineageos.etar.
 std::vector<std::string> g_namespaces;
@@ -64,12 +67,14 @@ std::vector<std::string> read_list(int list_fd) {
         close(list_fd);
         return list;
     }
-    char line[512];
-    while (std::fgets(line, sizeof(line), file)) {
-        std::string_view name(line);
+    char *line = nullptr;
+    std::size_t capacity = 0;
+    for (ssize_t length; (length = getline(&line, &capacity, file)) > 0;) {
+        std::string_view name(line, static_cast<std::size_t>(length));
         while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.remove_suffix(1);
         if (!name.empty() && name.front() != '#') list.emplace_back(name);
     }
+    std::free(line);
     std::fclose(file);
     std::sort(list.begin(), list.end());
     return list;
@@ -151,6 +156,8 @@ void load_hidden_packages(int list_fd) {
 
 void load_hidden_uids(int list_fd) { g_uids = read_list(list_fd); }
 
+void load_hidden_app_ids(int list_fd) { g_hidden_app_ids = read_list(list_fd); }
+
 void set_installed_check(InstalledCheck check) { g_is_installed = check; }
 
 void load_hidden_paths(int list_fd) { g_paths = read_list(list_fd); }
@@ -159,6 +166,20 @@ void load_rom_signers(int list_fd) { g_signers = read_list(list_fd); }
 
 const std::vector<std::string> &rom_names() { return g_names; }
 const std::vector<std::string> &rom_signers() { return g_signers; }
+
+void load_rom_certificates(int list_fd) { g_certificates = read_list(list_fd); }
+
+std::vector<std::vector<std::uint8_t>> rom_certificates() {
+    const auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+    std::vector<std::vector<std::uint8_t>> certificates;
+    for (const std::string &line : g_certificates) {
+        auto &certificate = certificates.emplace_back();
+        for (std::size_t i = 0; i + 1 < line.size(); i += 2) {
+            certificate.push_back(static_cast<std::uint8_t>(digit(line[i]) << 4 | digit(line[i + 1])));
+        }
+    }
+    return certificates;
+}
 
 void load_hidden_services(int list_fd) { g_services = read_list(list_fd); }
 
@@ -211,10 +232,18 @@ bool hide_package(std::string_view package) {
     return std::binary_search(g_packages.begin(), g_packages.end(), package, std::less<>());
 }
 
+constexpr int kUidsPerUser = 100000;
+
 bool is_hidden_app(std::string_view package, int uid) {
-    constexpr int kUidsPerUser = 100000;
     const std::string entry = std::string(package) + ' ' + std::to_string(uid % kUidsPerUser);
     return hide_package(package) && std::find(g_uids.begin(), g_uids.end(), entry) != g_uids.end();
+}
+
+bool is_hidden_uid(int uid) {
+    const int app_id = uid % kUidsPerUser;
+    // Those of Android itself are no secret, nor are those of isolated processes.
+    return app_id >= 10000 && app_id < 20000 &&
+           std::binary_search(g_hidden_app_ids.begin(), g_hidden_app_ids.end(), std::to_string(app_id));
 }
 
 bool hide_system_path(std::string_view path) {

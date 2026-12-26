@@ -104,8 +104,8 @@ void log_detach() {
     pthread_mutex_unlock(&g_log_mutex);
 }
 
-void log_report_app_zygote() {
-    const std::string line = std::string(zygisk_record::kAppZygoteReport) + "\n";
+void log_report_child_zygote() {
+    const std::string line = std::string(zygisk_record::kChildZygoteReport) + "\n";
     pthread_mutex_lock(&g_log_mutex);
     const int fd = g_log_socket.load(std::memory_order_relaxed);
     if (fd >= 0) send_all(fd, line.data(), line.size(), true);
@@ -139,8 +139,8 @@ void log_handle_companion(int client_fd) {
                 close(client_fd);
                 return;
             }
-            if (line == zygisk_record::kAppZygoteReport) {
-                zygisk_record::note_app_zygote();
+            if (line == zygisk_record::kChildZygoteReport) {
+                zygisk_record::note_child_zygote();
             } else {
                 emit_log_line(line);
             }
