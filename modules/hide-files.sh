@@ -145,7 +145,10 @@ elif set_filter; then
     filter=1
 elif [ -n "$planned" ]; then
     # Without the filter, only a plan for this case is safe.
-    grep -qx unfiltered "$PLAN" || exit 0
+    grep -qx unfiltered "$PLAN" || {
+        log "the UID filter of SUSFS does not work yet; the files stay visible for now"
+        exit 0
+    }
 else
     log "SUSFS has no UID filter; the ROM's packages stay visible as files"
 fi
@@ -460,6 +463,11 @@ original_in_use() {
         descriptors | file_targets | grep -qxF -f "$MODDIR/.rom_held"
 }
 
+# With an enforced denylist, for example, or because the user has excluded an app.
+note_left_out() {
+    set_note "$MODDIR" "Zygisk leaves out some apps, so they see the ROM: check its denylist and exclusions / Zygisk 未在部分应用中加载模块，请检查其排除列表"
+}
+
 # An App Zygote starts its children with the user ID of an app, and each child opens
 # every inherited file once more, by its path.  If that path is hidden, the child
 # aborts, and with it an isolated service of the app: the tabs of a browser, for
@@ -469,13 +477,16 @@ held_files_can_go() {
     if ! { [ -s "$MODDIR/fd_aliases" ] && [ "$(cat "$MODDIR/boot_id" 2>/dev/null)" = "$boot" ] &&
         wait_until aliases_in_use; }; then
         log "files held by zygote stay visible: no process uses the aliases; is Zygisk active?"
+        [ ! -s "$MODDIR/fd_aliases" ] || ! original_in_use || note_left_out
     elif [ ! -e "$MODDIR/app_zygote_aliases" ]; then
         log "files held by zygote stay visible: this Android does not let App Zygotes open the aliases"
     elif ! app_zygotes_are_covered; then
         log "files held by zygote stay visible until the module has run in webview_zygote or an App Zygote"
+        ! original_in_use || note_left_out
         [ -n "$mode" ] || wait_for_app_zygote
     elif original_in_use; then
         log "files held by zygote stay visible: an app runs without the module"
+        note_left_out
     else
         return 0
     fi
