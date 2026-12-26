@@ -163,11 +163,7 @@ fix_build() {
 [ "$("$JQ" .prop_fix_switch "$MODDIR/config.json")" != true ] || fix_build
 
 # The name of the product that was built, such as lineage_tegu.
-[ -z "$prefix" ] || getprop | awk -F '[][]' -v product="$prefix$device" '
-    match($0, /: \[/) && index(substr($0, RSTART), product) { print $2 }
-' | while IFS= read -r prop; do
-    set_prop "$prop" "$(getprop "$prop" | sed "s/$prefix$device/$device/g")"
-done
+[ -z "$prefix" ] || rename_product . "$prefix" "$device"
 
 # Values can hold any character, so they must not become part of a command.
 getprop | rom_traces | sed -n 's/^value\t//p' | while IFS= read -r prop; do

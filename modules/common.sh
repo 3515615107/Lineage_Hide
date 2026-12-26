@@ -664,6 +664,17 @@ rom_product_prefix() {
     product_prefix "$(sed -n 's/^ro[.]build[.]flavor=//p' "$TEST_ROOT/system/build.prop" 2>/dev/null)" "$(rom_device)"
 }
 
+# rename_product PATTERN PREFIX DEVICE: lineage_tegu becomes tegu in the values of the
+# properties whose name matches.
+rename_product() {
+    local NAME
+    getprop | awk -F '[][]' -v pattern="$1" -v product="$2$3" '
+        $2 ~ pattern && match($0, /: \[/) && index(substr($0, RSTART), product) { print $2 }
+    ' | while IFS= read -r NAME; do
+        resetprop -n "$NAME" "$(getprop "$NAME" | sed "s/$2$3/$3/g")"
+    done
+}
+
 # The device by the name that the ROM uses: ro.lineage.device, for example.
 rom_device() {
     local NAME DEVICE=

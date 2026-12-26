@@ -1006,6 +1006,29 @@ ro.build.flavor=y-userdebug" "$(properties_after '.prop_fix_switch = false' | he
 # The name of the product shows a ROM whose name nobody knows, and the user has changed it.
 expect "an unknown product" y "$(PREFIX=unheard_y FLAVOR=unheard_y-userdebug properties_after '.sync_props += {"ro.build.flavor": "y-user"}' | sed -n 's/^ro.product.vendor.name=//p')"
 
+# Before zygote starts, only the names of the product change.
+TEST_ROOT="$WORK_DIR/early_root"
+mkdir -p "$TEST_ROOT/system"
+echo ro.build.flavor=lineage_y-userdebug > "$TEST_ROOT/system/build.prop"
+rm -rf "$PROPERTIES"
+mkdir "$PROPERTIES"
+while IFS='=' read -r NAME VALUE; do echo "$VALUE" > "$PROPERTIES/$NAME"; done <<EOF
+ro.build.fingerprint=x/lineage_y/y:16/ID/1:userdebug/test-keys
+ro.build.flavor=lineage_y-userdebug
+ro.product.device=y
+ro.product.name=lineage_y
+ro.product.name_for_attestation=lineage_y
+ro.product.system.name=mainline
+ro.product.vendor.name=lineage_y_global
+EOF
+cp -r "$PROPERTIES" "$WORK_DIR/early_before"
+eval "$(sed -n '/^prefix=[$](rom_product_prefix)$/,/rename_product/p' "$ROOT_DIR/modules/post-fs-data.sh")"
+expect "what zygote reads" "ro.product.name=y
+ro.product.name_for_attestation=y
+ro.product.vendor.name=y_global" "$(cd "$PROPERTIES" && for NAME in *; do
+    cmp -s "$NAME" "$WORK_DIR/early_before/$NAME" || echo "$NAME=$(cat "$NAME")"
+done)"
+
 # An entry that shares its area with others must not leave a gap there.
 eval "$(sed -n '/^remove_property() {$/,/^}$/p' "$ROOT_DIR/modules/properties.sh")"
 set_prop() { [ "$1" = ro.lineage.stubborn ] || resetprop -n "$1" "$2"; }
