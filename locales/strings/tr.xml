@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! ZIP içinde dosya eksik: %s</string>
+  <string name="unsupported_arch">! Desteklenmeyen mimari: %s</string>
+  <string name="need_root_manager">! Bu modül için KernelSU veya APatch ya da bunların bir çatalı gerekir.</string>
+  <string name="untested_android">W Bu modül Android 15 öncesi sürümlerde test edilmemiştir.</string>
+  <string name="susfs_unavailable">W SUSFS yanıt vermiyor, bu yüzden ROM dosyaları görünür kalır. Çekirdek SUSFS içeriyor mu ve ksu_susfs aracını sağlayan SUSFS modülü kurulu mu?</string>
+  <string name="invalid_config">W Yüklü sürümün yapılandırması geçersiz. config.json.invalid olarak korundu ve varsayılanlar uygulanıyor.</string>
+  <string name="finding_rom">* ROM'a ait olanlar belirleniyor.</string>
+  <string name="packagemanager_no_answer">! PackageManager yanıt vermiyor.</string>
+  <string name="hidden_packages">* Uygulamalardan gizlenen paketler: %s. Bir uygulamanın bunları görmesini istiyorsanız WebUI'de onu hariç tutup yeniden başlatın.</string>
+  <string name="browser_reenabled">* LineageOS tarayıcısı yeniden etkinleştirildi. Bu modülün önceki bir sürümü onu devre dışı bırakmıştı.</string>
+  <string name="searching_files">* ROM dosyaları aranıyor.</string>
+  <string name="note_zygisk_inactive">Zygisk etkin değil, bu yüzden uygulamalar filtrelenmiyor</string>
+  <string name="note_zygisk_left_out">Zygisk bazı uygulamaları atlıyor, bu yüzden ROM'u görüyorlar: denylist ve hariç tutma listesini kontrol edin</string>
+  <string name="note_disabled_no_app">Kapalı: hiçbir uygulama başlatılamadı</string>
+</resources>

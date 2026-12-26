@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! ZIP にファイルがありません: %s</string>
+  <string name="unsupported_arch">! サポートされていないアーキテクチャです: %s</string>
+  <string name="need_root_manager">! このモジュールには KernelSU または APatch、またはそのフォークが必要です。</string>
+  <string name="untested_android">W このモジュールは Android 15 より前のバージョンではテストされていません。</string>
+  <string name="susfs_unavailable">W SUSFS が応答しないため、ROM のファイルは表示されたままです。カーネルに SUSFS が含まれ、ksu_susfs ツールを提供する SUSFS モジュールがインストールされていますか？</string>
+  <string name="invalid_config">W インストール済みバージョンの設定が無効です。config.json.invalid として保存し、既定値を使用します。</string>
+  <string name="finding_rom">* ROM に属するものを検出しています。</string>
+  <string name="packagemanager_no_answer">! PackageManager が応答しません。</string>
+  <string name="hidden_packages">* アプリから隠しているパッケージ: %s。アプリに見せるには WebUI で除外して再起動してください。</string>
+  <string name="browser_reenabled">* LineageOS のブラウザーが再び有効になりました。以前のバージョンのこのモジュールが無効にしていました。</string>
+  <string name="searching_files">* ROM のファイルを検索しています。</string>
+  <string name="note_zygisk_inactive">Zygisk が有効ではないため、アプリはフィルタリングされません</string>
+  <string name="note_zygisk_left_out">Zygisk が一部のアプリを除外しているため、それらは ROM を認識できます: 拒否リストと除外設定を確認してください</string>
+  <string name="note_disabled_no_app">無効: 起動できたアプリがありません</string>
+</resources>

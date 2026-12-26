@@ -1126,4 +1126,28 @@ expect "the browser and 3.x, which left it alone" no "$(switched_off 20)"
 expect "the browser and a version with a filter" no "$(switched_off 21 module/hide-files.sh)"
 expect "the browser on a new installation" no "$(switched_off "")"
 
+# --- Localization packs -----------------------------------------------------
+
+LOCALE_DIR="$ROOT_DIR/locales"
+expect "language code from script" zh-CN "$(locale_normalize zh-Hans-CN)"
+expect "language code from region" en "$(locale_normalize en-US)"
+expect "legacy Indonesian code" id "$(locale_normalize in-ID)"
+expect "language fallback" en "$(locale_normalize es-ES)"
+expect "Chinese region" zh-HK "$(locale_normalize zh-Hant-MO)"
+expect "locale manifest fallback" en "$(locale_fallback)"
+locale_init zh-TW
+expect "localized installer message" "* 正在識別屬於 ROM 的內容。" "$(locale_string finding_rom)"
+expect "localized message with argument" "* 對應用程式隱藏的套件：7。若要讓某個應用程式可見，請在 WebUI 中將其排除並重新啟動手機。" \
+    "$(locale_string hidden_packages 7)"
+locale_init de-DE
+expect "German installer message" "* Es wird ermittelt, was zur ROM gehört." "$(locale_string finding_rom)"
+expect "localized module note" "Zygisk ist nicht aktiv, daher werden Apps nicht gefiltert" \
+    "$(locale_string note_zygisk_inactive)"
+for LOCALE_CODE in "$ROOT_DIR"/locales/strings/*.xml; do
+    for LOCALE_KEY in missing_file hidden_packages note_zygisk_inactive note_disabled_no_app; do
+        grep -qF "name=\"$LOCALE_KEY\"" "$LOCALE_CODE" ||
+            expect "missing $LOCALE_KEY in ${LOCALE_CODE##*/}" 1 0
+    done
+done
+
 echo "common.sh, properties.sh and leftovers: ok"

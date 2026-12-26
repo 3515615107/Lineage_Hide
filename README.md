@@ -352,6 +352,9 @@ The resulting module ZIP is written to `out/Lineage_Hide.zip`.
 ```text
 .
 |-- .github/workflows/build.yml   # GitHub Actions build and release workflow
+|-- locales/                      # Language manifest and 15 translation packs
+|   |-- languages.json
+|   `-- strings/*.xml
 |-- patchs/                       # Optional kernel source patchers
 |-- images/                       # Example effect screenshots
 |-- modules/                      # Flashable module source tree

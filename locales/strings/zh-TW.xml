@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! ZIP 中缺少檔案：%s</string>
+  <string name="unsupported_arch">! 不支援的架構：%s</string>
+  <string name="need_root_manager">! 此模組需要 KernelSU、APatch 或其分支。</string>
+  <string name="untested_android">W 此模組未在 Android 15 之前的版本上測試。</string>
+  <string name="susfs_unavailable">W SUSFS 無回應，ROM 檔案將保持可見。請確認核心已整合 SUSFS，並已安裝提供 ksu_susfs 工具的 SUSFS 模組。</string>
+  <string name="invalid_config">W 已安裝版本的設定無效，已保留為 config.json.invalid，並使用預設設定。</string>
+  <string name="finding_rom">* 正在識別屬於 ROM 的內容。</string>
+  <string name="packagemanager_no_answer">! PackageManager 無回應。</string>
+  <string name="hidden_packages">* 對應用程式隱藏的套件：%s。若要讓某個應用程式可見，請在 WebUI 中將其排除並重新啟動手機。</string>
+  <string name="browser_reenabled">* 已重新啟用 LineageOS 瀏覽器；先前由本模組的舊版本停用。</string>
+  <string name="searching_files">* 正在搜尋 ROM 檔案。</string>
+  <string name="note_zygisk_inactive">Zygisk 未啟用，應用程式未被過濾</string>
+  <string name="note_zygisk_left_out">Zygisk 未在部分應用程式中載入模組，請檢查其排除清單</string>
+  <string name="note_disabled_no_app">已停用：應用程式無法啟動</string>
+</resources>

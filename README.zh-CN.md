@@ -252,6 +252,9 @@ bash tests/run.sh
 ```text
 .
 |-- .github/workflows/build.yml   # GitHub Actions 构建与发布工作流
+|-- locales/                      # 语言清单与 15 套语言包
+|   |-- languages.json
+|   `-- strings/*.xml
 |-- patchs/                       # 可选内核源码补丁脚本
 |-- images/                       # 示例效果截图
 |-- modules/                      # 可刷入模块源码树

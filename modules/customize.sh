@@ -3,16 +3,30 @@ SKIPUNZIP=1
 PATH="/system/bin:$PATH"
 trap 'sleep 0.618' EXIT
 
-LOCALE=$(getprop persist.sys.locale)
-case "${LOCALE:-$(getprop ro.product.locale)}" in
-    zh*) say() { ui_print "$2"; } ;;
-    *) say() { ui_print "$1"; } ;;
-esac
-
+LOCALE_DIR="$MODPATH/locales"
+# Unpack the shared functions and the translation catalog first, so every
+# message below, including archive errors, uses the system language.
+unzip -qo "$ZIPFILE" common.sh locales/languages.json \
+    locales/strings/ar.xml locales/strings/bn.xml locales/strings/de.xml \
+    locales/strings/en.xml locales/strings/fr.xml locales/strings/id.xml \
+    locales/strings/it.xml locales/strings/ja.xml locales/strings/pt-BR.xml \
+    locales/strings/ru.xml locales/strings/tr.xml locales/strings/uk.xml \
+    locales/strings/zh-CN.xml locales/strings/zh-HK.xml locales/strings/zh-TW.xml \
+    -d "$MODPATH" >/dev/null 2>&1 || true
+[ -f "$MODPATH/common.sh" ] || {
+    ui_print "! Missing file in ZIP: common.sh"
+    abort
+}
+. "$MODPATH/common.sh"
+say() {
+    ui_print "$(locale_string "$@")"
+}
 stop() {
     say "$@"
     abort
 }
+[ -f "$LOCALE_DIR/languages.json" ] || stop missing_file "locales/languages.json"
+locale_init
 
 # extract DIR ENTRY...
 extract() {
@@ -20,7 +34,7 @@ extract() {
     shift
     unzip -qo "$ZIPFILE" "$@" -d "$DIR" >/dev/null
     for ENTRY in "$@"; do
-        [ -f "$DIR/$ENTRY" ] || stop "! Missing file in ZIP: $ENTRY" "! ZIP 中缺少文件：$ENTRY"
+        [ -f "$DIR/$ENTRY" ] || stop missing_file "$ENTRY"
     done
 }
 
@@ -33,22 +47,21 @@ extract_tool() {
 
 case "$ARCH" in
     arm | arm64) ;;
-    *) stop "! Unsupported architecture: $ARCH" "! 不支持的架构：$ARCH" ;;
+    *) stop unsupported_arch "$ARCH" ;;
 esac
 # Magisk runs neither boot-completed.sh nor post-mount.sh.
 [ "$KSU" = true ] || [ "$APATCH" = true ] ||
-    stop "! This module needs KernelSU or APatch, or one of their forks." "! 此模块需要 KernelSU、APatch 或其分支。"
+    stop need_root_manager
 
 [ "$API" -ge 35 ] ||
-    say "W The module is untested on versions before Android 15." "W 此模块未在 Android 15 之前的版本上测试。"
+    say untested_android
 
 extract "$MODPATH" module.prop common.sh config.json defaults_legacy.json post-fs-data.sh post-mount.sh \
     service.sh boot-completed.sh properties.sh hide-files.sh uninstall.sh sepolicy.rule classes.dex \
     webroot/index.html zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
 . "$MODPATH/common.sh"
 susfs_is_available ||
-    say "W SUSFS does not answer, so the ROM's files stay visible.  Does the kernel include it, and is the module of SUSFS installed, which brings the tool ksu_susfs?" \
-        "W SUSFS 无响应，ROM 文件将保持可见。请确认内核已集成 SUSFS，并已安装提供 ksu_susfs 工具的 SUSFS 模块。"
+    say susfs_unavailable
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/hide-files.sh" 0 0 0755 # inotifyd runs it
 extract_tool "$MODPATH" jq
@@ -65,18 +78,16 @@ if [ -f "$old_module/config.json" ]; then
     [ ! -f "$old_module/config.json.invalid" ] || cp "$old_module/config.json.invalid" "$MODPATH"
     merge_config "$MODPATH" "$old_module/config.json" "$old_defaults" || {
         cp "$old_module/config.json" "$MODPATH/config.json.invalid"
-        say "W The configuration of the installed version is not valid. It is kept as config.json.invalid, and the defaults apply." \
-            "W 已安装版本的配置无效，已保留为 config.json.invalid，并使用默认配置。"
+        say invalid_config
     }
 fi
 rm -f "$MODPATH/defaults_legacy.json"
 
 # --- What belongs to the ROM ------------------------------------------------
 
-say "* Finding out what belongs to the ROM." "* 正在识别属于 ROM 的内容。"
-write_rom_lists "$MODPATH" || stop "! PackageManager does not answer." "! PackageManager 无响应。"
-say "* Packages hidden from apps: $(grep -c . "$MODPATH/hidden_packages.txt").  To let an app see them, exclude it in the WebUI and reboot." \
-    "* 对应用隐藏的软件包：$(grep -c . "$MODPATH/hidden_packages.txt")。如需让某个应用可见，请在 WebUI 中将其排除并重启手机。"
+say finding_rom
+write_rom_lists "$MODPATH" || stop packagemanager_no_answer
+say hidden_packages "$(grep -c . "$MODPATH/hidden_packages.txt")"
 
 # Copies of the resource files that zygote keeps open.
 zygote_held_files | rom_files "$MODPATH/hidden_paths.txt" | refresh_aliases "$MODPATH/fd_aliases"
@@ -111,13 +122,12 @@ fi
 # disabled it, the user has, and it stays so.
 browser=org.lineageos.jelly
 if switched_browser_off "$old_module" && disabled_by_shell "$browser" && pm enable "$browser" >/dev/null 2>&1; then
-    say "* The browser of LineageOS is on again.  An earlier version of this module had switched it off." \
-        "* 已重新启用 LineageOS 浏览器；此前由本模块的旧版本停用。"
+    say browser_reenabled
 fi
 
 # --- Files of the ROM --------------------------------------------------------
 
-say "* Searching for the ROM's files." "* 正在搜索 ROM 文件。"
+say searching_files
 sh "$MODPATH/hide-files.sh" --search
 
 # An update stays off if the old version was.  That is right if the user has done so,

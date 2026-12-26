@@ -68,7 +68,7 @@ sh "$MODDIR/hide-files.sh"
 
 # system_server starts long before this, and the module notes it there.
 grep -qs "^$boot " "$MODDIR/zygisk_in_use" || {
-    set_note "$MODDIR" "Zygisk is not active, so apps are not filtered / Zygisk 未启用，应用未被过滤"
+    set_note "$MODDIR" "$(locale_string note_zygisk_inactive)"
     log "Zygisk has not loaded the module in this boot; apps are not filtered"
 }
 

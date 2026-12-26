@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! ملف مفقود في ZIP: %s</string>
+  <string name="unsupported_arch">! بنية معمارية غير مدعومة: %s</string>
+  <string name="need_root_manager">! تتطلب هذه الوحدة KernelSU أو APatch أو أحد فروعهما.</string>
+  <string name="untested_android">W لم يتم اختبار هذه الوحدة على إصدارات أقدم من Android 15.</string>
+  <string name="susfs_unavailable">W لا يستجيب SUSFS، لذا ستبقى ملفات ROM مرئية. هل يتضمن النواة SUSFS، وهل وحدة SUSFS المثبتة توفر الأداة ksu_susfs؟</string>
+  <string name="invalid_config">W إعدادات الإصدار المثبت غير صالحة. تم حفظها باسم config.json.invalid وتم تطبيق الإعدادات الافتراضية.</string>
+  <string name="finding_rom">* جارٍ اكتشاف ما ينتمي إلى ROM.</string>
+  <string name="packagemanager_no_answer">! لا يستجيب PackageManager.</string>
+  <string name="hidden_packages">* الحزم المخفية عن التطبيقات: %s. لإظهارها لتطبيق ما، استثنه في WebUI ثم أعد التشغيل.</string>
+  <string name="browser_reenabled">* تمت إعادة تشغيل متصفح LineageOS. كان إصدار سابق من هذه الوحدة قد عطّله.</string>
+  <string name="searching_files">* جارٍ البحث عن ملفات ROM.</string>
+  <string name="note_zygisk_inactive">Zygisk غير نشط، لذا لا تتم تصفية التطبيقات</string>
+  <string name="note_zygisk_left_out">يتخطى Zygisk بعض التطبيقات، لذا ترى ROM: تحقق من قائمة الرفض والاستثناءات</string>
+  <string name="note_disabled_no_app">متوقف: لم يتمكن أي تطبيق من البدء</string>
+</resources>

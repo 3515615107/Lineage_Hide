@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! ZIP-এ ফাইল অনুপস্থিত: %s</string>
+  <string name="unsupported_arch">! অসমর্থিত আর্কিটেকচার: %s</string>
+  <string name="need_root_manager">! এই মডিউলের জন্য KernelSU বা APatch বা তাদের কোনো ফর্ক প্রয়োজন।</string>
+  <string name="untested_android">W Android 15-এর আগের সংস্করণে এই মডিউল পরীক্ষা করা হয়নি।</string>
+  <string name="susfs_unavailable">W SUSFS সাড়া দিচ্ছে না, তাই ROM-এর ফাইলগুলো দৃশ্যমান থাকবে। কার্নেলে SUSFS আছে কি, এবং ksu_susfs টুলসহ SUSFS মডিউল ইনস্টল করা আছে কি?</string>
+  <string name="invalid_config">W ইনস্টল করা সংস্করণের কনফিগারেশন বৈধ নয়। এটি config.json.invalid নামে রাখা হয়েছে এবং ডিফল্ট কনফিগারেশন প্রয়োগ করা হয়েছে।</string>
+  <string name="finding_rom">* ROM-এর অন্তর্গত কী তা শনাক্ত করা হচ্ছে।</string>
+  <string name="packagemanager_no_answer">! PackageManager সাড়া দিচ্ছে না।</string>
+  <string name="hidden_packages">* অ্যাপ থেকে লুকানো প্যাকেজ: %s। কোনো অ্যাপকে এগুলো দেখাতে WebUI-তে તેকে বাদ দিন এবং রিবুট করুন।</string>
+  <string name="browser_reenabled">* LineageOS-এর ব্রাউজার আবার চালু হয়েছে। এই মডিউলের আগের সংস্করণ এটি বন্ধ করেছিল।</string>
+  <string name="searching_files">* ROM-এর ফাইল খোঁজা হচ্ছে।</string>
+  <string name="note_zygisk_inactive">Zygisk সক্রিয় নয়, তাই অ্যাপ ফিল্টার হচ্ছে না</string>
+  <string name="note_zygisk_left_out">Zygisk কিছু অ্যাপ বাদ দেয়, তাই তারা ROM দেখতে পায়: এর ডেনিলিস্ট ও ব্যতিক্রমগুলো পরীক্ষা করুন</string>
+  <string name="note_disabled_no_app">বন্ধ: কোনো অ্যাপ চালু হতে পারেনি</string>
+</resources>

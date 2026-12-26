@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! В ZIP отсутствует файл: %s</string>
+  <string name="unsupported_arch">! Неподдерживаемая архитектура: %s</string>
+  <string name="need_root_manager">! Для этого модуля нужен KernelSU или APatch, либо один из их форков.</string>
+  <string name="untested_android">W Модуль не тестировался на версиях ниже Android 15.</string>
+  <string name="susfs_unavailable">W SUSFS не отвечает, поэтому файлы ROM останутся видимыми. Включён ли SUSFS в ядре и установлен ли модуль SUSFS с утилитой ksu_susfs?</string>
+  <string name="invalid_config">W Конфигурация установленной версии недействительна. Она сохранена как config.json.invalid, применены значения по умолчанию.</string>
+  <string name="finding_rom">* Выяснение, что относится к ROM.</string>
+  <string name="packagemanager_no_answer">! PackageManager не отвечает.</string>
+  <string name="hidden_packages">* Пакеты, скрытые от приложений: %s. Чтобы показать их приложению, исключите его в WebUI и перезагрузите устройство.</string>
+  <string name="browser_reenabled">* Браузер LineageOS снова включён. Предыдущая версия этого модуля отключала его.</string>
+  <string name="searching_files">* Поиск файлов ROM.</string>
+  <string name="note_zygisk_inactive">Zygisk не активен, поэтому приложения не фильтруются</string>
+  <string name="note_zygisk_left_out">Zygisk пропускает некоторые приложения, поэтому они видят ROM: проверьте denylist и исключения</string>
+  <string name="note_disabled_no_app">Отключено: ни одно приложение не смогло запуститься</string>
+</resources>

@@ -1,0 +1,37 @@
+{
+  "default": "en",
+  "fallback": "en",
+  "languages": {
+    "ar": { "name": "العربية", "file": "strings/ar.xml" },
+    "bn": { "name": "বাংলা", "file": "strings/bn.xml" },
+    "de": { "name": "Deutsch", "file": "strings/de.xml" },
+    "en": { "name": "English", "file": "strings/en.xml" },
+    "fr": { "name": "Français", "file": "strings/fr.xml" },
+    "id": { "name": "Bahasa Indonesia", "file": "strings/id.xml" },
+    "it": { "name": "Italiano", "file": "strings/it.xml" },
+    "ja": { "name": "日本語", "file": "strings/ja.xml" },
+    "pt-BR": { "name": "Português (Brasil)", "file": "strings/pt-BR.xml" },
+    "ru": { "name": "Русский", "file": "strings/ru.xml" },
+    "tr": { "name": "Türkçe", "file": "strings/tr.xml" },
+    "uk": { "name": "Українська", "file": "strings/uk.xml" },
+    "zh-CN": { "name": "简体中文", "file": "strings/zh-CN.xml" },
+    "zh-HK": { "name": "繁體中文（香港）", "file": "strings/zh-HK.xml" },
+    "zh-TW": { "name": "繁體中文（台灣）", "file": "strings/zh-TW.xml" }
+  },
+  "aliases": {
+    "zh": "zh-CN",
+    "zh-hans": "zh-CN",
+    "zh-hans-cn": "zh-CN",
+    "zh-sg": "zh-CN",
+    "zh-hans-sg": "zh-CN",
+    "zh-hant": "zh-TW",
+    "zh-hant-tw": "zh-TW",
+    "zh-mo": "zh-HK",
+    "zh-hant-hk": "zh-HK",
+    "zh-hant-mo": "zh-HK",
+    "pt": "pt-BR",
+    "pt-pt": "pt-BR",
+    "in": "id",
+    "in-id": "id"
+  }
+}

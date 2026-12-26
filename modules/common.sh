@@ -11,6 +11,174 @@ log() {
     /system/bin/log -t lineage_hide "$*"
 }
 
+# --- Localization ----------------------------------------------------------
+
+# The translation catalog is installed with the module:
+#   locales/languages.json
+#   locales/strings/<language>.xml
+LOCALE_DIR="${LOCALE_DIR:-${MODDIR:-${MODPATH:-/data/adb/modules/lineage_hide}}/locales}"
+LOCALE_CODE=
+LOCALE_FILE=
+LOCALE_FALLBACK_FILE=
+
+locale_fallback() {
+    local CODE=
+    if [ -f "$LOCALE_DIR/languages.json" ]; then
+        CODE=$(sed -n 's/^[[:space:]]*"fallback"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$LOCALE_DIR/languages.json" | head -n 1)
+    fi
+    printf '%s' "${CODE:-en}"
+}
+
+locale_lower() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# locale_manifest_code LOWER_CODE: the canonical code from languages.json.
+locale_manifest_code() {
+    local CODE
+    [ -f "$LOCALE_DIR/languages.json" ] || return 1
+    while IFS= read -r CODE; do
+        [ "$(locale_lower "$CODE")" != "$1" ] || {
+            printf '%s' "$CODE"
+            return 0
+        }
+    done <<EOF
+$(sed -n 's/^[[:space:]]*"\([^"]*\)"[[:space:]]*:[[:space:]]*{[[:space:]]*"name".*/\1/p' "$LOCALE_DIR/languages.json")
+EOF
+    return 1
+}
+
+# locale_manifest_file CODE: the file listed for CODE, such as strings/de.xml.
+locale_manifest_file() {
+    [ -f "$LOCALE_DIR/languages.json" ] || return 0
+    sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*{[[:space:]]*\"name\".*\"file\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$LOCALE_DIR/languages.json" | head -n 1
+}
+
+# locale_alias LOWER_LOCALE: an alias from languages.json, if one is given.
+locale_alias() {
+    [ -f "$LOCALE_DIR/languages.json" ] || return 0
+    awk -v key="$1" '
+        index($0, "\"" key "\"") {
+            line = $0
+            if (line !~ /"[a-zA-Z]+(-[a-zA-Z]+)*"[[:space:]]*:[[:space:]]*"/) next
+            sub(/^.*:[[:space:]]*"/, "", line)
+            sub(/".*$/, "", line)
+            print line
+            exit
+        }' "$LOCALE_DIR/languages.json"
+}
+
+# locale_raw [LOCALE]: the system locale as set on the device.
+locale_raw() {
+    local RAW="${1:-${LINEAGE_LOCALE:-${MODULE_LOCALE:-}}}" LANGUAGE REGION
+    [ -n "$RAW" ] || RAW=$(getprop persist.sys.locale 2>/dev/null)
+    [ -n "$RAW" ] || RAW=$(getprop ro.product.locale 2>/dev/null)
+    if [ -z "$RAW" ]; then
+        LANGUAGE=$(getprop ro.product.locale.language 2>/dev/null)
+        REGION=$(getprop ro.product.locale.region 2>/dev/null)
+        [ -z "$LANGUAGE" ] || RAW="$LANGUAGE${REGION:+-$REGION}"
+    fi
+    [ -n "$RAW" ] || RAW="${LC_ALL:-${LANG:-${LC_MESSAGES:-}}}"
+    printf '%s' "$RAW"
+}
+
+# locale_normalize LOCALE: canonical language code, or the configured fallback.
+locale_normalize() {
+    local RAW LOWER CANDIDATE CODE LANGUAGE
+    RAW=$(printf '%s' "$1" | sed -e 's/[.@].*$//' | tr '_' '-')
+    LOWER=$(locale_lower "$RAW")
+    case "$LOWER" in
+        in | in-*) LOWER="id${LOWER#in}" ;;
+        iw | iw-*) LOWER="he${LOWER#iw}" ;;
+        ji | ji-*) LOWER="yi${LOWER#ji}" ;;
+    esac
+    if [ -n "$LOWER" ] && CODE=$(locale_manifest_code "$LOWER" 2>/dev/null); then
+        printf '%s' "$CODE"
+        return
+    fi
+    case "$LOWER" in
+        zh-hant-hk* | zh-hant-mo* | zh-hk* | zh-mo*) CANDIDATE=zh-HK ;;
+        zh-hant* | zh-tw*) CANDIDATE=zh-TW ;;
+        zh*) CANDIDATE=zh-CN ;;
+        *) CANDIDATE= ;;
+    esac
+    if [ -n "$CANDIDATE" ] &&
+        CODE=$(locale_manifest_code "$(locale_lower "$CANDIDATE")" 2>/dev/null); then
+        printf '%s' "$CODE"
+        return
+    fi
+    if [ -n "$LOWER" ]; then
+        CODE=$(locale_alias "$LOWER")
+        if [ -n "$CODE" ] && CODE=$(locale_manifest_code "$(locale_lower "$CODE")" 2>/dev/null); then
+            printf '%s' "$CODE"
+            return
+        fi
+    fi
+    LANGUAGE=${LOWER%%-*}
+    if [ -n "$LANGUAGE" ] && [ "$LANGUAGE" != "$LOWER" ]; then
+        if CODE=$(locale_manifest_code "$LANGUAGE" 2>/dev/null); then
+            printf '%s' "$CODE"
+            return
+        fi
+        CODE=$(locale_alias "$LANGUAGE")
+        if [ -n "$CODE" ] && CODE=$(locale_manifest_code "$(locale_lower "$CODE")" 2>/dev/null); then
+            printf '%s' "$CODE"
+            return
+        fi
+    fi
+    locale_fallback
+}
+
+# locale_init [LOCALE]: selects the language pack for this system.
+# shellcheck disable=SC2120 # tests pass a locale explicitly
+locale_init() {
+    local CODE FILE FALLBACK
+    CODE=$(locale_normalize "$(locale_raw "${1:-}")")
+    FALLBACK=$(locale_fallback)
+    FILE=$(locale_manifest_file "$CODE")
+    [ -n "$FILE" ] || FILE="strings/$CODE.xml"
+    LOCALE_CODE="$CODE"
+    LOCALE_FILE="$LOCALE_DIR/$FILE"
+    LOCALE_FALLBACK_FILE="$LOCALE_DIR/strings/$FALLBACK.xml"
+    [ -f "$LOCALE_FILE" ] || LOCALE_FILE="$LOCALE_FALLBACK_FILE"
+}
+
+# locale_lookup_file FILE KEY: prints the value of KEY from one language pack.
+locale_lookup_file() {
+    local VALUE
+    [ -f "$1" ] || return 1
+    VALUE=$(awk -v key="$2" '
+        {
+            pat = "<string name=\"" key "\">"
+            pos = index($0, pat)
+            if (!pos) next
+            text = substr($0, pos + length(pat))
+            end = index(text, "</string>")
+            if (!end) next
+            print substr(text, 1, end - 1)
+            exit
+        }' "$1")
+    [ -n "$VALUE" ] || return 1
+    printf '%s' "$VALUE" |
+        sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&amp;/\&/g'
+}
+
+# locale_string KEY [ARG...]: a localized message, formatted with ARG.
+locale_string() {
+    local KEY="$1" VALUE
+    shift
+    [ -n "${LOCALE_FILE:-}" ] || locale_init
+    VALUE=$(locale_lookup_file "$LOCALE_FILE" "$KEY") ||
+        VALUE=$(locale_lookup_file "$LOCALE_FALLBACK_FILE" "$KEY") ||
+        VALUE="$KEY"
+    if [ $# -eq 0 ]; then
+        printf '%s' "$VALUE"
+    else
+        # shellcheck disable=SC2059 # translation templates use %s placeholders
+        printf "$VALUE" "$@"
+    fi
+}
+
 # --- Apps that do not survive ----------------------------------------------
 
 # app_starts < log of the Zygisk part: "PID PROCESS" of every app that has

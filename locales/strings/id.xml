@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! File tidak ditemukan di ZIP: %s</string>
+  <string name="unsupported_arch">! Arsitektur tidak didukung: %s</string>
+  <string name="need_root_manager">! Modul ini memerlukan KernelSU atau APatch, atau salah satu fork-nya.</string>
+  <string name="untested_android">W Modul ini belum diuji pada versi sebelum Android 15.</string>
+  <string name="susfs_unavailable">W SUSFS tidak merespons, sehingga file ROM tetap terlihat. Apakah kernel menyertakan SUSFS, dan apakah modul SUSFS yang menyediakan alat ksu_susfs sudah terpasang?</string>
+  <string name="invalid_config">W Konfigurasi versi terpasang tidak valid. Konfigurasi disimpan sebagai config.json.invalid, dan bawaan akan digunakan.</string>
+  <string name="finding_rom">* Mencari tahu apa yang termasuk ROM.</string>
+  <string name="packagemanager_no_answer">! PackageManager tidak merespons.</string>
+  <string name="hidden_packages">* Paket yang disembunyikan dari aplikasi: %s. Agar aplikasi dapat melihatnya, kecualikan di WebUI lalu reboot.</string>
+  <string name="browser_reenabled">* Browser LineageOS aktif kembali. Versi sebelumnya modul ini telah menonaktifkannya.</string>
+  <string name="searching_files">* Mencari file ROM.</string>
+  <string name="note_zygisk_inactive">Zygisk tidak aktif, jadi aplikasi tidak difilter</string>
+  <string name="note_zygisk_left_out">Zygisk melewati beberapa aplikasi, jadi mereka melihat ROM: periksa denylist dan pengecualiannya</string>
+  <string name="note_disabled_no_app">Nonaktif: tidak ada aplikasi yang dapat dimulai</string>
+</resources>

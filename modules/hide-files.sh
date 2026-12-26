@@ -465,7 +465,7 @@ original_in_use() {
 
 # With an enforced denylist, for example, or because the user has excluded an app.
 note_left_out() {
-    set_note "$MODDIR" "Zygisk leaves out some apps, so they see the ROM: check its denylist and exclusions / Zygisk 未在部分应用中加载模块，请检查其排除列表"
+    set_note "$MODDIR" "$(locale_string note_zygisk_left_out)"
 }
 
 # An App Zygote starts its children with the user ID of an app, and each child opens

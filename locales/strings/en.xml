@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="missing_file">! Missing file in ZIP: %s</string>
+  <string name="unsupported_arch">! Unsupported architecture: %s</string>
+  <string name="need_root_manager">! This module needs KernelSU or APatch, or one of their forks.</string>
+  <string name="untested_android">W The module is untested on versions before Android 15.</string>
+  <string name="susfs_unavailable">W SUSFS does not answer, so the ROM's files stay visible.  Does the kernel include it, and is the module of SUSFS installed, which brings the tool ksu_susfs?</string>
+  <string name="invalid_config">W The configuration of the installed version is not valid. It is kept as config.json.invalid, and the defaults apply.</string>
+  <string name="finding_rom">* Finding out what belongs to the ROM.</string>
+  <string name="packagemanager_no_answer">! PackageManager does not answer.</string>
+  <string name="hidden_packages">* Packages hidden from apps: %s.  To let an app see them, exclude it in the WebUI and reboot.</string>
+  <string name="browser_reenabled">* The browser of LineageOS is on again.  An earlier version of this module had switched it off.</string>
+  <string name="searching_files">* Searching for the ROM's files.</string>
+  <string name="note_zygisk_inactive">Zygisk is not active, so apps are not filtered</string>
+  <string name="note_zygisk_left_out">Zygisk leaves out some apps, so they see the ROM: check its denylist and exclusions</string>
+  <string name="note_disabled_no_app">Off: no app could start</string>
+</resources>

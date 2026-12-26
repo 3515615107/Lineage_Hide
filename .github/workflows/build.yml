@@ -140,6 +140,12 @@ jobs:
             module.prop customize.sh common.sh post-fs-data.sh post-mount.sh service.sh \
             boot-completed.sh properties.sh hide-files.sh uninstall.sh sepolicy.rule \
             config.json defaults_legacy.json webroot/index.html classes.dex \
+            locales/languages.json \
+            locales/strings/ar.xml locales/strings/bn.xml locales/strings/de.xml \
+            locales/strings/en.xml locales/strings/fr.xml locales/strings/id.xml \
+            locales/strings/it.xml locales/strings/ja.xml locales/strings/pt-BR.xml \
+            locales/strings/ru.xml locales/strings/tr.xml locales/strings/uk.xml \
+            locales/strings/zh-CN.xml locales/strings/zh-HK.xml locales/strings/zh-TW.xml \
             bin/jq_arm64 bin/jq_arm bin/rename_symbol_arm64 bin/rename_symbol_arm \
             bin/patch_osversion_arm64 bin/patch_osversion_arm \
             zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
