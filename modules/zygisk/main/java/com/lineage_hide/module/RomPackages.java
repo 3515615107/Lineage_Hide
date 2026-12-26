@@ -53,9 +53,11 @@ import java.util.zip.ZipFile;
  *
  * <ul>
  *   <li>name, signer: the names of the ROM, and the organization in its certificate
+ *   <li>certificate: one of a system package that names this organization
  *   <li>word: a name of the ROM that is also an ordinary word, or a part of one
  *   <li>system: every system package
  *   <li>hidden, uid, path: a package that belongs to the ROM, also with its app ID, and where it lives
+ *   <li>app_id: one that only packages of the ROM have
  *   <li>reader: a package of the ROM's build, or of Android, whose code asks for one of the ROM's
  *       properties or for the default ringtone, or that shares a process with such a package
  *   <li>own, needed: a file that one of these packages, or another app, cannot start without
@@ -200,7 +202,8 @@ final class RomPackages {
             if (owner != null) owners.put(info.packageName, owner);
             custom |= contains(info.packageName, names);
         }
-        if (custom && organization != null && isName(plain(organization))) {
+        boolean named = custom && organization != null && isName(plain(organization));
+        if (named) {
             print("signer", organization);
             guesses.add(organization);
         }
@@ -242,6 +245,8 @@ final class RomPackages {
                 webViewFiles.addAll(filesOf(info.applicationInfo));
             }
         }
+        TreeSet<Integer> hiddenIds = new TreeSet<>();
+        TreeSet<Integer> otherIds = new TreeSet<>();
         for (PackageInfo info : packages) {
             ApplicationInfo app = info.applicationInfo;
             if (app == null) continue;
@@ -250,13 +255,16 @@ final class RomPackages {
                     || (app.sourceDir != null && webViewFiles.contains(app.sourceDir));
             String signer = signerOf(info);
             boolean system = isSystem(info);
+            if (named && system) printCertificates(info, organization);
             boolean part = system && (isSignedLike(signer, rom, organization)
                     || (app.sourceDir != null && app.sourceDir.startsWith("/apex/")));
             if (system) print("system", info.packageName);
             String original = originals.containsKey(info.packageName)
                     ? originals.get(info.packageName) : app.sourceDir;
-            if (system && !webView && (contains(info.packageName, names) || contains(original, names)
-                    || owners.containsKey(info.packageName))) {
+            boolean hidden = system && !webView && (contains(info.packageName, names)
+                    || contains(original, names) || owners.containsKey(info.packageName));
+            (hidden ? hiddenIds : otherIds).add(app.uid % UIDS_PER_USER);
+            if (hidden) {
                 print("hidden", info.packageName);
                 print("uid", info.packageName + ' ' + app.uid % UIDS_PER_USER);
                 print("path", directoryOf(original));
@@ -274,6 +282,8 @@ final class RomPackages {
             }
             if (part) parts.add(app);
         }
+        hiddenIds.removeAll(otherIds);
+        for (int id : hiddenIds) print("app_id", String.valueOf(id));
     }
 
     /** The packages that Android accepts as its WebView, installed or not. */
@@ -642,13 +652,34 @@ final class RomPackages {
 
     /** The subject of the certificate, or null. */
     private static String signerOf(PackageInfo info) {
+        Signature[] signers = info.signingInfo == null ? null
+                : info.signingInfo.getApkContentsSigners();
+        return signers == null || signers.length == 0 ? null : subjectOf(signers[0]);
+    }
+
+    private static String subjectOf(Signature signature) {
         try {
-            Signature[] signers = info.signingInfo.getApkContentsSigners();
             return ((X509Certificate) CertificateFactory.getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(signers[0].toByteArray())))
+                    .generateCertificate(new ByteArrayInputStream(signature.toByteArray())))
                     .getSubjectX500Principal().getName();
         } catch (Exception e) {
-            return null; // not signed, or not readable
+            return null; // not readable
+        }
+    }
+
+    /** Prints those that name the ROM, in hexadecimal digits. */
+    private static void printCertificates(PackageInfo info, String organization) {
+        if (info.signingInfo == null) return;
+        List<Signature> signatures = new ArrayList<>();
+        // The second one has the previous certificates, too, but is null for several signers.
+        for (Signature[] some : new Signature[][] {info.signingInfo.getApkContentsSigners(),
+                info.signingInfo.getSigningCertificateHistory()}) {
+            if (some != null) signatures.addAll(Arrays.asList(some));
+        }
+        for (Signature signature : signatures) {
+            if (organization.equals(organizationOf(subjectOf(signature)))) {
+                print("certificate", signature.toCharsString());
+            }
         }
     }
 

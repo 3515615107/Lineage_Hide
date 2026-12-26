@@ -92,19 +92,52 @@ rm -f "$ROM_WORD_LIST" "$ROM_PRODUCT_LIST"
 JQ=${JQ:-jq}
 CONFIG_DIR="$WORK_DIR/config"
 mkdir "$CONFIG_DIR"
-echo '{"system_packages": ["com.a"], "exclude_packages": ["com.b", "com.c"], "build_hardware": "x"}' > "$CONFIG_DIR/config.json"
-expect "entries of several lists" "com.a com.b com.c" "$(config_list "$CONFIG_DIR" system_packages exclude_packages no_such_key | tr '\n' ' ' | sed 's/ $//')"
+echo '{"rom_names": ["com.a"], "exclude_packages": ["com.b", "com.c"], "build_hardware": "x"}' > "$CONFIG_DIR/config.json"
+expect "entries of several lists" "com.a com.b com.c" "$(config_list "$CONFIG_DIR" rom_names exclude_packages no_such_key | tr '\n' ' ' | sed 's/ $//')"
 PACKAGES_LIST="$WORK_DIR/packages.list"
 printf 'com.a 10007 0 /x\ncom.b 10005 0 /x\ncom.c 1000 0 /x\ncom.z 10009 0 /x\n' > "$PACKAGES_LIST"
-expect "apps that see everything" "10005 10007" "$(visible_app_ids "$CONFIG_DIR" | tr '\n' ' ' | sed 's/ $//')"
+SEES_ALL="$WORK_DIR/sees_all"
+mkdir "$SEES_ALL"
+cp "$CONFIG_DIR/config.json" "$SEES_ALL"
+printf 'android\ncom.a\ncom.b\n' > "$SEES_ALL/system_packages"
+write_visible_packages "$SEES_ALL"
+expect "packages that see everything" "android com.a com.b com.c" "$(tr '\n' ' ' < "$SEES_ALL/visible_packages" | sed 's/ $//')"
+expect "their app IDs" "10005 10007" "$(visible_app_ids "$SEES_ALL" | tr '\n' ' ' | sed 's/ $//')"
+echo damaged > "$SEES_ALL/config.json"
+write_visible_packages "$SEES_ALL"
+expect "with a damaged configuration" "android com.a com.b" "$(tr '\n' ' ' < "$SEES_ALL/visible_packages" | sed 's/ $//')"
+# After a loss of power the list can be empty, cut off or full of zeros.  An excluded app must
+# not become the only one that sees everything then.
+cp "$CONFIG_DIR/config.json" "$SEES_ALL"
+for DAMAGED in '' 'com.a' '\000\000\000\000'; do
+    # shellcheck disable=SC2059 # octal escapes
+    printf "$DAMAGED" > "$SEES_ALL/system_packages"
+    write_visible_packages "$SEES_ALL"
+    expect "with a damaged list ($DAMAGED)" "0 0" "$(wc -c < "$SEES_ALL/visible_packages" | tr -d ' ') $(visible_app_ids "$SEES_ALL" | wc -l | tr -d ' ')"
+done
+rm "$SEES_ALL/system_packages"
+write_visible_packages "$SEES_ALL"
+expect "without the list" "0" "$(wc -c < "$SEES_ALL/visible_packages" | tr -d ' ')"
+echo one > "$SEES_ALL/list"
+echo one > "$SEES_ALL/list.new"
+BEFORE=$(ls -i "$SEES_ALL/list")
+replace_list "$SEES_ALL/list"
+expect "an unchanged list is not written" "$BEFORE" "$(ls -i "$SEES_ALL/list")"
+echo two > "$SEES_ALL/list.new"
+replace_list "$SEES_ALL/list"
+expect "a changed one is" "two list" "$(cat "$SEES_ALL/list") $(cd "$SEES_ALL" && ls list*)"
+# com.z shares its ID with a package that is not hidden; the overlay is not in packages.list.
+printf 'com.b\ncom.z\norg.overlay\n' > "$SEES_ALL/hidden_packages.txt"
+printf '10005\n10022\n' > "$SEES_ALL/hidden_app_ids"
+expect "hidden packages with an ID of their own" com.b "$(hidden_app_names "$SEES_ALL")"
 expect "nobody without a configuration" "" "$(visible_app_ids "$WORK_DIR/missing" 2>/dev/null)"
-update_config "$CONFIG_DIR" --arg name com.d '.system_packages = [$name]'
-expect "one list changes" "com.d com.b com.c" "$(config_list "$CONFIG_DIR" system_packages exclude_packages | tr '\n' ' ' | sed 's/ $//')"
+update_config "$CONFIG_DIR" --arg name com.d '.rom_names = [$name]'
+expect "one list changes" "com.d com.b com.c" "$(config_list "$CONFIG_DIR" rom_names exclude_packages | tr '\n' ' ' | sed 's/ $//')"
 update_config "$CONFIG_DIR" 'error("x")' 2>/dev/null
 expect "a failure is reported" 1 $?
-expect "a failure changes nothing" "com.d config.json" "$(config_list "$CONFIG_DIR" system_packages) $(ls "$CONFIG_DIR")"
+expect "a failure changes nothing" "com.d config.json" "$(config_list "$CONFIG_DIR" rom_names) $(ls "$CONFIG_DIR")"
 
-# merged OLD DEFAULTS NEW: the configuration after an update, without system_packages.
+# merged OLD DEFAULTS NEW: the configuration after an update.
 merged() {
     rm -rf "$WORK_DIR/new_config"
     mkdir "$WORK_DIR/new_config"
@@ -112,7 +145,7 @@ merged() {
     echo "$2" > "$WORK_DIR/defaults.json"
     echo "$3" > "$WORK_DIR/new_config/config.json"
     merge_config "$WORK_DIR/new_config" "$WORK_DIR/old.json" "$WORK_DIR/defaults.json" || expect "merge" 0 1
-    "$JQ" -cS 'del(.system_packages)' "$WORK_DIR/new_config/config.json"
+    "$JQ" -cS . "$WORK_DIR/new_config/config.json"
 }
 # The user has added "mine" and removed "b"; "gone" is no default any more, and "new" is.
 expect "lists after an update" \
@@ -121,8 +154,7 @@ expect "lists after an update" \
         "susfs_hide_paths": ["/data/storage_area", "/x/libstagefright.so", "/y"],
         "susfs_redir_paths": [["/a", "/b"], [null, 1], "x", ["/system/bin/cmd", "/data/system/lineage_hide/system/bin/cmd.hijack"]]}' \
         '{"rom_names": ["a", "b", "gone"], "susfs_hide_paths": ["/data/storage_area", "/y"]}' \
-        '{"system_packages": [], "exclude_packages": [], "rom_names": ["a", "b", "new"], "susfs_hide_paths": ["/y", "/z"], "susfs_redir_paths": [], "susfs_visible_packages": []}')"
-expect "nothing of the old list of system packages" "" "$(config_list "$WORK_DIR/new_config" system_packages)"
+        '{"exclude_packages": [], "rom_names": ["a", "b", "new"], "susfs_hide_paths": ["/y", "/z"], "susfs_redir_paths": [], "susfs_visible_packages": []}')"
 # The same for tables: "a" has another value, "b" is gone, "own" is new.
 DEFAULT_TABLE='{"prop_fix_switch": false, "sync_props": {"a": "1", "b": "1", "old": "1"}, "susfs_hide_paths": [], "susfs_redir_paths": [], "susfs_visible_packages": []}'
 NEW_TABLE='{"prop_fix_switch": true, "sync_props": {"a": "1", "b": "1", "new": "1"}, "susfs_hide_paths": [], "susfs_redir_paths": [], "susfs_visible_packages": []}'
@@ -550,15 +582,16 @@ No activity found
 EOF
 )"
 home_apps() { echo com.launcher; }
-ANSWER="system	com.android.settings
+ANSWER="system	android
+system	com.android.settings
 name	lineage
 framework	lineagesettings"
 rom_facts() { echo "$ANSWER"; }
 framework() { sed 1d "$LISTS/framework_names" 2>/dev/null; }
 write_rom_lists "$LISTS" || expect "the search was cut off" 0 1
 expect "an incomplete list is not used" "" "$(framework)"
-expect "the others are" "com.android.settings com.launcher" \
-    "$("$JQ" -r '.system_packages | join(" ")' "$LISTS/config.json")"
+expect "the others are" "android com.android.settings com.launcher" \
+    "$(tr '\n' ' ' < "$LISTS/visible_packages" | sed 's/ $//')"
 expect "nor one of apps" "" "$(cat "$LISTS/property_readers" 2>/dev/null)"
 ANSWER="$ANSWER
 done	framework
@@ -567,7 +600,8 @@ done	readers"
 write_rom_lists "$LISTS" || expect "complete lists" 0 1
 expect "what the framework needs" lineagesettings "$(framework)"
 expect "who shows the properties" com.android.settings "$(cat "$LISTS/property_readers")"
-ANSWER="system	com.android.settings"
+ANSWER="system	android
+system	com.android.settings"
 write_rom_lists "$LISTS" || expect "cut off later" 0 1
 expect "the last complete list stays" lineagesettings "$(framework)"
 expect "that of the apps, too" com.android.settings "$(cat "$LISTS/property_readers")"
@@ -609,6 +643,135 @@ rename_label "$WORK_DIR/index" ab && expect "no name fits" 1 0
 printf 'adb\000adb_rooz\000adb_root\000init.svc.adb_root\000ada\n\000' > "$WORK_DIR/index"
 rename_label "$WORK_DIR/index" adb_root area || expect "rename in an area" 0 1
 expect "area" "adb adb_rooz ada_root init.svc.ada_root ada+" "$(index)"
+# --- what the SELinux policy allows
+SELINUX="$WORK_DIR/selinux"
+expect "without SELinux" 0 "$(policy_allows any type file read; echo $?)"
+mkdir -p "$SELINUX/class/file/perms"
+: > "$SELINUX/enforce"
+echo 6 > "$SELINUX/class/file/index"
+echo 2 > "$SELINUX/class/file/perms/read"
+echo 21 > "$SELINUX/class/file/perms/open"
+# The kernel answers at the position after the question.
+answer() { printf '%058d%s' 0 "$1" > "$SELINUX/access"; }
+query() { policy_allows untrusted_app system_file file open read; echo $?; }
+answer '100002 ffffffff 0 ffffffff 1 0'
+expect "allowed" 0 "$(query)"
+expect "the question" "u:r:untrusted_app:s0 u:object_r:system_file:s0 6 ffffffff" "$(head -n 1 "$SELINUX/access")"
+answer '100000 ffffffff 0 ffffffff 1 0'
+expect "one of two is not enough" 1 "$(query)"
+answer '0 ffffffff 0 ffffffff 1 0'
+expect "forbidden" 1 "$(query)"
+answer ''
+expect "no such domain" 2 "$(query)"
+rm "$SELINUX/access"
+expect "no answer" 2 "$(query)"
+(
+    label_of() { echo "u:object_r:${1##*.}:s0"; }
+    policy_allows() { echo "$1 $2" >> "$WORK_DIR/asked"; [ "$2" = open ]; }
+    expect "readable files" "a.open c.open" "$(printf '%s\n' a.open b.secret c.open d.secret | readable_by_apps | tr '\n' ' ' | sed 's/ $//')"
+    expect "one question for each type" 2 "$(wc -l < "$WORK_DIR/asked" | tr -d ' ')"
+    for ANSWER in 0 1 2; do
+        policy_allows() { return "$ANSWER"; }
+        expect "answer $ANSWER for zygote_next" "$((ANSWER != 1))" "$(can_have_copy /vendor/etc/selinux/vendor_seapp_contexts && echo 1 || echo 0)"
+        can_have_copy /vendor/etc/selinux/vendor_file_contexts || expect "other files can have a copy" 1 0
+    done
+)
+SELINUX=/sys/fs/selinux
+# --- one entry in place of another
+# An area as bionic writes it: each entry of the tree and each property gets its place at the end.
+# area_with PROPERTY... > FILE
+area_with() {
+    # shellcheck disable=SC2059 # octal escapes
+    printf "$(printf '%s\n' "$@" | LC_ALL=C awk '
+        function put(at, value,    i) { for (i = 0; i < 4; i++) { byte[at + i] = value % 256; value = int(value / 256) } }
+        function get(at) { return byte[at] + 256 * byte[at + 1] + 65536 * byte[at + 2] }
+        function add(header, name,    at, i) {
+            at = end
+            for (i = 1; i <= length(name); i++) byte[at + header + i - 1] = code[substr(name, i, 1)]
+            end += int((header + length(name) + 4) / 4) * 4
+            return at
+        }
+        BEGIN { for (i = 1; i < 128; i++) code[sprintf("%c", i)] = i; end = 116 }
+        {
+            count = split($0, part, ".")
+            parent = 0
+            for (i = 1; i <= count; i++) {
+                for (at = parent + 16; get(at); at = node + (length(part[i]) < length(name[node]) ||
+                    (length(part[i]) == length(name[node]) && part[i] "" < name[node] "") ? 8 : 12)) {
+                    node = get(at)
+                    if (name[node] == part[i]) break
+                }
+                if (!get(at)) {
+                    node = add(20, part[i])
+                    name[node] = part[i]
+                    put(node, length(part[i]))
+                    put(at, node)
+                }
+                parent = node
+            }
+            property = add(96, $0)
+            byte[property + 4] = code["1"]
+            put(node + 4, property)
+        }
+        END {
+            for (i = 0; i < 128; i++) printf "\\%03o", i < 4 ? int(end / 256 ^ i) % 256 : 0
+            for (i = 0; i < end + 8; i++) printf "\\%03o", byte[i]
+        }')"
+}
+# in_area FILE: the properties in the order of the tree, and how many bytes belong to nothing.
+in_area() {
+    od -An -v -tu1 "$1" | tr -s ' ' '\n' | LC_ALL=C awk '
+        /./ { byte[count++ - 128] = $1 }
+        function get(at) { return byte[at] + 256 * byte[at + 1] + 65536 * byte[at + 2] }
+        function text(at,    out) { for (; byte[at]; at++) out = out sprintf("%c", byte[at]); return out }
+        function visit(node,    name, property) {
+            if (get(node + 8)) visit(get(node + 8))
+            name = text(node + 20)
+            used += int((20 + length(name) + 4) / 4) * 4
+            if (get(node) != length(name)) print "length of " name
+            property = get(node + 4)
+            if (property) {
+                print text(property + 96)
+                used += int((96 + length(text(property + 96)) + 4) / 4) * 4
+            }
+            if (get(node + 16)) visit(get(node + 16))
+            if (get(node + 12)) visit(get(node + 12))
+        }
+        END { visit(0); print "gaps:", get(-128) - used - 92 }' | tr '\n' ' ' | sed 's/ $//'
+}
+AREA="$WORK_DIR/area"
+area_with init.svc.mmmmmmmm init.svc.adb_root init.svc.adbd init.svc.aaaaaaaa init.svc.bbbbbbbb init.svc.zygote \
+    init.svc.bbbbbbba init.svc.cc.x > "$AREA"
+expect "area" "init.svc.adbd init.svc.zygote init.svc.aaaaaaaa init.svc.adb_root init.svc.bbbbbbba init.svc.bbbbbbbb \
+init.svc.mmmmmmmm init.svc.cc.x gaps: 0" "$(in_area "$AREA" | sed 's/init.svc.cc.x \(.*\) gaps/\1 init.svc.cc.x gaps/')"
+cp "$AREA" "$AREA.old"
+for NEW in init.svc.bbbbbbbb init.svc.adb init.svc.cc.adb_root init.xvc.adb_boot; do
+    ! rename_property "$AREA" init.svc.adb_root "$NEW" || expect "$NEW does not fit" 1 0
+done
+! rename_property "$AREA" init.svc.cc init.svc.dd || expect "an entry without a property" 1 0
+! rename_property "$AREA" init.svc.none init.svc.some || expect "an unknown property" 1 0
+cmp "$AREA" "$AREA.old" || expect "nothing changes after a failure" 0 1
+rename_property "$AREA" init.svc.adb_root init.svc.dumpstate || expect "longer, with neighbours on both sides" 0 1
+expect "an entry moves" "$(in_area "$AREA.old" | sed 's/init.svc.adb_root \(.*\) gaps/\1 init.svc.dumpstate gaps/')" "$(in_area "$AREA")"
+rename_property "$AREA" init.svc.dumpstate init.svc.adb_root || expect "and back" 0 1
+expect "as before" "$(in_area "$AREA.old")" "$(in_area "$AREA")"
+rename_property "$AREA" init.svc.mmmmmmmm init.svc.aaaaaaab || expect "the first entry" 0 1
+expect "the first entry moves" "$(in_area "$AREA.old" | sed -e 's/init.svc.mmmmmmmm //' -e 's/init.svc.aaaaaaaa /&init.svc.aaaaaaab /')" \
+    "$(in_area "$AREA")"
+mkdir -p "$TEST_ROOT/system/etc/init" "$TEST_ROOT/vendor/etc/init/hw"
+cat > "$TEST_ROOT/system/etc/init/a.rc" <<'EOF'
+service adb_root /system_ext/bin/adb_root
+service dumpstate /system/bin/dumpstate -s
+service bugreportd /system/bin/dumpstate -w
+service watched_x /system/bin/x
+service ab /system/bin/x
+    class main
+on property:init.svc.watched_x=stopped && property:init.svc.other=running
+EOF
+echo 'service vendor.charge /vendor/bin/x' > "$TEST_ROOT/vendor/etc/init/hw/b.rc"
+expect "other services" "init.svc.dumpstate init.svc.bugreportd" "$(substitutes init.svc.adb_root | tr '\n' ' ' | sed 's/ $//')"
+expect "of the vendor" init.svc.vendor.charge "$(substitutes init.svc.vendor.lhealt)"
+expect "not for other properties" "" "$(substitutes ro.lineage.version)"
 sed -i '$d' "$ROM_NAME_LIST"
 rm -f "$ROM_WORD_LIST"
 mkdir -p "$TEST_ROOT/system/etc/selinux" "$TEST_ROOT/vendor/etc/selinux"
@@ -633,6 +796,7 @@ AREAS="$WORK_DIR/areas"
 mkdir "$AREAS"
 printf 'u:object_r:abc_prop:s0\000u:object_r:custom_version_prop:s0\000u:object_r:dalvik_runtime_prop:s0\000' > "$AREAS/property_info"
 touch "$AREAS/u:object_r:abc_prop:s0" "$AREAS/u:object_r:custom_version_prop:s0"
+policy_allows() { [ "$2" = general_secret_prop ]; }
 drop_property_type "$AREAS" custom_version_prop && expect "the replacement must exist" 1 0
 touch "$AREAS/u:object_r:dalvik_runtime_prop:s0"
 drop_property_type "$AREAS" custom_version_prop || expect "drop a type" 0 1
@@ -641,6 +805,30 @@ expect "an existing type takes its place" \
     "$(tr '\000' ' ' < "$AREAS/property_info" | sed 's/ $//')"
 expect "its area is gone" "property_info u:object_r:abc_prop:s0 u:object_r:dalvik_runtime_prop:s0" \
     "$(ls "$AREAS" | tr '\n' ' ' | sed 's/ $//')"
+touch "$AREAS/u:object_r:lineage_prop:s0" "$AREAS/u:object_r:private_prop:s0"
+printf 'u:object_r:abcdefg_prop:s0\000u:object_r:lineage_prop:s0\000u:object_r:private_prop:s0\000' > "$AREAS/property_info"
+touch "$AREAS/u:object_r:abcdefg_prop:s0"
+policy_allows() { [ "$2" = abcdefg_prop ]; }
+drop_property_type "$AREAS" lineage_prop || expect "drop another type" 0 1
+expect "rather one that apps cannot read" \
+    "u:object_r:abcdefg_prop:s0 u:object_r:private_prop:s0 u:object_r:private_prop:s0" \
+    "$(tr '\000' ' ' < "$AREAS/property_info" | sed 's/ $//')"
+unset -f policy_allows
+# --- services that a ROM lets apps find
+cat > "$TEST_ROOT/system/etc/selinux/plat_service_contexts" <<'EOF'
+# lineagehardware u:object_r:comment_service:s0
+activity          u:object_r:activity_service:s0
+lineagehardware   u:object_r:lineage_hardware_service:s0
+profile           u:object_r:lineage_profile_service:s0
+lineagedisplay    u:object_r:activity_service:s0
+*                 u:object_r:default_android_service:s0
+EOF
+printf 'vendor.rom.IX/default u:object_r:hal_rom_service:s0\nlineage.unknown u:object_r:default_android_service:s0' > "$TEST_ROOT/vendor/etc/selinux/vendor_service_contexts"
+printf 'lineagedisplay\nlineagehardware\nlineage.unknown\nprofile\nvendor.rom.IX/default\n' > "$WORK_DIR/services"
+expect "rules for the types that only the ROM uses" \
+    "$(printf 'deny untrusted_app_all %s service_manager find\n' hal_rom_service lineage_hardware_service lineage_profile_service)" \
+    "$(rom_service_rules "$WORK_DIR/services")"
+expect "no rules without services" "" "$(rom_service_rules /dev/null)"
 # --- apps that do not survive
 PROC_DIR="$WORK_DIR/proc"
 LOG="$WORK_DIR/starts.log"
@@ -817,7 +1005,120 @@ ro.build.fingerprint=x/y/y:16/ID/1:userdebug/test-keys
 ro.build.flavor=y-userdebug" "$(properties_after '.prop_fix_switch = false' | head -n 9)"
 # The name of the product shows a ROM whose name nobody knows, and the user has changed it.
 expect "an unknown product" y "$(PREFIX=unheard_y FLAVOR=unheard_y-userdebug properties_after '.sync_props += {"ro.build.flavor": "y-user"}' | sed -n 's/^ro.product.vendor.name=//p')"
-unset -f getprop resetprop
+
+# Before zygote starts, only the names of the product change.
+TEST_ROOT="$WORK_DIR/early_root"
+mkdir -p "$TEST_ROOT/system"
+echo ro.build.flavor=lineage_y-userdebug > "$TEST_ROOT/system/build.prop"
+rm -rf "$PROPERTIES"
+mkdir "$PROPERTIES"
+while IFS='=' read -r NAME VALUE; do echo "$VALUE" > "$PROPERTIES/$NAME"; done <<EOF
+ro.build.fingerprint=x/lineage_y/y:16/ID/1:userdebug/test-keys
+ro.build.flavor=lineage_y-userdebug
+ro.product.device=y
+ro.product.name=lineage_y
+ro.product.name_for_attestation=lineage_y
+ro.product.system.name=mainline
+ro.product.vendor.name=lineage_y_global
+EOF
+cp -r "$PROPERTIES" "$WORK_DIR/early_before"
+eval "$(sed -n '/^prefix=[$](rom_product_prefix)$/,/rename_product/p' "$ROOT_DIR/modules/post-fs-data.sh")"
+expect "what zygote reads" "ro.product.name=y
+ro.product.name_for_attestation=y
+ro.product.vendor.name=y_global" "$(cd "$PROPERTIES" && for NAME in *; do
+    cmp -s "$NAME" "$WORK_DIR/early_before/$NAME" || echo "$NAME=$(cat "$NAME")"
+done)"
+
+# An entry that shares its area with others must not leave a gap there.
+eval "$(sed -n '/^remove_property() {$/,/^}$/p' "$ROOT_DIR/modules/properties.sh")"
+set_prop() { [ "$1" = ro.lineage.stubborn ] || resetprop -n "$1" "$2"; }
+TEST_ROOT="$WORK_DIR/areas_root"
+mkdir -p "$TEST_ROOT/dev/__properties__"
+: > "$TEST_ROOT/dev/__properties__/u:object_r:other_prop:s0"
+# removal NAME SHARED_TYPE: what remains of the property, and whether its name has to change
+removal() {
+    echo "$2" > "$MODDIR/.shared_types"
+    : > "$MODDIR/.renamed"
+    echo NIGHTLY > "$PROPERTIES/$1"
+    remove_property "$1" ""
+    [ -e "$PROPERTIES/$1" ] && echo "entry '$(cat "$PROPERTIES/$1")' $(cat "$MODDIR/.renamed")" || echo gone
+}
+expect "a property among others" "entry '' ro.lineage.x" "$(removal ro.lineage.x u:object_r:other_prop:s0)"
+expect "a property on its own" gone "$(removal ro.lineage.x u:object_r:third_prop:s0)"
+expect "a value that cannot change" gone "$(removal ro.lineage.stubborn u:object_r:other_prop:s0)"
+rm "$TEST_ROOT/dev/__properties__/u:object_r:other_prop:s0"
+expect "a property without a known area" gone "$(removal ro.lineage.x u:object_r:other_prop:s0)"
+TEST_ROOT=
+unset -f getprop resetprop set_prop remove_property
 unset MODDIR
+
+# --- Ways to reach SUSFS -----------------------------------------------------
+
+WAYS="$WORK_DIR/susfs"
+mkdir -p "$WAYS"
+printf '#!/bin/sh\n[ $# = 0 ] && echo "add_sus_path </path>"\n[ "$1 $2" != "show version" ] || echo v2.4.0\n' > "$WAYS/tool"
+# "ksud susfs" of KernelSU Next, which hides nothing itself, and one that does.
+printf '#!/bin/sh\ncase "$2" in version) echo v2.3.0 ;; --help) echo "  load  autoload  version  features" ;; *) exit 2 ;; esac\n' > "$WAYS/ksud"
+printf '#!/bin/sh\ncase "$2" in version) echo v2.1.0 ;; --help) echo "  add-sus-path  version" ;; esac\n' > "$WAYS/ksud_full"
+printf '#!/bin/sh\nexit 1\n' > "$WAYS/ksud_none"
+chmod 0755 "$WAYS"/*
+way() { # TOOL KSUD PROC
+    (SUSFS_TOOL="$WAYS/$1" KSUD="$WAYS/$2" SUSFS_PROC="$WAYS/$3"
+        susfs_takes_paths && echo tool && exit
+        susfs_is_available && echo proc && exit
+        echo "none $(susfs_version)")
+}
+: > "$WAYS/proc_path"
+expect "the tool of SUSFS" tool "$(way tool ksud none)"
+expect "a root manager that hides paths" tool "$(way - ksud_full none)"
+expect "a loadable SUSFS that ksud only shows" proc "$(way - ksud proc)"
+expect "a loadable SUSFS that nothing shows" proc "$(way - ksud_none proc)"
+expect "a kernel without a tool" "none 2.3.0" "$(way - ksud none)"
+expect "no SUSFS" "none " "$(way - ksud_none none)"
+
+# quiet TOOL PROC: what susfs_quiet does
+printf '#!/bin/sh\n[ $# = 0 ] && echo "add_sus_path </path> enable_log <0|1>"\n[ "$1 $2" != "show version" ] || echo v2.4.0\n[ "$1" != enable_log ] || echo "$*" > "%s"\n' \
+    "$WAYS/told" > "$WAYS/tool_with_log"
+chmod 0755 "$WAYS/tool_with_log"
+quiet() {
+    rm -f "$WAYS/told"
+    (SUSFS_TOOL="$WAYS/$1" KSUD="$WAYS/ksud" SUSFS_PROC="$WAYS/$2" && susfs_quiet)
+    echo "$? $(cat "$WAYS/told" "$WAYS/$2_enable_log" 2>/dev/null)"
+}
+echo 1 > "$WAYS/proc_enable_log"
+expect "the log of SUSFS" "0 enable_log 0" "$(quiet tool_with_log none)"
+expect "a tool without a switch for it" "0 " "$(quiet tool none)"
+expect "the log of a loadable SUSFS" "0 0" "$(quiet - proc)"
+expect "no SUSFS and no log" "0 " "$(quiet - none)"
+
+# --- Who has disabled the browser --------------------------------------------
+
+# disabled_app STATE CALLER [USER]
+disabled_app() {
+    (dumpsys() { printf 'Packages:\n    User %s: ceDataInode=1 installed=true enabled=%s instant=false\n      lastDisabledCaller: %s\n    User 10: ceDataInode=2 enabled=0 instant=false\n' "$ANSWER_USER" "$ANSWER_STATE" "$ANSWER_CALLER"; }
+        ANSWER_STATE=$1 ANSWER_CALLER=$2 ANSWER_USER=${3:-0}
+        disabled_by_shell com.x && echo yes || echo no)
+}
+expect "disabled by an earlier version" yes "$(disabled_app 2 shell:0)"
+expect "disabled in the settings" no "$(disabled_app 3 com.android.settings)"
+expect "disabled by the system" no "$(disabled_app 2 android)"
+expect "enabled again" no "$(disabled_app 1 shell:1000)"
+expect "disabled for another user" no "$(disabled_app 2 shell:0 11)"
+
+# switched_off VERSION_CODE [FILE...]: with an old module of this version, and other traces
+OLD="$WORK_DIR/browser"
+switched_off() {
+    rm -rf "$OLD"
+    mkdir -p "$OLD/module" "$OLD/data/system"
+    [ -z "$1" ] || printf 'id=lineage_hide\nversionCode=%s\n' "$1" > "$OLD/module/module.prop"
+    [ -z "$2" ] || mkdir -p "$OLD/$2"
+    (TEST_ROOT="$OLD" && switched_browser_off "$OLD/module" && echo yes || echo no)
+}
+expect "the browser and 1.0" yes "$(switched_off 1)"
+expect "the browser and 4.0" yes "$(switched_off 21)"
+expect "the browser after 1.0 was removed" yes "$(switched_off "" data/system/lineage_hide)"
+expect "the browser and 3.x, which left it alone" no "$(switched_off 20)"
+expect "the browser and a version with a filter" no "$(switched_off 21 module/hide-files.sh)"
+expect "the browser on a new installation" no "$(switched_off "")"
 
 echo "common.sh, properties.sh and leftovers: ok"

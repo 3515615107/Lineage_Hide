@@ -237,20 +237,6 @@ SEQ_PATCHED = (
     "\n"
     "\treturn seq_path(m, &file->f_path, esc);\n"
 )
-SETLOCAL_GIT_ORIGINAL = (
-    "\t\t} | grep -qvE '^(.. )?scripts/package'; then\n"
-    "\t\t\tprintf '%s' -dirty\n"
-    "\t\tfi\n"
-)
-SETLOCAL_GIT_PATCHED = (
-    "\t\t} | grep -qvE '^(.. )?scripts/package'; then\n"
-    "\t\t\tif [ \"$CONFIG_KSU_SUSFS_LINEAGE_HIDE\" != \"y\" ] &&\n"
-    "\t\t\t   ! grep -qx \"CONFIG_KSU_SUSFS_LINEAGE_HIDE=y\" include/config/auto.conf 2>/dev/null &&\n"
-    "\t\t\t   ! grep -qx \"CONFIG_KSU_SUSFS_LINEAGE_HIDE=y\" .config 2>/dev/null; then\n"
-    "\t\t\t\tprintf '%s' -dirty\n"
-    "\t\t\tfi\n"
-    "\t\tfi\n"
-)
 SETLOCAL_HG_ORIGINAL = (
     "\t\tcase \"$hgid\" in\n"
     "\t\t\t*+|*+\\ *) printf '%s' -dirty ;;\n"
@@ -267,13 +253,40 @@ SETLOCAL_HG_PATCHED = (
     "\t\t\t\t;;\n"
     "\t\tesac\n"
 )
-SETLOCAL_GIT_PATCHED_LEGACY = (
-    "\t\t} | grep -qvE '^(.. )?scripts/package'; then\n"
-    "\t\t\tif [ \"$CONFIG_KSU_SUSFS_LINEAGE_HIDE\" != \"y\" ]; then\n"
-    "\t\t\t\tprintf '%s' -dirty\n"
-    "\t\t\tfi\n"
-    "\t\tfi\n"
-)
+
+
+# The pipeline that looks for changes and the depth of this line differ between kernels.
+def dirty_line(tabs):
+    return tabs + "printf '%s' -dirty\n"
+
+
+def guarded_dirty_line(tabs):
+    return (
+        tabs + "if [ \"$CONFIG_KSU_SUSFS_LINEAGE_HIDE\" != \"y\" ] &&\n"
+        + tabs + "   ! grep -qx \"CONFIG_KSU_SUSFS_LINEAGE_HIDE=y\" include/config/auto.conf 2>/dev/null &&\n"
+        + tabs + "   ! grep -qx \"CONFIG_KSU_SUSFS_LINEAGE_HIDE=y\" .config 2>/dev/null; then\n"
+        + tabs + "\tprintf '%s' -dirty\n"
+        + tabs + "fi\n"
+    )
+
+
+def legacy_dirty_line(tabs):
+    return (
+        tabs + "if [ \"$CONFIG_KSU_SUSFS_LINEAGE_HIDE\" != \"y\" ]; then\n"
+        + tabs + "\tprintf '%s' -dirty\n"
+        + tabs + "fi\n"
+    )
+
+
+def replace_git_line(text, old, new):
+    """Returns text with new in place of old after the search for changes, or None."""
+    for tabs in ("\t", "\t\t", "\t\t\t"):
+        match = re.search(r"\} \|[^\n]*; then\n(" + re.escape(old(tabs)) + ")", text)
+        if match:
+            return text[: match.start(1)] + new(tabs) + text[match.end(1):]
+    return None
+
+
 SETLOCAL_HG_PATCHED_LEGACY = (
     "\t\tcase \"$hgid\" in\n"
     "\t\t\t*+|*+\\ *)\n"
@@ -494,46 +507,32 @@ def plan_seq_revert(text):
 
 
 def plan_setlocalversion_apply(text):
-    git_patched = SETLOCAL_GIT_PATCHED in text
-    git_legacy = SETLOCAL_GIT_PATCHED_LEGACY in text
-    git_bare = SETLOCAL_GIT_ORIGINAL in text
-    hg_patched = SETLOCAL_HG_PATCHED in text
-    hg_legacy = SETLOCAL_HG_PATCHED_LEGACY in text
-    hg_bare = SETLOCAL_HG_ORIGINAL in text
-    if git_patched and hg_patched:
-        return text, "already applied"
-    if not (git_patched or git_legacy or git_bare) or not (hg_patched or hg_legacy or hg_bare):
-        raise RuntimeError(
-            "scripts/setlocalversion has no dirty-suffix marker; this kernel layout is not supported"
+    original = text
+    if replace_git_line(text, guarded_dirty_line, guarded_dirty_line) is None:
+        text = replace_git_line(text, dirty_line, guarded_dirty_line) or replace_git_line(
+            text, legacy_dirty_line, guarded_dirty_line
         )
-    if git_legacy and not git_patched:
-        text = text.replace(SETLOCAL_GIT_PATCHED_LEGACY, SETLOCAL_GIT_PATCHED, 1)
-    elif not git_patched:
-        text = text.replace(SETLOCAL_GIT_ORIGINAL, SETLOCAL_GIT_PATCHED, 1)
-    if hg_legacy and not hg_patched:
+        if text is None:
+            raise RuntimeError(
+                "scripts/setlocalversion has no dirty-suffix marker; this kernel layout is not supported"
+            )
+    # Linux 5.15 and later have no part for Mercurial.
+    if SETLOCAL_HG_PATCHED not in text:
         text = text.replace(SETLOCAL_HG_PATCHED_LEGACY, SETLOCAL_HG_PATCHED, 1)
-    elif not hg_patched:
         text = text.replace(SETLOCAL_HG_ORIGINAL, SETLOCAL_HG_PATCHED, 1)
-    return text, "patched"
+    return text, "already applied" if text == original else "patched"
 
 
 def plan_setlocalversion_revert(text):
-    changed = False
-    if SETLOCAL_GIT_PATCHED in text:
-        text = text.replace(SETLOCAL_GIT_PATCHED, SETLOCAL_GIT_ORIGINAL, 1)
-        changed = True
-    elif SETLOCAL_GIT_PATCHED_LEGACY in text:
-        text = text.replace(SETLOCAL_GIT_PATCHED_LEGACY, SETLOCAL_GIT_ORIGINAL, 1)
-        changed = True
-    if SETLOCAL_HG_PATCHED in text:
-        text = text.replace(SETLOCAL_HG_PATCHED, SETLOCAL_HG_ORIGINAL, 1)
-        changed = True
-    elif SETLOCAL_HG_PATCHED_LEGACY in text:
-        text = text.replace(SETLOCAL_HG_PATCHED_LEGACY, SETLOCAL_HG_ORIGINAL, 1)
-        changed = True
-    if not changed:
-        return text, "not applied"
-    return text, "reverted"
+    original = text
+    text = (
+        replace_git_line(text, guarded_dirty_line, dirty_line)
+        or replace_git_line(text, legacy_dirty_line, dirty_line)
+        or text
+    )
+    text = text.replace(SETLOCAL_HG_PATCHED, SETLOCAL_HG_ORIGINAL, 1)
+    text = text.replace(SETLOCAL_HG_PATCHED_LEGACY, SETLOCAL_HG_ORIGINAL, 1)
+    return text, "not applied" if text == original else "reverted"
 
 
 def header_state():

@@ -2,19 +2,45 @@
 MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
-resetprop -w sys.user.0.ce_available "false"
 check_config "$MODDIR"
+susfs_quiet # the service.sh of the SUSFS module switches the log on
 
-# --- Package lists ----------------------------------------------------------
+# --- The filter in system_server --------------------------------------------
+
+boot=$(cat "$MODDIR/boot_id" 2>/dev/null)
+case "$(cat "$MODDIR/system_filter" 2>/dev/null) " in
+    "off "[0-9]*" $boot "*) log "system_server did not finish a start with the filter; apps filter for themselves in this boot" ;;
+    "unsupported "[0-9]*" $boot "*) log "system_server cannot filter on this version of Android; apps filter for themselves" ;;
+esac
+
+# The apps stop filtering for themselves only if an ordinary app really gets
+# filtered answers, whatever the reason might be.  Every app that starts before this is
+# known filters twice, so it comes first.
+check_system_filter() {
+    # shellcheck disable=SC2046 # numbers
+    rom_facts "$MODDIR" --check $(cat "$MODDIR/visible_uids")
+    case $? in
+        0) cp "$MODDIR/boot_id" "$MODDIR/system_filter_checked" ;;
+        1) echo no > "$MODDIR/system_filter_checked" ;;
+    esac
+    [ -s "$MODDIR/system_filter_checked" ] && [ "$(cat "$MODDIR/system_filter_checked")" != no ] ||
+        log "the answers of system_server are not known to be filtered; apps filter for themselves"
+    rm -f "$MODDIR/.errors"
+}
+check_system_filter < "$MODDIR/hidden_packages.txt" &
+
+# --- Properties and package lists --------------------------------------------
 
 # Refreshed on every boot, because an OTA can add system apps.
 update_lists() {
+    wait # for the check, which uses the same files
+    resetprop -w sys.user.0.ce_available "false" # until the unlock
     write_rom_lists "$MODDIR" || log "PackageManager did not answer; the package lists may be outdated"
 }
 
-# Tools with their own list of ROMs remove properties after the unlock, too, and some
-# damage the names of others.  They find nothing to do if this module is first, so it
-# uses the lists of the last boot, unless the build or a name in the configuration is new.
+# The properties change before the unlock, and so before the user can open an app, with the
+# lists of the last boot, unless the build or a name in the configuration is new.  Tools with
+# their own list of ROMs then find nothing to do; some damage the names of other properties.
 if [ -f "$MODDIR/framework_names" ] && config_list "$MODDIR" rom_names | cmp -s - "$MODDIR/names_used"; then
     . "$MODDIR/properties.sh"
     update_lists
@@ -25,27 +51,7 @@ fi
 
 # --- Services ---------------------------------------------------------------
 
-boot=$(cat "$MODDIR/boot_id" 2>/dev/null)
-case "$(cat "$MODDIR/system_filter" 2>/dev/null) " in
-    "off "[0-9]*" $boot "*) log "system_server did not finish a start with the filter; apps filter for themselves in this boot" ;;
-    "unsupported "[0-9]*" $boot "*) log "system_server cannot filter on this version of Android; apps filter for themselves" ;;
-esac
-
-# The apps stop filtering for themselves only if an ordinary app really gets
-# filtered answers, whatever the reason might be.
-# shellcheck disable=SC2046 # numbers
-if rom_facts "$MODDIR" --check $(cat "$MODDIR/visible_uids") < "$MODDIR/hidden_packages.txt"; then
-    cp "$MODDIR/boot_id" "$MODDIR/system_filter_checked"
-else
-    log "the answers of system_server are not known to be filtered; apps filter for themselves"
-fi
-rm -f "$MODDIR/.errors"
-
-# shellcheck disable=SC2046 # names without spaces
-set -- $(cat "$MODDIR/hidden_services")
-[ $# -eq 0 ] || CLASSPATH="$MODDIR/classes.dex" /system/bin/app_process /system/bin \
-    com.lineage_hide.module.HideServices "$@" >/dev/null 2>&1 ||
-    log "the ROM's services stay on the list of services"
+hide_services 0 || log "the ROM's services stay on the list of services"
 
 # --- Files ------------------------------------------------------------------
 

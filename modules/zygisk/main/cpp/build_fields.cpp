@@ -1,7 +1,9 @@
 #include "build_fields.h"
+#include "rom_packages.h"
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <sys/system_properties.h>
 
 namespace {
@@ -17,6 +19,16 @@ constexpr BuildField kBuildFields[] = {
     {"TYPE", "ro.build.type"},
     {"TAGS", "ro.build.tags"},
     {"FINGERPRINT", "ro.build.fingerprint"},
+};
+
+// These change only if they name the ROM: other modules give an app the values of another
+// device.
+constexpr BuildField kDeviceFields[] = {
+    {"BRAND", "ro.product.brand"},
+    {"DEVICE", "ro.product.device"},
+    {"MODEL", "ro.product.model"},
+    {"USER", "ro.build.user"},
+    {"HOST", "ro.build.host"},
 };
 
 constexpr BuildField kVersionFields[] = {
@@ -60,12 +72,12 @@ public:
         clear_jni_exception(env);
     }
 
-    void write(const char *name, const std::string &value) {
+    void write(const char *name, const std::string &value, bool (*replaces)(std::string_view) = nullptr) {
         const jfieldID id = find(name, "Ljava/lang/String;");
         if (!id || value.empty()) return;
         auto current = static_cast<jstring>(env_->GetStaticObjectField(class_, id));
         const char *text = current ? env_->GetStringUTFChars(current, nullptr) : nullptr;
-        const bool same = text && value == text;
+        const bool same = text && (value == text || (replaces && !replaces(text)));
         if (text) env_->ReleaseStringUTFChars(current, text);
         jstring replacement = same ? nullptr : env_->NewStringUTF(value.c_str());
         const jlong at = replacement ? offset(id) : 0;
@@ -106,6 +118,9 @@ void sync_build_fields(JNIEnv *env) {
     if (env->ExceptionCheck() || env->PushLocalFrame(64) < 0) return clear_jni_exception(env);
     StaticFields build(env, "android/os/Build");
     for (const BuildField &field : kBuildFields) build.write(field.name, read_property(field.property));
+    for (const BuildField &field : kDeviceFields) {
+        build.write(field.name, read_property(field.property), contains_rom_name);
+    }
     const std::string type = read_property("ro.build.type");
     if (!type.empty()) {
         build.write("IS_USER", type == "user");

@@ -2,8 +2,10 @@
 MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
-# Both wait, so they must not hold up the scripts of other modules.
+# All of them wait, so they must not hold up the scripts of other modules.
 sh "$MODDIR/hide-files.sh" --saved &
+# boot-completed.sh does this once more, for services that are new or late.
+hide_services 20 &
 (
     starts=$MODDIR/.app_starts
     /system/bin/logcat -s lineage_hide -e 'enabled uid=' > "$starts" 2>/dev/null &

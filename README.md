@@ -7,7 +7,7 @@ It combines a filter in `system_server`, an in-process native library, boot-time
 ## Features
 
 - **Recognizes the ROM on the device** - The installer and every boot find out which packages, permissions, features, services, names and files belong to the ROM: by its signing certificate, its packages and its properties. There are no lists for a particular device or ROM. On a manufacturer's own system nothing is hidden by its signature.
-- **Filtering in `system_server`** - Ordinary apps get answers without the ROM's packages, permissions, features, providers and services, before they reach the app. This covers native code and commands such as `cmd package list packages` and `service list`, too. If `system_server` does not survive the filter, its next start runs without it, and the hooks in the apps take over.
+- **Filtering in `system_server`** - Ordinary apps get answers without the ROM's packages, permissions, features, providers and services, before they reach the app. This covers native code and commands such as `cmd package list packages` and `service list`, too; see [Known gaps](#known-gaps) for the exceptions. If `system_server` does not survive the filter, its next start runs without it, and the hooks in the apps take over.
 - **Filtering in the app** - Hooks for Binder, `AssetManager`, reflection, `Build` and class loading cover what never leaves the app. Android's own code in the app still finds the parts of the ROM that it needs.
 - **System properties** - Removes the ROM's properties and their traces in the property index, and gives the others the values of a stock build (`sync_props`, `contains_props`, `prop_fix_switch`). System apps that need the original values, such as Settings, the ROM's updater and the media provider, get them back.
 - **Files** - Hides the ROM's files from ordinary apps with SUSFS. Apps read a neutral copy of files that stock builds have, too, but that mention the ROM. Preinstalled apps and the launcher still see everything.
@@ -19,8 +19,8 @@ It combines a filter in `system_server`, an in-process native library, boot-time
 ## Requirements
 
 - KernelSU or APatch, or one of their forks. Magisk does not run the boot scripts that this module needs.
-- A Zygisk implementation such as NeoZygisk, ReZygisk or Zygisk Next
-- SUSFS in the kernel and in the root manager for hiding files. Version 2.4 or newer hides all of them, older ones a part.
+- A Zygisk implementation such as NeoZygisk, ReZygisk or Zygisk Next. It has to load the module into the apps, too, so turn off its "Enforce DenyList", or choose "Unmount only", and do not exclude apps from modules. Apps that are left out still find the files of a few overlays, for example, and the pages of a browser among them can crash.
+- SUSFS for hiding files: in the kernel, together with the module of SUSFS, which installs the tool `ksu_susfs`, or as a loadable kernel module. Version 2.4 or newer hides all of them, older ones and the loadable one a part. Without SUSFS these files stay visible; the WebUI tells.
 - NoMount or Hybrid Mount: optional, see `libstagefright.so` above
 - An `arm64-v8a` or `armeabi-v7a` device. The module was used on Android 16 and compared with the framework classes of Android 10 to 17. On Android 10, `system_server` is not filtered, only the apps.
 - Python 3 only when applying the optional kernel patches
@@ -45,17 +45,18 @@ The configuration is stored on the device in `/data/adb/modules/lineage_hide/con
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `system_packages` | array | Generated at boot: preinstalled packages and the launcher, which are not filtered. SUSFS hides no files from them either, those of other modules included. |
-| `exclude_packages` | array | Third-party packages that the module leaves alone: they see the ROM's packages and services. To see the ROM's files, they need an entry in `susfs_visible_packages`, too. |
+| `exclude_packages` | array | Third-party packages that the module leaves alone: they see the ROM's packages and services. To see the ROM's files, they need an entry in `susfs_visible_packages`, too. The service `profile` of LineageOS stays out of reach for all of them. |
 | `rom_names` | array | Names by which the ROM is recognized, in addition to those that the module finds. Only needed if the WebUI does not show your ROM. Names of fewer than four characters are ignored. |
-| `prop_fix_switch` | boolean | Gives all partitions one model and one stock fingerprint, with the build ID, description and patch date that go with it, and removes `userdebug`. On by default. |
+| `prop_fix_switch` | boolean | Gives all partitions one model and one stock fingerprint, with the build ID and description that go with it, and removes `userdebug`. On by default. |
 | `sync_props` | object | Maps property name to expected value; set at boot when the current value differs. The entries that come with the module do not create properties that the device lacks, except for those of the bootloader; your own entries do. |
 | `contains_props` | object | Maps property name to `[match, replacement]`; sets the property to `replacement` when its value contains `match`. |
 | `susfs_find_roots` | array | Root directories scanned for files matching `susfs_find_patterns`. |
 | `susfs_find_patterns` | array | Filename wildcard patterns, in addition to the files that the module finds by itself. |
 | `susfs_hide_paths` | array | Other paths to hide. |
 | `susfs_redir_paths` | array | Pairs `[target_path, source_path]`: an ordinary app that opens the target reads the source. Needs SUSFS 2.4 or newer. |
-| `susfs_visible_packages` | array | Apps from which SUSFS hides nothing. They also see what other modules hide, such as traces of root. Preinstalled apps and the launcher do not need an entry. |
+| `susfs_visible_packages` | array | Apps from which SUSFS hides nothing. They also see what other modules hide, such as traces of root. |
+
+Preinstalled packages and the launcher are never filtered, and SUSFS hides no files from them, those of other modules included. The module finds them at boot and lists them in `system_packages` in its directory.
 
 ### WebUI behavior
 
@@ -73,6 +74,8 @@ su -c 'logcat -d -s lineage_hide'
 
 If an app does not start, exclude it in the WebUI, reboot, and open an issue with the output of this command and of `su -c 'logcat -d -b crash'`.
 
+SUSFS writes to the kernel log which files it hides or redirects for an app, and the app can read these lines. The module therefore switches this log off at every boot, also if "SUSFS Logs" is on in the module of SUSFS. To look into a problem, switch it on again until the next boot with `su -c '/data/adb/ksu/bin/ksu_susfs enable_log 1'`.
+
 ### Known gaps
 
 - Without the kernel patches, native code can still find the SELinux types of the ROM and the text of the kernel version.
@@ -80,6 +83,14 @@ If an app does not start, exclude it in the WebUI, reboot, and open an issue wit
 - A newly chosen launcher shows the ROM's own apps after the second reboot.
 - After a change of one of the ROM's own settings, a property such as `sys.lineage_settings_system_version` exists until the next reboot.
 - An app that starts `app_process` itself, as Termux does for some of its tools, cannot load Android's resources there ("Failed to create system AssetManager"): LineageOS opens a file by its name that is hidden from the app. Add such an app to `susfs_visible_packages`.
+- Some of the ROM's overlays stay visible as files before Android 15, and with a Zygisk that does not run modules in `webview_zygote`, until an app with an App Zygote has run, such as Chrome. Pages of a browser would crash otherwise.
+- Since Android 17, apps can have native services, which start without Zygisk. The environment of these processes still names the ROM.
+- An app can find out which app IDs have a certain permission, and which have a running process (`getpriority()`), unless SUSFS has `set_priority_uid_filter`. If the ROM's apps have such an ID, no package belongs to it, which on stock builds is only the case for instant apps. This does not tell which ROM it is.
+- Since Android 12, native code can ask `servicemanager` for the names of all services with `getServiceDebugInfo()`, and whether an interface of the ROM's vendor services is declared. Java code gets a filtered answer.
+- The system's own APKs and libraries still contain the ROM's certificate and some of its texts, for example `framework-res.apk` and `Settings.apk`. An app that opens these files itself can find them. Changed copies would no longer match their signatures.
+- LineageOS translates Android into a few languages that Google does not, such as Asturian, and adds files with ordinary names, such as `/system_ext/bin/htop`. Nothing on the device tells that they come from the ROM. Add such files to `susfs_hide_paths` if a detector looks for them.
+- The directories of the ROM's apps for a new user or work profile are visible to a few old apps until the next reboot.
+- On Android 10 to 12, the texts of some errors of the notification service tell whether a package exists.
 - An app that searches its whole memory can find names of the ROM, for example in what system libraries have copied before the app was started.
 - Without a UID filter in SUSFS, the files of the ROM's apps stay visible, because these apps could not start otherwise.
 - `/system/etc/security/otacerts.zip` still holds the key of the ROM, although without its name: the ROM's updater checks its updates with it.
@@ -90,7 +101,7 @@ The [`patchs/`](patchs/) directory contains optional semantic kernel patchers. T
 
 ### `patchs/add_sus_lineage_hide.sh`
 
-Adds `CONFIG_KSU_SUSFS_LINEAGE_HIDE` under the KernelSU/SUSFS configuration menu. When enabled, procfs path output shown to hidden application processes is scrubbed (`lineage` becomes equal-length underscores), and the `-dirty` suffix in `uname -r` is suppressed.
+Adds `CONFIG_KSU_SUSFS_LINEAGE_HIDE` under the KernelSU/SUSFS configuration menu. When enabled, procfs path output shown to hidden application processes is scrubbed (`lineage` becomes equal-length underscores), and the `-dirty` suffix in `uname -r` is suppressed. From Linux 6.12 on, `/proc/PID/maps` prints its paths in another way, which the patch does not cover.
 
 ```sh
 sh patchs/add_sus_lineage_hide.sh /path/to/kernel

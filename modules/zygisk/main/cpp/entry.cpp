@@ -2,7 +2,6 @@
 #include "build_fields.h"
 #include "caller.h"
 #include "code_mapping.h"
-#include "config.h"
 #include "environment.h"
 #include "fd_alias.h"
 #include "log.h"
@@ -11,14 +10,12 @@
 #include "resource_hook.h"
 #include "rom_packages.h"
 #include "server_filter.h"
-#include "service_cache.h"
 #include "start_guard.h"
 #include "zygisk.hpp"
 
 #include <jni.h>
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
@@ -29,20 +26,16 @@
 
 namespace {
 // Android assigns application processes uids starting at 10000; system
-// components live below that.  Injection is controlled by config.json
-// (system_packages / exclude_packages).
+// components live below that.
 constexpr jint kAppUidStart = 10000;
 // Every Android user owns a block of 100000 uids; com.android.phone is 1001 for
 // the owner but 1001001 in a work profile.
 constexpr jint kUidsPerUser = 100000;
 
-// System packages and user exclusions live in config.json in the module root.
-// Prefer the module-directory fd supplied by Zygisk; keep a path fallback for
-// unusual Zygisk implementations where getModuleDir() is unavailable.
-constexpr const char *kConfigFileName = "config.json";
-// Written by the boot scripts: the system packages that only a ROM has and
-// where they are installed, copies of the files that zygote holds open (see
-// fd_alias.h) and original property values (see property_restore.h).
+// Written by the boot scripts: the packages that are not filtered, the system packages
+// that only a ROM has and where they are installed, copies of the files that zygote holds
+// open (see fd_alias.h) and original property values (see property_restore.h).
+constexpr const char *kVisiblePackageListName = "visible_packages";
 constexpr const char *kRomNameListName = "rom_names";
 constexpr const char *kRomWordListName = "rom_words";
 constexpr const char *kRomSignerListName = "rom_signers";
@@ -50,8 +43,11 @@ constexpr const char *kFrameworkNameListName = "framework_names";
 constexpr const char *kHiddenServiceListName = "hidden_services";
 constexpr const char *kHiddenPackageListName = "hidden_packages.txt";
 constexpr const char *kHiddenUidListName = "hidden_uids";
+constexpr const char *kHiddenAppIdListName = "hidden_app_ids";
+constexpr const char *kRomCertificateListName = "rom_certificates";
 constexpr const char *kHiddenPathListName = "hidden_paths.txt";
 constexpr const char *kFdAliasMapName = "fd_aliases";
+constexpr const char *kAppZygoteAliasesName = "app_zygote_aliases"; // empty
 constexpr const char *kPropertyListName = "rom_properties";
 // The system packages that need these properties; see RomPackages.java.
 constexpr const char *kPropertyReaderListName = "property_readers";
@@ -59,7 +55,8 @@ constexpr const char *kVisibleUidListName = "visible_uids";
 constexpr const char *kDexName = "classes.dex";
 // Of the running system, written by post-fs-data.sh.
 constexpr const char *kBootIdName = "boot_id";
-// Holds the ID of a boot in which an ordinary app got filtered answers.
+// Holds the ID of a boot in which an ordinary app got filtered answers, or "no" if its answers
+// were not filtered.
 constexpr const char *kFilterCheckedName = "system_filter_checked";
 // Holds the ID of a boot in which the kernel hides these files from maps.
 constexpr const char *kHiddenLibraryName = "hidden_library";
@@ -110,6 +107,13 @@ std::string resolve_package(JNIEnv *env, const zygisk::AppSpecializeArgs *args) 
     return slash == std::string::npos ? std::string() : data_dir.substr(slash + 1);
 }
 
+// webview_zygote and App Zygotes.  Android 10 and later start each of them with a label of its
+// own, such as "app_zygote", while those of apps end in their target SDK.  is_child_zygote
+// tells the same, but only if Zygisk passes the optional arguments in the right order.
+bool is_child_zygote(JNIEnv *env, const zygisk::AppSpecializeArgs *args) {
+    return jstr_to_str(env, args->se_info).ends_with("_zygote");
+}
+
 // The files of the module.  Zygisk's daemon opens their directory for each call of
 // getModuleDir(), so one descriptor serves the whole callback.
 class ModuleFiles {
@@ -129,36 +133,16 @@ public:
         return fallback_ >= 0 ? openat(fallback_, name, O_RDONLY | O_CLOEXEC) : -1;
     }
 
+    bool has_file(const char *name) {
+        const int fd = open_file(name);
+        if (fd >= 0) close(fd);
+        return fd >= 0;
+    }
+
 private:
     int directory_;
     int fallback_ = -1;
 };
-
-bool read_module_config(ModuleFiles &files, ModuleConfig &config) {
-    const int fd = files.open_file(kConfigFileName);
-    if (fd < 0) return false;
-
-    std::string json;
-    char buffer[4096];
-    bool ok = true;
-    for (;;) {
-        const ssize_t count = read(fd, buffer, sizeof(buffer));
-        if (count < 0) {
-            if (errno == EINTR) continue;
-            ok = false;
-            break;
-        }
-        if (count == 0) break;
-        if (json.size() + static_cast<std::size_t>(count) > 1024 * 1024) {
-            ok = false;
-            break;
-        }
-        json.append(buffer, static_cast<std::size_t>(count));
-    }
-    close(fd);
-    if (!ok || json.empty()) return false;
-    return parse_module_config(json, config);
-}
 
 // Written by the scripts of the module, see RomPackages.java.
 void load_rom_lists(ModuleFiles &files) {
@@ -167,13 +151,23 @@ void load_rom_lists(ModuleFiles &files) {
     load_hidden_packages(files.open_file(kHiddenPackageListName));
     load_hidden_paths(files.open_file(kHiddenPathListName));
     load_hidden_services(files.open_file(kHiddenServiceListName));
+    load_hidden_app_ids(files.open_file(kHiddenAppIdListName));
 }
 
-bool system_filter_is_active(ModuleFiles &files) {
+struct SystemFilter {
+    bool runs = false;    // Answers may be filtered.
+    bool checked = false; // An ordinary app has got filtered answers in this boot.
+};
+
+SystemFilter system_filter(ModuleFiles &files) {
     const std::vector<std::string> state = read_list(files.open_file(start_guard::kStateName));
     const std::vector<std::string> boot = read_list(files.open_file(kBootIdName));
-    return !state.empty() && !boot.empty() && boot == read_list(files.open_file(kFilterCheckedName)) &&
-           start_guard::is_active(start_guard::parse(state.front()), boot.front());
+    if (state.empty() || boot.empty() || !start_guard::is_active(start_guard::parse(state.front()), boot.front())) {
+        return {};
+    }
+    const std::vector<std::string> checked = read_list(files.open_file(kFilterCheckedName));
+    if (!checked.empty() && checked.front() == "no") return {};
+    return {true, boot == checked};
 }
 
 bool library_is_hidden(ModuleFiles &files) {
@@ -181,10 +175,13 @@ bool library_is_hidden(ModuleFiles &files) {
     return !hidden.empty() && hidden == read_list(files.open_file(kBootIdName));
 }
 
-bool should_skip_injection(const ModuleConfig &config, const std::string &package) {
-    // Without the installer's list there is no telling who needs the ROM.
-    if (config.system_packages.empty()) return true;
-    return config.exclude_packages.count(package) != 0 || config.system_packages.count(package) != 0;
+bool sees_everything(ModuleFiles &files, const std::string &package) {
+    const std::vector<std::string> packages = read_list(files.open_file(kVisiblePackageListName));
+    const auto has = [&](std::string_view name) {
+        return std::find(packages.begin(), packages.end(), name) != packages.end();
+    };
+    // Without the list there is no telling who needs the ROM.  Android itself is always in it.
+    return !has("android") || has(package);
 }
 } // namespace
 
@@ -202,7 +199,14 @@ public:
 
         ModuleFiles files(api_);
         const std::string package = resolve_package(env_, args);
+        const bool child_zygote = is_child_zygote(env_, args);
         if (args->uid % kUidsPerUser < kAppUidStart) {
+            // webview_zygote, which starts in every boot before the first app
+            if (child_zygote) {
+                log_attach(api_);
+                log_report_child_zygote();
+                log_detach();
+            }
             leave_unfiltered(files, package);
             return;
         }
@@ -215,21 +219,20 @@ public:
             std::memcpy(g_process_name.data(), process_name.data(), count);
             g_process_name[count] = '\0';
         }
-        ModuleConfig config;
-        read_module_config(files, config);
-        const bool skip = should_skip_injection(config, package);
+        const bool skip = sees_everything(files, package);
         // App Zygotes of system packages (a preinstalled Chrome, for example)
         // reopen the inherited descriptors as well and would crash the same way.
-        const bool child_zygote = args->is_child_zygote && *args->is_child_zygote;
         AliasResult aliases;
         if (!skip || child_zygote) {
             log_attach(api_);
-            try {
-                aliases = alias_inherited_fds(files.open_file(kFdAliasMapName));
-            } catch (...) {
-                aliases.failed = 1; // Out of memory; some may still be the originals.
+            if (!child_zygote || files.has_file(kAppZygoteAliasesName)) {
+                try {
+                    aliases = alias_inherited_fds(files.open_file(kFdAliasMapName));
+                } catch (...) {
+                    aliases.failed = 1; // Out of memory; some may still be the originals.
+                }
             }
-            if (child_zygote && aliases.replaced > 0 && aliases.failed == 0) log_report_app_zygote();
+            if (child_zygote && aliases.replaced > 0 && aliases.failed == 0) log_report_child_zygote();
         }
         if (skip) {
             leave_unfiltered(files, package);
@@ -262,7 +265,10 @@ public:
         // the native methods are hooked here.  Everything else that touches the
         // framework waits for postAppSpecialize; see prepare_binder_hook().
         try {
-            install_jni_hook(env_, api_, system_filter_is_active(files));
+            const SystemFilter filter = system_filter(files);
+            // Two filters would exchange the certificates twice.
+            if (!filter.runs) load_rom_certificates(files.open_file(kRomCertificateListName));
+            install_jni_hook(env_, api_, filter.checked);
         } catch (...) {
             log_error("JNI hook setup failed; Binder filtering is skipped");
         }
@@ -314,7 +320,6 @@ public:
         run([&] { prepare_resource_hook(env_); });
         run([&] { prepare_field_hooks(env_); });
         run([&] { sync_build_fields(env_); });
-        run([&] { clear_cache(env_); });
         // Until here, nobody counts as an app.
         run([&] { prepare_caller_check(env_); });
     }
@@ -328,6 +333,7 @@ public:
         bool installed = false;
         try {
             load_rom_lists(files);
+            load_rom_certificates(files.open_file(kRomCertificateListName));
             const int framework_names = files.open_file(kFrameworkNameListName);
             load_framework_names(framework_names);
             // After an OTA, nobody knows yet what the new framework needs.

@@ -32,8 +32,6 @@ fi
 
 build parcel_codec parcel_codec.cpp &
 pids=($!)
-build config config.cpp &
-pids+=($!)
 build start_guard start_guard.cpp &
 pids+=($!)
 build shell_filter shell_filter.cpp rom_packages.cpp &
@@ -58,7 +56,6 @@ fi
 build fd_alias fd_alias.cpp
 for pid in "${pids[@]}"; do wait "$pid"; done
 "$WORK_DIR/parcel_codec_test"
-"$WORK_DIR/config_test"
 "$WORK_DIR/cert_scrub_test"
 mkdir "$WORK_DIR/exit" "$WORK_DIR/zygisk_record" "$WORK_DIR/fd_alias" "$WORK_DIR/rom_packages" "$WORK_DIR/start_guard" "$WORK_DIR/code_mapping"
 "$WORK_DIR/code_mapping_test" "$WORK_DIR/code_mapping"

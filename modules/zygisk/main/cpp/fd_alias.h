@@ -16,6 +16,10 @@
 // Points every inherited descriptor of a listed original at its copy, keeping
 // the descriptor number, flags and offset.  Must run before specialization so
 // zygote's descriptor table records the copy.  Takes ownership of map_fd.
+//
+// Not for App Zygotes before Android 15: the SELinux policy does not let them open
+// files in that directory.  They keep the originals, and hide-files.sh does not hide
+// these.
 struct AliasResult {
     int replaced = 0;
     int failed = 0; // still points at a listed original

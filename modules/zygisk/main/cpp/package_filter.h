@@ -1,6 +1,9 @@
 #pragma once
 
+#include "cert_scrub.h"
+
 #include <jni.h>
+#include <optional>
 
 // Removes the ROM's packages from replies that carry package data, and what
 // identifies the ROM from the remaining packages: overlay paths, permissions,
@@ -55,6 +58,9 @@ bool ready();
 // null.
 void filter(JNIEnv *env, jobject reply, Reply kind, jobject (*resolver)(JNIEnv *env, void *cookie),
             void *cookie);
+
+// For a question about the certificate with this digest; see cert_scrub.h.
+std::optional<cert_scrub::Digest> exchange_digest(const cert_scrub::Digest &asked);
 
 // Reads the ActivityInfo of a getActivityInfo() reply; null if there is none.
 jobject read_activity(JNIEnv *env, jobject reply);

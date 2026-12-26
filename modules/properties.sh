@@ -31,10 +31,33 @@ removed=$({
     getprop | rom_traces | sed -n 's/^name\t//p'
     rom_constants
 } | sort -u)
-for prop in $removed; do resetprop -d "$prop"; done
-# A deleted entry leaves a gap that no stock device has.  Rebuilding an area
-# moves its entries, and processes keep pointers to them, so only an area without
-# other entries is rebuilt.  Tools without this option print their usage and
+# What init notes about services has to wait; see rename_service().
+services=$(echo "$removed" | grep -E '^(init[.]svc|init[.]svc_debug_pid|ro[.]boottime)[.]')
+removed=$(echo "$removed" | grep -vxF -e "$services")
+getprop -Z | awk -F '[][]' -v list="$removed $services" '
+    BEGIN {
+        count = split(list, name, /[ \n]+/)
+        for (i = 1; i <= count; i++) rom[name[i]] = 1
+    }
+    !($2 in rom) { print $4 }' | sort -u > "$MODDIR/.shared_types"
+: > "$MODDIR/.renamed"
+
+# remove_property NAME VALUE: a deleted entry leaves a gap that no stock device has.  So if
+# others share its area, the entry stays, with this value, and clean_area() takes the ROM
+# out of its name.
+remove_property() {
+    local TYPE
+    TYPE=$(getprop -Z "$1")
+    if [ -f "$TEST_ROOT/dev/__properties__/$TYPE" ] && grep -qxF -- "$TYPE" "$MODDIR/.shared_types" &&
+        set_prop "$1" "$2" && [ "$(getprop "$1")" = "$2" ]; then
+        echo "$1" >> "$MODDIR/.renamed"
+    else
+        resetprop -d "$1"
+    fi
+}
+for prop in $removed; do remove_property "$prop" ""; done
+# Rebuilding an area moves its entries, and processes keep pointers to them, so only an
+# area without other entries is rebuilt.  Tools without this option print their usage and
 # change nothing.
 for prop in $removed; do
     getprop -Z | grep -qF "]: [$(getprop -Z "$prop")]" || resetprop -Z -c "$prop" >/dev/null 2>&1
@@ -136,16 +159,11 @@ fix_build() {
 
     fix_prop ro.build.description "$(describe_build "$fingerprint")"
     fix_prop ro.product.product.device "$device"
-    fix_prop ro.vendor.build.security_patch "$(getprop ro.build.version.security_patch)"
 }
 [ "$("$JQ" .prop_fix_switch "$MODDIR/config.json")" != true ] || fix_build
 
 # The name of the product that was built, such as lineage_tegu.
-[ -z "$prefix" ] || getprop | awk -F '[][]' -v product="$prefix$device" '
-    match($0, /: \[/) && index(substr($0, RSTART), product) { print $2 }
-' | while IFS= read -r prop; do
-    set_prop "$prop" "$(getprop "$prop" | sed "s/$prefix$device/$device/g")"
-done
+[ -z "$prefix" ] || rename_product . "$prefix" "$device"
 
 # Values can hold any character, so they must not become part of a command.
 getprop | rom_traces | sed -n 's/^value\t//p' | while IFS= read -r prop; do
@@ -159,15 +177,40 @@ sync_props
 
 # keep_times FILE COMMAND...: runs a command that changes FILE.
 keep_times() {
-    local FILE="$1" TIME
+    local FILE="$1" TIME STATUS
     shift
     # Seconds and nanoseconds; busybox handles seconds only.
     TIME=$(/system/bin/stat -c '%Y %y' "$FILE" | sed -E 's/^([0-9]+) .*[.]0*([0-9]+) .*/\1 \2/')
     /system/bin/touch -r "$FILE" "$MODDIR/.time"
     "$@"
+    STATUS=$?
     /system/bin/touch -r "$MODDIR/.time" "$FILE"
     rm -f "$MODDIR/.time"
-    printf '%s\t%s\n' "$FILE" "$TIME" >> "$MODDIR/.edited"
+    TIME=$(printf '%s\t%s' "$FILE" "$TIME")
+    grep -qsxF -e "$TIME" "$MODDIR/.edited" || echo "$TIME" >> "$MODDIR/.edited"
+    return "$STATUS"
+}
+
+# Those about the ROM's services become properties of another service of the device that has
+# not run yet.  If init starts it one day, it finds them and updates them.
+rename_service() {
+    local NAME TYPE DIRECTORY
+    TYPE=$(getprop -Z "$1")
+    [ -f "/dev/__properties__/$TYPE" ] || return 1
+    for NAME in $(substitutes "$1"); do
+        ! has_prop "$NAME" && [ "$(getprop -Z "$NAME")" = "$TYPE" ] || continue
+        case "$1" in
+            init.svc.*) set_prop "$1" stopped ;;
+            init.svc_debug_pid.*) set_prop "$1" "" ;;
+        esac
+        # Android 15 and later keep a second set for apps that need other values.
+        for DIRECTORY in /dev/__properties__/appcompat_override /dev/__properties__; do
+            [ ! -f "$DIRECTORY/$TYPE" ] ||
+                keep_times "$DIRECTORY/$TYPE" rename_property "$DIRECTORY/$TYPE" "$1" "$NAME" || continue 2
+        done
+        return 0
+    done
+    return 1
 }
 
 # any_exists < names of properties.  If another tool has changed a part of a name in the
@@ -206,9 +249,18 @@ clean_area() {
 }
 
 : > "$MODDIR/.edited"
+for prop in $services; do
+    rename_service "$prop" || case "$prop" in
+        init.svc.*) remove_property "$prop" stopped ;;
+        init.svc_debug_pid.*) remove_property "$prop" "" ;;
+        *) remove_property "$prop" "$(getprop "$prop")" ;;
+    esac
+done
 shared_labels > "$MODDIR/.shared_labels"
 getprop | rom_traces | sed -n 's/^name\t//p' > "$MODDIR/.unreachable"
-if [ -s "$MODDIR/.shared_labels" ] && ! any_exists < "$MODDIR/.unreachable"; then
+if [ -s "$MODDIR/.shared_labels" ] && ! awk '
+    FILENAME == ARGV[1] { renamed[$0] = 1; next }
+    !($0 in renamed)' "$MODDIR/.renamed" "$MODDIR/.unreachable" | any_exists; then
     getprop | awk -F '[][]' -v list="$MODDIR/.unreachable" '
         BEGIN { while ((getline line < list) > 0) unreachable[line] = 1 }
         !($2 in unreachable)' > "$MODDIR/.live"
@@ -217,7 +269,6 @@ if [ -s "$MODDIR/.shared_labels" ] && ! any_exists < "$MODDIR/.unreachable"; the
     property_words < "$MODDIR/.live" | tr -s . '\n' | sort -u > "$MODDIR/.live_labels"
     cat "$ROM_NAME_LIST" "$ROM_WORD_LIST" "$ROM_PRODUCT_LIST" 2>/dev/null | tr . '\n' |
         sort -u | grep -vxF -f "$MODDIR/.live_labels" > "$MODDIR/.rom_labels"
-    # Android 15 and later keep a second set for apps that need other values.
     for directory in /dev/__properties__ /dev/__properties__/appcompat_override; do
         [ -f "$directory/property_info" ] || continue
         keep_times "$directory/property_info" clean_index "$directory"
@@ -227,5 +278,9 @@ if [ -s "$MODDIR/.shared_labels" ] && ! any_exists < "$MODDIR/.unreachable"; the
         done
     done
 fi
+# A gap says less than the name of the ROM.
+while IFS= read -r prop; do
+    ! resetprop "$prop" >/dev/null 2>&1 || resetprop -d "$prop"
+done < "$MODDIR/.renamed"
 rm -f "$MODDIR/.unreachable" "$MODDIR/.live" "$MODDIR/.shared_labels" "$MODDIR/.live_labels" \
-    "$MODDIR/.rom_labels" "$MODDIR/.labels"
+    "$MODDIR/.rom_labels" "$MODDIR/.labels" "$MODDIR/.shared_types" "$MODDIR/.renamed"
