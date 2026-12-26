@@ -188,21 +188,42 @@ Rebuild and flash the kernel after applying either patch.
 
 ## Demo
 
-The [`images/`](images/) directory contains example screenshots of detection
-tests and launcher behavior after the module is active.
+<p align="center"><sub>Click any screenshot below to open the full-size image.</sub></p>
 
-| Detection examples | |
-| --- | --- |
-| ![Detector test: Duck](images/detector-duck.png) | ![Detector test: Maple](images/detector-maple.png) |
-| ![Detector test: Chunqiu](images/detector-chunqiu.png) | ![Detector test: Native](images/detector-native.png) |
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="images/detector-native.png"><img src="images/detector-native.png" width="220" alt="Native Detector — environment normal"></a>
+      <br><sub>Native Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-duck.png"><img src="images/detector-duck.png" width="220" alt="Duck Detector — no urgent findings"></a>
+      <br><sub>Duck Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-chunqiu.png"><img src="images/detector-chunqiu.png" width="220" alt="Chunqiu Native Check — TEE probe result"></a>
+      <br><sub>Chunqiu Native Check</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="images/detector-maple.png"><img src="images/detector-maple.png" width="220" alt="Maple Detector — 278 checks, 2 danger and 2 suspicious"></a>
+      <br><sub>Maple Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-1.png"><img src="images/trebuchet-1.png" width="220" alt="Trebuchet split-screen — test 1"></a>
+      <br><sub>Trebuchet split-screen 1</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-2.png"><img src="images/trebuchet-2.png" width="220" alt="Trebuchet split-screen — test 2"></a>
+      <br><sub>Trebuchet split-screen 2</sub>
+    </td>
+  </tr>
+</table>
 
-| Native test plus plus | |
-| --- | --- |
-| ![Detector native test plus plus](images/detector-nativetest-plusplus.png) | |
-
-| Launcher examples | |
-| --- | --- |
-| ![Launcher example 1](images/trebuchet-1.png) | ![Launcher example 2](images/trebuchet-2.png) |
+The screenshots above are the detector and split-screen results collected on the
+test device. Some detectors still report TEE or root-related findings; those
+results are kept as test evidence, not as a claim that every detector passes.
 
 ## Troubleshooting and verification
 

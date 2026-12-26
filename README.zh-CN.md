@@ -129,20 +129,41 @@ sh patchs/selinux_hide_expand.sh --revert /path/to/kernel
 
 ## 演示
 
-[`images/`](images/) 目录包含模块生效后的检测测试与桌面行为示例截图。
+<p align="center"><sub>点击任意截图可查看完整大图。</sub></p>
 
-| 检测示例 | |
-| --- | --- |
-| ![Detector test: Duck](images/detector-duck.png) | ![Detector test: Maple](images/detector-maple.png) |
-| ![Detector test: Chunqiu](images/detector-chunqiu.png) | ![Detector test: Native](images/detector-native.png) |
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="images/detector-native.png"><img src="images/detector-native.png" width="220" alt="Native Detector：环境正常"></a>
+      <br><sub>Native Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-duck.png"><img src="images/detector-duck.png" width="220" alt="Duck Detector：无高危项"></a>
+      <br><sub>Duck Detector</sub>
+    </td>
+    <td align="center">
+      <a href="images/detector-chunqiu.png"><img src="images/detector-chunqiu.png" width="220" alt="春秋 Native Check：TEE 检测结果"></a>
+      <br><sub>春秋 Native Check</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="images/detector-maple.png"><img src="images/detector-maple.png" width="220" alt="Maple 检测：278 项检查，2 项危险、2 项可疑"></a>
+      <br><sub>Maple 检测</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-1.png"><img src="images/trebuchet-1.png" width="220" alt="Trebuchet 分屏测试 1"></a>
+      <br><sub>Trebuchet 分屏 1</sub>
+    </td>
+    <td align="center">
+      <a href="images/trebuchet-2.png"><img src="images/trebuchet-2.png" width="220" alt="Trebuchet 分屏测试 2"></a>
+      <br><sub>Trebuchet 分屏 2</sub>
+    </td>
+  </tr>
+</table>
 
-| Native test plus plus | |
-| --- | --- |
-| ![Detector native test plus plus](images/detector-nativetest-plusplus.png) | |
-
-| 桌面示例 | |
-| --- | --- |
-| ![Launcher example 1](images/trebuchet-1.png) | ![Launcher example 2](images/trebuchet-2.png) |
+以上为测试设备上收集的检测器与分屏截图。部分检测器仍会报告 TEE 或 root 相关
+异常，这些截图作为测试记录保留，并不表示所有检测器都通过。
 
 ## 故障排查与验证
 
