@@ -17,7 +17,7 @@
 #     DuckDetector commit 51972c08354ef977e0f5423a97ebeafa441be58c)
 #
 # Blocked contexts: ksu/ksu_file, magisk/magisk_file, lsposed_file,
-# droidspacesd, msd_app/msd_daemon, xposed_data/xposed_file, adbroot,
+# droidspacesd, msd_app/msd_daemon, xposed_data/xposed_file, adbroot, su,
 # zygisk_file, yukizygisk_file, kp, and every type whose name contains
 # "lineage", "livedisplay" or "adbroot", as well as custom_version_prop: an
 # App Zygote could otherwise recognize the ROM by its own policy.
@@ -157,6 +157,7 @@ static const char *const ksu_selinux_hide_blocked_contexts[] = {
     "u:r:msd_daemon:s0",
     "u:object_r:xposed_data:s0",
     "u:r:adbroot:s0",
+    "u:r:su:s0",
     "u:object_r:xposed_file:s0",
     "u:object_r:zygisk_file:s0",
     "u:object_r:yukizygisk_file:s0",
