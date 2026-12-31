@@ -1,0 +1,260 @@
+name: Build Lineage Hide Module
+
+on:
+  push:
+    branches:
+      - dev
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lineage-hide-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build module (arm64-v8a)
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: 'false'
+
+      - name: Install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ -z "${sdk_root}" || ! -d "${sdk_root}" ]]; then
+            echo 'Android SDK root was not exported by setup-android' >&2
+            exit 1
+          fi
+          export ANDROID_SDK_ROOT="${sdk_root}"
+          echo "ANDROID_SDK_ROOT=${sdk_root}" >> "${GITHUB_ENV}"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install 'platform-tools' 'ndk;27.2.12479018'
+          "$sdk_root/ndk/27.2.12479018/ndk-build" --version | head -n 1
+
+      - name: Build service hook and helper tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          ndk_bin="$sdk_root/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cc="$ndk_bin/aarch64-linux-android29-clang"
+          cxx="$ndk_bin/aarch64-linux-android26-clang++"
+          strip="$ndk_bin/llvm-strip"
+          mkdir -p build/arm64-v8a/out modules/lib64
+          for pair in servicemanager:libservicemanager system_server:libsystem_server; do
+            src="${pair%%:*}"
+            lib="${pair##*:}"
+            "$cc" \
+              -shared -fPIC -O2 -Wall -Wextra -Werror -fvisibility=hidden \
+              -Wl,-z,max-page-size=16384 -Wl,--gc-sections \
+              "modules/lib64/$src.c" \
+              -o "modules/lib64/$lib.so" \
+              -llog -ldl
+            "$strip" --strip-unneeded "modules/lib64/$lib.so"
+          done
+          for tool in rename_symbol patch_osversion patch_system_files; do
+            "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -static-libstdc++ \
+              -ffunction-sections -fdata-sections \
+              -Wl,--gc-sections -Wl,-z,max-page-size=16384 \
+              "modules/bin/$tool.cpp" \
+              -o "build/arm64-v8a/out/${tool}_arm64"
+            "$strip" --strip-unneeded "build/arm64-v8a/out/${tool}_arm64"
+          done
+          for spec in \
+            "$ndk_bin/aarch64-linux-android26-clang++:arm64-v8a" \
+            "$ndk_bin/armv7a-linux-androideabi26-clang++:armeabi-v7a"
+          do
+            zygisk_cxx="${spec%%:*}"
+            abi="${spec##*:}"
+            mkdir -p "build/$abi/out"
+            "$zygisk_cxx" -shared -fPIC -std=c++20 -O2 -Wall -Wextra -Werror \
+              -ffunction-sections -fdata-sections -fvisibility=hidden \
+              -static-libstdc++ -Wl,--gc-sections -Wl,-z,max-page-size=16384 \
+              -Wl,--version-script=modules/zygisk/main/cpp/exports.map \
+              -I modules/zygisk/main/cpp \
+              modules/zygisk/main/cpp/entry.cpp \
+              modules/zygisk/main/cpp/environment.cpp \
+              -o "build/$abi/out/liblineage_hide.so" -llog -ldl
+            "$strip" --strip-unneeded "build/$abi/out/liblineage_hide.so"
+          done
+          file modules/lib64/libservicemanager.so modules/lib64/libsystem_server.so build/*/out/*
+
+      - name: Fetch jq for arm64
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq_url="$(curl -fsSL \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/jqlang/jq/releases/latest \
+            | jq -r '.assets[] | select(.name == "jq-linux-arm64") | .browser_download_url' | head -n 1)"
+          if [[ -z "${jq_url}" || "${jq_url}" == "null" ]]; then
+            echo 'failed to resolve jq-linux-arm64 download URL' >&2
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if curl -fsSL "${jq_url}" -o modules/bin/jq; then
+              break
+            fi
+            if [[ "${attempt}" == "3" ]]; then
+              echo 'failed to download jq-linux-arm64' >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          chmod 0755 modules/bin/jq
+          file modules/bin/jq
+
+      - name: Fetch AndKittyInjector for arm64
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset_url="$(curl -fsSL \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/MJx0/AndKittyInjector/releases/latest \
+            | jq -r '.assets[] | select(.name == "arm64-v8a.zip") | .browser_download_url' | head -n 1)"
+          if [[ -z "${asset_url}" || "${asset_url}" == "null" ]]; then
+            echo 'failed to resolve AndKittyInjector arm64-v8a.zip download URL' >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/AndKittyInjector-arm64-v8a.zip"
+          for attempt in 1 2 3; do
+            if curl -fsSL "${asset_url}" -o "${archive}"; then
+              break
+            fi
+            if [[ "${attempt}" == "3" ]]; then
+              echo 'failed to download AndKittyInjector arm64-v8a.zip' >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          rm -rf "$RUNNER_TEMP/andkitty"
+          mkdir -p "$RUNNER_TEMP/andkitty"
+          unzip -q "${archive}" -d "$RUNNER_TEMP/andkitty"
+          binary="$(find "$RUNNER_TEMP/andkitty" -type f -name AndKittyInjector -print -quit)"
+          if [[ -z "${binary}" ]]; then
+            echo 'AndKittyInjector binary not found in arm64-v8a.zip' >&2
+            exit 1
+          fi
+          cp "${binary}" modules/bin/AndKittyInjector
+          chmod 0755 modules/bin/AndKittyInjector
+          file modules/bin/AndKittyInjector
+
+      - name: Package Magisk module
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/package.sh
+          unzip -t out/Lineage_Hide.zip >/dev/null
+          unzip -l out/Lineage_Hide.zip
+
+      - name: Verify packaged module
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s out/Lineage_Hide.zip
+          entries="$(unzip -Z1 out/Lineage_Hide.zip)"
+          for required in \
+            module.prop customize.sh boot-completed.sh post-fs-data.sh uninstall.sh post-mount.sh service.sh config.json sepolicy.rule \
+            bin/ksu_susfs bin/jq bin/AndKittyInjector bin/rename_symbol bin/patch_osversion bin/patch_system_files \
+            lib64/libservicemanager.so lib64/libsystem_server.so zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
+          do
+            grep -Fxq "$required" <<< "$entries" || { echo "[verify] missing $required" >&2; exit 1; }
+          done
+          if grep -Eq '\.c$|\.cpp$|^scripts/|^build/|^webroot/' <<< "$entries"; then
+            echo "[verify] development sources must not be packaged" >&2
+            exit 1
+          fi
+          for lib in libservicemanager libsystem_server; do
+            unzip -p out/Lineage_Hide.zip "lib64/$lib.so" > "/tmp/$lib.so"
+            header="$(readelf --wide -h "/tmp/$lib.so")"
+            grep -q 'Class:.*ELF64' <<< "$header" || { echo "[verify] $lib.so is not ELF64" >&2; exit 1; }
+            grep -q 'Machine:.*AArch64' <<< "$header" || { echo "[verify] $lib.so is not AArch64" >&2; exit 1; }
+            grep -q 'Type:.*DYN' <<< "$header" || { echo "[verify] $lib.so is not a shared object" >&2; exit 1; }
+            if readelf --wide -l "/tmp/$lib.so" | awk '$1 == "LOAD" && $NF != "0x4000"' | grep -q .; then
+              echo "[verify] $lib.so cannot be loaded with 16 KiB pages" >&2
+              exit 1
+            fi
+            if readelf --wide -d "/tmp/$lib.so" | grep -q 'libc++_shared'; then
+              echo "[verify] $lib.so unexpectedly depends on libc++_shared" >&2
+              exit 1
+            fi
+          done
+          if ! readelf --wide -Ws /tmp/libsystem_server.so | awk '$5 == "GLOBAL" && $8 == "JNI_OnLoad" { found=1 } END { exit !found }'; then
+            echo '[verify] JNI_OnLoad missing in libsystem_server.so' >&2
+            exit 1
+          fi
+          for binary in bin/rename_symbol bin/patch_osversion bin/patch_system_files; do
+            unzip -p out/Lineage_Hide.zip "$binary" > "/tmp/$(basename "$binary")"
+            if readelf --wide -d "/tmp/$(basename "$binary")" | grep -q 'libc++_shared'; then
+              echo "[verify] $binary unexpectedly depends on libc++_shared" >&2
+              exit 1
+            fi
+            if readelf --wide -l "/tmp/$(basename "$binary")" | awk '$1 == "LOAD" && $NF != "0x4000"' | grep -q .; then
+              echo "[verify] $binary cannot be loaded with 16 KiB pages" >&2
+              exit 1
+            fi
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -p out/Lineage_Hide.zip "zygisk/$abi.so" > "/tmp/lineage_hide_$abi.so"
+            if readelf --wide -l "/tmp/lineage_hide_$abi.so" | awk '$1 == "LOAD" && $NF != "0x4000"' | grep -q .; then
+              echo "[verify] zygisk/$abi.so cannot be loaded with 16 KiB pages" >&2
+              exit 1
+            fi
+            if readelf --wide -d "/tmp/lineage_hide_$abi.so" | grep -q 'libc++_shared'; then
+              echo "[verify] zygisk/$abi.so unexpectedly depends on libc++_shared" >&2
+              exit 1
+            fi
+            symbols="$(readelf --wide -Ws "/tmp/lineage_hide_$abi.so")"
+            if ! awk '$4 == "FUNC" && $7 != "UND" && $8 == "zygisk_module_entry" { found=1 } END { exit !found }' <<< "$symbols"; then
+              echo "[verify] zygisk_module_entry missing in zygisk/$abi.so" >&2
+              exit 1
+            fi
+            if ! awk '$4 ~ /^(FUNC|OBJECT)$/ && $7 !~ /^(UND|ABS)$/ && $8 != "zygisk_module_entry" { print; invalid=1 } END { exit invalid }' <<< "$symbols"; then
+              echo "[verify] private defined symbols are visible in zygisk/$abi.so" >&2
+              exit 1
+            fi
+          done
+          echo '[verify] package and ELF checks passed'
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Lineage_Hide-${{ github.run_id }}
+          path: out/Lineage_Hide.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Lineage_Hide-diagnostics-${{ github.run_id }}
+          path: |
+            build/
+            out/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,11 @@
+allow servicemanager system_data_root_file dir { search getattr }
+allow servicemanager system_data_file dir { search getattr }
+allow servicemanager packages_list_file file { read open getattr map }
+allow zygote system_data_root_file dir { search getattr }
+allow zygote packages_list_file file { read open getattr map }
+allow app_zygote system_data_root_file dir { search getattr }
+allow app_zygote system_data_file dir { search getattr }
+allow app_zygote packages_list_file file { read open getattr map }
+allow webview_zygote system_data_root_file dir { search getattr }
+allow webview_zygote system_data_file dir { search getattr }
+allow webview_zygote packages_list_file file { read open getattr map }

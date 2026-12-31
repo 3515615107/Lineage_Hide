@@ -1,0 +1,14 @@
+#!/system/bin/sh
+[ -e "/sys/module/susfs_guard_lkm" ] && ksu_susfs() {
+    case "$1" in
+        add_sus_path_loop)
+            echo "add $2" > "/proc/susfs_path"
+        ;;
+        add_open_redirect)
+            echo "add_open_redirect $2 $3 $4" > "/proc/susfs_open_redirect"
+        ;;
+        add_sus_map)
+            echo "add $2" > "/proc/susfs_map"
+        ;;
+    esac
+}

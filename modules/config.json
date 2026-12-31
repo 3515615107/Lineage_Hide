@@ -1,0 +1,36 @@
+{
+  "sync_props": {
+    "ro.boot.verifiedbootstate": "green",
+    "ro.debuggable": "0",
+    "ro.force.debuggable": "0",
+    "ro.secure": "1",
+    "ro.adb.secure": "1",
+    "ro.build.type": "user",
+    "ro.build.tags": "release-keys",
+    "ro.boot.flash.locked": "1",
+    "ro.config.ringtone": "unknown",
+    "ro.boot.vbmeta.device_state": "locked"
+  },
+  "fill_props": {
+    "ro.boot.vbmeta.avb_version": "1.4",
+    "ro.boot.vbmeta.hash_alg": "sha256",
+    "ro.boot.vbmeta.size": "4096"
+  },
+  "contains_props": {
+    "ro.bootmode": [
+      "recovery",
+      "unknown"
+    ]
+  },
+  "susfs_find_roots": [],
+  "susfs_find_patterns": [],
+  "susfs_hide_paths": [
+    "/system/addon.d",
+    "/data/lineageos_updates",
+    "/data/adbroot",
+    "/system/bin/sqlite3",
+    "/data/storage_area",
+    "/data/ssh"
+  ],
+  "susfs_redir_paths": []
+}
