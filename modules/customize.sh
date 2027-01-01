@@ -93,6 +93,17 @@ patch_file() {
 platform_src="/system/framework/org.lineageos.platform-res.apk"
 platform_dst="/data/resource-cache/system@framework@org.lineageos.platform-res.apk@idmap"
 if patch_file platform-res "$platform_src" "$platform_dst" 1; then
+    for overlay_dir in /system/overlay /system_ext/overlay /vendor/overlay /product/overlay /odm/overlay; do
+        [ -d "$overlay_dir" ] || continue
+        find "$overlay_dir" -type f -name '*.apk' 2>/dev/null | while IFS= read -r overlay_src; do
+            safe_name=$(printf '%s' "${overlay_src#/}" | tr '/' '@')
+            overlay_dst="/data/$MODID/overlay@$safe_name"
+            if "$TMPDIR/bin/patch_system_files" platform-overlay "$overlay_src" "$overlay_dst" && [ -f "$overlay_dst" ]; then
+                set_perm "$overlay_dst" $(/system/bin/stat -c '%u %g %a %C' "$overlay_src")
+                add_redirect_scheme "$overlay_src" "$overlay_dst" 1
+            fi
+        done
+    done
     framework_src="/system/framework/framework.jar"
     framework_dst="/data/resource-cache/system@framework@framework.jar.apk@idmap"
     if patch_file framework "$framework_src" "$framework_dst" 1; then

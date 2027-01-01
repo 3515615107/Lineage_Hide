@@ -6,10 +6,11 @@
 //                  keeping the DEX string tables sorted and leaving the ZIP
 //                  CRCs and DEX SHA-1 signatures compatible with the
 //                  prebuilt ART boot image.
-//   platform-res - replace "lineage" occurrences inside resource entry names
-//                  in resources.arsc with an equal-length, case-preserving
-//                  "unknown" pattern so name lookups for LineageOS resources
-//                  fail while RRO/framework keys and IDs/values stay intact.
+//   platform-res - rewrite every resource entry name in resources.arsc with a
+//                  deterministic equal-length ROT13 name so name lookups for
+//                  LineageOS resources fail while resource IDs/values stay
+//                  intact; platform-overlay patches matching RRO overlays with
+//                  the same transformation so overlays keep matching keys.
 //   device-key   - rename the DeviceKeyHandler descriptor/source strings in a
 //                  jar/apk (services.jar, KeyHandler.apk, LineageParts.apk) to
 //                  stay consistent with the patched framework.
@@ -40,8 +41,7 @@
 namespace {
 using Bytes = std::vector<std::uint8_t>;
 
-constexpr std::string_view kReplacement = "unknown";
-constexpr std::string_view kLineageNeedle = "lineage";
+constexpr std::string_view kPlatformPackage = "lineageos.platform";
 constexpr std::string_view kOldFieldName = "LINEAGE_APK_PATH";
 constexpr std::string_view kNewFieldName = "UNKNOWN_APK_PATH";
 constexpr std::string_view kOldDeviceKeyDescriptor =
@@ -332,26 +332,73 @@ std::uint32_t read_uleb(const std::uint8_t *&p, const std::uint8_t *end) {
     throw std::runtime_error("invalid uleb128");
 }
 
-void patch_platform_resources(Bytes &data) {
+bool is_platform_resource_package(const std::string &name) {
+    if (name.size() < kPlatformPackage.size()) return false;
+    if (name.compare(0, kPlatformPackage.size(), kPlatformPackage) != 0) return false;
+    return name.size() == kPlatformPackage.size() ||
+           name[kPlatformPackage.size()] == '.';
+}
+
+std::string read_package_name(const Bytes &data, std::size_t package, std::size_t end) {
+    if (package + 16 > end || package + 12 + 256 > end)
+        throw std::runtime_error("bad arsc package header");
+    std::string name;
+    for (std::size_t i = 0; i < 128; ++i) {
+        const std::uint16_t ch = rd16(data, package + 12 + i * 2);
+        if (ch == 0) break;
+        if (ch > 0x7f) return {};
+        name.push_back(static_cast<char>(ch));
+    }
+    return name;
+}
+
+std::uint8_t rot13_ascii(std::uint8_t c) {
+    if (c >= 'a' && c <= 'z')
+        return static_cast<std::uint8_t>('a' + (c - 'a' + 13) % 26);
+    if (c >= 'A' && c <= 'Z')
+        return static_cast<std::uint8_t>('A' + (c - 'A' + 13) % 26);
+    return c;
+}
+
+// Returns true when a package was patched.  Overlay mode silently skips APKs
+// that do not contain a lineageos.platform resource package or a resource
+// table at all.
+bool patch_platform_resources(Bytes &data, bool require_target) {
     ZipEntry entry = find_zip_entry(data, "resources.arsc");
-    if (!entry.found) throw std::runtime_error("platform-res: resources.arsc not found");
-    if (entry.method != 0) throw std::runtime_error("platform-res: resources.arsc is compressed");
+    if (!entry.found) {
+        if (!require_target) return false;
+        throw std::runtime_error("platform-res: resources.arsc not found");
+    }
+    if (entry.method != 0) {
+        if (!require_target) return false;
+        throw std::runtime_error("platform-res: resources.arsc is compressed");
+    }
     const std::size_t arsc = entry.data_offset;
     const std::size_t arsc_end = arsc + entry.comp_size;
-    if (rd16(data, arsc) != 0x0002) throw std::runtime_error("bad resources.arsc header");
+    if (rd16(data, arsc) != 0x0002) {
+        if (!require_target) return false;
+        throw std::runtime_error("bad resources.arsc header");
+    }
     const std::uint16_t table_header = rd16(data, arsc + 2);
     const std::uint32_t table_size = rd32(data, arsc + 4);
     const std::size_t limit = std::min<std::size_t>(arsc + table_size, arsc_end);
     std::size_t pos = arsc + table_header;
-    int key_pool_count = 0;
+    int patched_packages = 0;
     while (pos + 8 <= limit) {
         const std::uint16_t type = rd16(data, pos);
         const std::uint16_t header_size = rd16(data, pos + 2);
         const std::uint32_t size = rd32(data, pos + 4);
-        if (size < 8 || pos + size > limit) throw std::runtime_error("bad arsc chunk");
+        if (size < 8 || pos + size > limit)
+            throw std::runtime_error("bad arsc chunk");
         if (type == 0x0200) {  // RES_TABLE_PACKAGE_TYPE
-            std::size_t child = pos + header_size;
             const std::size_t package_end = pos + size;
+            if (header_size < 288)
+                throw std::runtime_error("bad arsc package header");
+            const std::string package_name = read_package_name(data, pos, package_end);
+            const bool target = is_platform_resource_package(package_name);
+            if (target) patched_packages++;
+            std::size_t child = pos + header_size;
+            int string_pool_count = 0;
             while (child + 8 <= package_end) {
                 const std::uint16_t child_type = rd16(data, child);
                 const std::uint16_t child_header = rd16(data, child + 2);
@@ -359,8 +406,8 @@ void patch_platform_resources(Bytes &data) {
                 if (child_size < 8 || child + child_size > package_end)
                     throw std::runtime_error("bad arsc package child");
                 if (child_type == 0x0001) {  // RES_STRING_POOL_TYPE
-                    ++key_pool_count;
-                    if (key_pool_count == 2) {
+                    ++string_pool_count;
+                    if (target && string_pool_count == 2) {
                         const std::uint32_t count = rd32(data, child + 8);
                         const std::uint32_t flags = rd32(data, child + 16);
                         const std::uint32_t strings_start = rd32(data, child + 20);
@@ -381,33 +428,8 @@ void patch_platform_resources(Bytes &data) {
                                 static_cast<std::size_t>(up - data.data());
                             if (bytes_pos + byte_len > child + child_size)
                                 throw std::runtime_error("bad key string length");
-                            for (std::uint32_t k = 0;
-                                 k + kLineageNeedle.size() <= byte_len;) {
-                                bool match = true;
-                                for (std::size_t j = 0; j < kLineageNeedle.size(); ++j) {
-                                    const std::uint8_t c = data[bytes_pos + k + j];
-                                    const char lower =
-                                        (c >= 'A' && c <= 'Z')
-                                            ? static_cast<char>(c - 'A' + 'a')
-                                            : static_cast<char>(c);
-                                    if (lower != kLineageNeedle[j]) {
-                                        match = false;
-                                        break;
-                                    }
-                                }
-                                if (!match) {
-                                    ++k;
-                                    continue;
-                                }
-                                for (std::size_t j = 0; j < kLineageNeedle.size(); ++j) {
-                                    const std::uint8_t c = data[bytes_pos + k + j];
-                                    std::uint8_t out = static_cast<std::uint8_t>(kReplacement[j]);
-                                    if (c >= 'A' && c <= 'Z')
-                                        out = static_cast<std::uint8_t>(out - 'a' + 'A');
-                                    data[bytes_pos + k + j] = out;
-                                }
-                                k += kLineageNeedle.size();
-                            }
+                            for (std::uint32_t k = 0; k < byte_len; ++k)
+                                data[bytes_pos + k] = rot13_ascii(data[bytes_pos + k]);
                         }
                     }
                 }
@@ -416,8 +438,12 @@ void patch_platform_resources(Bytes &data) {
         }
         pos += size;
     }
-    if (key_pool_count < 2) throw std::runtime_error("platform-res: key string pool not found");
+    if (patched_packages == 0) {
+        if (!require_target) return false;
+        throw std::runtime_error("platform-res: lineageos.platform package not found");
+    }
     update_zip_entry_crc(data, "resources.arsc");
+    return true;
 }
 
 Bytes build_type_lookup_table(const Bytes &dex) {
@@ -574,8 +600,10 @@ int main(int argc, char **argv) {
                      "Usage:\n"
                      "  %s framework <framework.jar> <output.jar>\n"
                      "  %s platform-res <platform-res.apk> <output.apk>\n"
+                     "  %s platform-overlay <overlay.apk> <output.apk>\n"
                      "  %s device-key <input.jar-or-apk> <output>\n"
                      "  %s vdex <patched-framework.jar> <boot-framework.vdex> <output.vdex>\n",
+                     argc > 0 ? argv[0] : "patch_system_files",
                      argc > 0 ? argv[0] : "patch_system_files",
                      argc > 0 ? argv[0] : "patch_system_files",
                      argc > 0 ? argv[0] : "patch_system_files",
@@ -606,7 +634,13 @@ int main(int argc, char **argv) {
         if (mode == "framework") {
             patch_framework(data);
         } else if (mode == "platform-res") {
-            patch_platform_resources(data);
+            patch_platform_resources(data, true);
+        } else if (mode == "platform-overlay") {
+            try {
+                if (!patch_platform_resources(data, false)) return 0;
+            } catch (const std::exception &) {
+                return 0;
+            }
         } else if (mode == "device-key") {
             patch_device_key(data);
         } else {
