@@ -178,7 +178,7 @@ jobs:
           test -s out/Lineage_Hide.zip
           entries="$(unzip -Z1 out/Lineage_Hide.zip)"
           for required in \
-            module.prop customize.sh boot-completed.sh post-fs-data.sh uninstall.sh post-mount.sh service.sh config.json sepolicy.rule \
+            module.prop action.sh customize.sh boot-completed.sh post-fs-data.sh uninstall.sh post-mount.sh service.sh config.json sepolicy.rule \
             bin/ksu_susfs bin/jq bin/AndKittyInjector bin/rename_symbol bin/patch_osversion bin/patch_system_files \
             lib64/libservicemanager.so lib64/libsystem_server.so zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
           do

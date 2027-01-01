@@ -14,6 +14,7 @@ cp "$ROOT_DIR/modules/module.prop" "$STAGE/module.prop"
 cp "$ROOT_DIR/modules/customize.sh" "$STAGE/customize.sh"
 cp "$ROOT_DIR/modules/boot-completed.sh" "$STAGE/boot-completed.sh"
 cp "$ROOT_DIR/modules/post-fs-data.sh" "$STAGE/post-fs-data.sh"
+cp "$ROOT_DIR/modules/action.sh" "$STAGE/action.sh"
 cp "$ROOT_DIR/modules/uninstall.sh" "$STAGE/uninstall.sh"
 cp "$ROOT_DIR/modules/post-mount.sh" "$STAGE/post-mount.sh"
 cp "$ROOT_DIR/modules/service.sh" "$STAGE/service.sh"
@@ -53,16 +54,8 @@ do
     cp "$src_path" "$STAGE/bin/$dst"
 done
 
-chmod 0755 \
-    "$STAGE/customize.sh" "$STAGE/boot-completed.sh" "$STAGE/post-fs-data.sh" \
-    "$STAGE/uninstall.sh" "$STAGE/post-mount.sh" "$STAGE/service.sh" \
-    "$STAGE/bin/ksu_susfs" "$STAGE/bin/jq" "$STAGE/bin/AndKittyInjector" \
-    "$STAGE/bin/rename_symbol" "$STAGE/bin/patch_osversion" "$STAGE/bin/patch_system_files" \
-    "$STAGE/lib64/libservicemanager.so" "$STAGE/lib64/libsystem_server.so" "$STAGE/zygisk/"*.so
-chmod 0644 "$STAGE/module.prop" "$STAGE/config.json" "$STAGE/sepolicy.rule"
-
 for entry in \
-    module.prop customize.sh boot-completed.sh post-fs-data.sh uninstall.sh post-mount.sh service.sh config.json sepolicy.rule \
+    module.prop action.sh customize.sh boot-completed.sh post-fs-data.sh uninstall.sh post-mount.sh service.sh config.json sepolicy.rule \
     bin/ksu_susfs bin/jq bin/AndKittyInjector bin/rename_symbol bin/patch_osversion bin/patch_system_files \
     lib64/libservicemanager.so lib64/libsystem_server.so zygisk/arm64-v8a.so zygisk/armeabi-v7a.so
 do

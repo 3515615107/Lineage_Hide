@@ -6,6 +6,7 @@ trap 'sleep 0.618' EXIT
 
 unzip -o "$ZIPFILE" "bin/ksu_susfs" -d "$MODPATH"
 unzip -o "$ZIPFILE" "boot-completed.sh" -d "$MODPATH"
+unzip -o "$ZIPFILE" "action.sh" -d "$MODPATH"
 unzip -o "$ZIPFILE" "uninstall.sh" -d "$MODPATH"
 unzip -o "$ZIPFILE" "module.prop" -d "$MODPATH"
 unzip -o "$ZIPFILE" "post-mount.sh" -d "$MODPATH"
@@ -27,7 +28,7 @@ if ! zcat /proc/config.gz | grep -q "CONFIG_KSU_SUSFS_LINEAGE_HIDE=y"; then
     mv "$MODPATH/config.json.tmp" "$MODPATH/config.json"
 fi
 
-rm -rf "/data/$MODID"
+sh "$MODPATH/uninstall.sh"
 mkdir "/data/$MODID"
 set_perm "/data/$MODID" $(/system/bin/stat -c '%u %g %a %C' "/data/system")
 
