@@ -95,9 +95,9 @@ platform_dst="/data/resource-cache/system@framework@org.lineageos.platform-res.a
 if patch_file platform-res "$platform_src" "$platform_dst" 1; then
     for overlay_dir in /system/overlay /system_ext/overlay /vendor/overlay /product/overlay /odm/overlay; do
         [ -d "$overlay_dir" ] || continue
-        find "$overlay_dir" -type f -name '*.apk' 2>/dev/null | while IFS= read -r overlay_src; do
-            safe_name=$(printf '%s' "${overlay_src#/}" | tr '/' '@')
-            overlay_dst="/data/$MODID/overlay@$safe_name"
+        find "$overlay_dir" -type f -name '*.apk' | while IFS= read -r overlay_src; do
+            safe_name=${overlay_src#/}
+            overlay_dst="/data/resource-cache/overlay@${safe_name//\//@}@idmap"
             if "$TMPDIR/bin/patch_system_files" platform-overlay "$overlay_src" "$overlay_dst" && [ -f "$overlay_dst" ]; then
                 set_perm "$overlay_dst" $(/system/bin/stat -c '%u %g %a %C' "$overlay_src")
                 add_redirect_scheme "$overlay_src" "$overlay_dst" 1
@@ -113,8 +113,7 @@ if patch_file platform-res "$platform_src" "$platform_dst" 1; then
             set_perm "$vdex_dst" $(/system/bin/stat -c '%u %g %a %C' "$vdex_src")
             add_redirect_scheme "$vdex_src" "$vdex_dst" 1
         fi
-        for spec in \
-            "/system/framework/services.jar|/data/resource-cache/system@framework@services.jar.apk@idmap" \
+        for spec in "/system/framework/services.jar|/data/resource-cache/system@framework@services.jar.apk@idmap" \
             "/system_ext/app/KeyHandler/KeyHandler.apk|/data/resource-cache/system_ext@app@KeyHandler@KeyHandler.apk@idmap" \
             "/system_ext/priv-app/LineageParts/LineageParts.apk|/data/resource-cache/system_ext@priv-app@LineageParts@LineageParts.apk@idmap"
         do

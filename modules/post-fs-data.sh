@@ -22,28 +22,28 @@ done
 "$JQ" -r '(.fill_props // {}) | to_entries[] | [.key, (.value // "")] | @tsv' "$CONFIG" | while IFS=$'\t' read -r prop val; do
     fill_prop "$prop" "$val"
 done
-# release=$(getprop ro.build.version.release)
-# model=$(getprop ro.product.model)
-# brand=$(getprop ro.product.brand)
-# name=$(getprop ro.product.name)
-# device=$(getprop ro.product.device)
-# build_id=$(getprop ro.build.id)
-# incremental=$(getprop ro.build.version.incremental)
-# security_patch=$(getprop ro.build.version.security_patch)
-# fingerprint="$brand/$name/$device:$release/$build_id/$incremental:user/release-keys"
-# description="$(sed -n 's/^ro.lineage.device=//p' "/system/build.prop")-user $release $build_id $incremental release-keys"
-# getprop | awk -F '[][]' '$4 ~ /userdebug/ { print $2 }' | while read -r prop; do
-    # value=$(getprop "$prop")
-    # resetprop -n "$prop" "$(printf '%s' "$value" | sed 's/userdebug/user/g')"
-# done
-# getprop | awk -F '[][]' '$2 ~ /^ro\.product\.[^.]+\.model$/ { print $2 }' | while read -r prop; do
-    # resetprop -n "$prop" "$model"
-# done
-# getprop | awk -F '[][]' '$2 ~ /\.build\.fingerprint$/ { print $2 }' | while read -r prop; do
-    # resetprop -n "$prop" "$fingerprint"
-# done
-# resetprop -n ro.build.description "$description"
-# resetprop -n ro.vendor.build.security_patch "$(getprop ro.build.version.security_patch)"
+release=$(getprop ro.build.version.release)
+model=$(getprop ro.product.model)
+brand=$(getprop ro.product.brand)
+name=$(getprop ro.product.name)
+device=$(getprop ro.product.device)
+build_id=$(getprop ro.build.id)
+incremental=$(getprop ro.build.version.incremental)
+security_patch=$(getprop ro.build.version.security_patch)
+fingerprint="$brand/$name/$device:$release/$build_id/$incremental:user/release-keys"
+description="$(sed -n 's/^ro.lineage.device=//p' "/system/build.prop")-user $release $build_id $incremental release-keys"
+getprop | awk -F '[][]' '$4 ~ /userdebug/ { print $2 }' | while read -r prop; do
+value=$(getprop "$prop")
+resetprop -n "$prop" "$(printf '%s' "$value" | sed 's/userdebug/user/g')"
+done
+getprop | awk -F '[][]' '$2 ~ /^ro\.product\.[^.]+\.model$/ { print $2 }' | while read -r prop; do
+resetprop -n "$prop" "$model"
+done
+getprop | awk -F '[][]' '$2 ~ /\.build\.fingerprint$/ { print $2 }' | while read -r prop; do
+resetprop -n "$prop" "$fingerprint"
+done
+resetprop -n ro.build.description "$description"
+resetprop -n ro.vendor.build.security_patch "$(getprop ro.build.version.security_patch)"
 getprop | awk -F '\\[|\\]: \\[|\\]' '/[Ll]ineage/ {
     key = $2
     value = $3
